@@ -39,14 +39,14 @@ class WeatherTests(unittest.TestCase):
 
     def test_calm_planets(self):
         for theme in THEMES:
-            if theme["name"] in ("VERDANT","VIOLET"):
+            if theme["name"] in ("VERDANT","VIOLET","THE SHARD"):
                 w = Weather(theme,2)
                 w.update(self.g,500)
                 self.assertEqual(w.phase,"clear")
                 self.assertEqual(w.drift(self.p),(0,0))
 
     def test_movement_and_terminal(self):
-        for kind in ("wind","snow"):
+        for kind in ("wind","snow","sand"):
             w = self.event(kind)
             w.direction = (1,0)
             w.update(self.g,2)
@@ -111,14 +111,15 @@ class WeatherTests(unittest.TestCase):
 
     def test_upgrade_rotation(self):
         g = Game(2,cpu=True,seed=11)
-        for _ in range(12):
+        for _ in range(3*len(THEMES)-1):
             g.begin_upgrades()
             self.assertTrue(g.up_done[1])
             theme = g.forecast
-            choice = {"wind":"anchors","snow":"visor","meteor":"plating","fog":"visor"}.get(theme.get("weather"))
+            event = theme.get("weather")
+            choice = FORECAST[event][1] if event else None
             if choice=="visor" and g.players[0].n("visor"):
                 self.assertNotIn(choice,g.up_choices[0])
-                choice = None
+                choice = "anchors" if event in ("snow","sand") else None
             g.choose(0,g.up_choices[0].index(choice) if choice else 0)
             self.assertEqual(g.theme,theme)
         self.assertEqual(g.players[0].n("visor"),1)

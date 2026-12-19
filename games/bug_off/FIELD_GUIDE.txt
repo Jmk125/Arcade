@@ -43,7 +43,9 @@ counts. You keep your regular guns while the extra weapons fire.
 MISSIONS
 
 The planet shuffle mixes combat and fieldwork with one to three puzzle
-terminals. Every third planet has a boss. All five bosses appear in
+terminals. All 18 Academy drills can appear from planet one. The shuffle
+carries across runs and deals each drill once before repeating.
+Every third planet has a boss. All five bosses appear in
 random order before the rotation repeats. Boss ranks reset when you
 start a new run. Defeating a boss only raises that species' rank.
 
@@ -60,8 +62,12 @@ Prism Weaver   Fire from inside the cyan ring. Gold lines warn of the
 Splitter       The original divides into two, then each divides once
                more. Clear every fragment. Smaller forms move faster.
 
-Clear every objective, hold Action on the landing pad to call the ship,
-then stay alive and board together.
+Clear every objective, then have either human hold Action on the landing
+pad for 1.4 seconds. When the ship lands, get inside the green ring
+within 30 seconds. Stay inside until takeoff. The ship leaves early
+when all survivors gather. Each teammate left behind costs 1,000 points
+times the mission number, including the CPU. An empty ship ends the run.
+Full health and grenade slots leave those supplies for someone else.
 
 ACADEMY
 Choose Item Guide above the drills or from the pause menu. Left/Right
@@ -102,21 +108,34 @@ in trouble, hold Action to leave the terminal.
                       Exact = right slot. Misplaced = right digit, wrong slot.
   Decrypt             Fire toward the correct arithmetic answer.
   Signal              Repeat the pattern with the fire buttons.
-  Route the Power     Navigate the maze to the opposite corner.
-  Repair the Screen   Push a neighboring tile toward the empty space.
+  Power Maze          Navigate the maze to the opposite corner.
+  Shape Match         Fire Left/Right cycles pieces. Move the piece into
+                      the gold outline. A close fit snaps into place.
+  Circuit Flip        Fire Down toggles a light and its neighbors above,
+                      below, left and right. Fire Right checks for all off.
+  Sequence Lock       Pick the next number. Use Fire Right to submit.
+  Repair the Screen   Slide tiles into the gap. Return to resume your board.
   Quick Hack          Enter the arrow sequence using the fire buttons.
 
 PLANET WEATHER
-Verdant and Violet stay clear. A five-second siren and banner warn both
+Verdant, Violet and The Shard stay clear. A five-second siren and banner warn both
 players before each event. Storms last 10 to 15 seconds. Weather clears
 when the dropship starts landing.
 
   Rustball   Windstorms push you in the direction of the HUD arrow.
   Frostbite  Snow cuts visibility and gusts push you off course.
   Sludge     Spore fog hides distant bugs.
+  Sundrift   Sandstorms sharply reduce visibility and push you around.
+  The Shard  Craters and mineral veins mark an airless asteroid.
+  The Hive   Follow the double pulse through the living ground. The
+             moving veins are harmless.
+  Overgrowth Escape the red bite rings before the flytraps snap shut.
+  Neon City  Get out of yellow lanes before a power surge strikes.
+  Oceanic    Water slows you down. High tide floods the beaches.
+             Bridges stay dry and let you move at full speed.
   Caldera    Dodge the rings before volcanic meteors hit. Glowing ground
              cracks are scenery. Only marked impacts deal damage.
 
 Check the next planet forecast on the upgrade screen. Mag Boots cut wind
-push by 65% per stack. Echo Visor highlights enemies in blizzards and fog.
+push by 65% per stack. Echo Visor highlights enemies in snow, fog and sand.
 Heat Shield halves meteor damage per stack. Equipment lasts for the run.

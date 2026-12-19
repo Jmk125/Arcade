@@ -82,9 +82,9 @@ def details(section, key):
     name, effect, icon = G.UPGRADES[key]
     tip = {"scanner":"Gold diamonds reveal unclaimed crash pods for both players on every planet.",
            "reinf":"Lives carry over. Finishing a planet gives no free life. The team cap is nine.",
-           "visor":"Watch for enemy outlines during fog and blizzards. One visor is enough per trooper.",
+           "visor":"Watch for enemy outlines in fog, blizzards and sandstorms. One visor is enough per trooper.",
            "plating":"The permanent Heat Shield reduces meteor damage. The temporary Bubble Shield blocks all damage.",
-           "anchors":"Use these before high winds or blizzards to keep your footing.",
+           "anchors":"Use these in high winds, blizzards and sandstorms to keep your footing.",
            "cache":"Collect another gun and press Switch Weapon to cycle through your queue."}
     return (name, "TEAM" if key in ("scanner","reinf") else "FULL RUN", effect,
             tip.get(key,"This improves the trooper who picks it. Choose it again to increase the effect."),

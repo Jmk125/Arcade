@@ -4,6 +4,7 @@ import random
 from functools import partial
 
 import drills
+import ecology
 from salvage import Salvage
 from weather import Weather, FORECAST
 
@@ -17,6 +18,18 @@ THEMES = [
     dict(name="SLUDGE", weather="fog", ground=(92, 98, 42), g2=(104, 112, 48), rock=(110, 108, 80), edge=(46, 50, 20), glow=(230, 255, 110)),
     dict(name="CALDERA", weather="meteor", ground=(57,32,40), g2=(79,44,43), rock=(117,69,58),
          edge=(29,15,29), glow=(255,144,46)),
+    dict(name="SUNDRIFT", weather="sand", ground=(238,211,158), g2=(247,222,172),
+         rock=(177,111,68), edge=(145,87,54), glow=(255,188,76)),
+    dict(name="THE SHARD", ground=(64,70,88), g2=(76,83,101), rock=(122,132,154),
+         edge=(6,8,23), glow=(89,235,231)),
+    dict(name="OVERGROWTH", ground=(17,62,49), g2=(24,85,59), rock=(71,120,73),
+         edge=(9,29,24), glow=(167,249,71)),
+    dict(name="NEON CITY", weather="surge", ground=(31,31,60), g2=(46,47,80), rock=(70,76,127),
+         edge=(10,8,25), glow=(255,67,204)),
+    dict(name="THE HIVE", ground=(79,20,43), g2=(100,28,51), rock=(158,56,76),
+         edge=(39,7,29), glow=(255,92,107)),
+    dict(name="OCEANIC", weather="flood", ground=(226,208,142), g2=(240,223,159), rock=(90,135,103),
+         edge=(12,70,109), glow=(84,240,229)),
 ]
 PLANET_NAMES = ["GLORP", "BARF-9", "SNOOT", "KRAKTUS", "MOIST", "ZORBLAX", "PLONK", "GRUBBO", "SQUELCH", "NARF",
                 "BLORT", "FLUBB", "YEET-7", "GNARLO", "WUMBO", "BOOGERON", "DINGLE", "SPROCKET", "GOOP", "FRUMP"]
@@ -51,11 +64,11 @@ OBJ_LABEL = {"rescue": "RESCUE", "upload": "UPLOAD", "hack": "HACK", "nests": "N
 OBJ_HINT = {"rescue": "FREE THE CAPTIVE", "upload": "UPLOAD DATA", "hack": "HACK THE TERMINAL",
             "nests": "DESTROY THE NESTS", "samples": "COLLECT SAMPLES", "boss": "KILL THE BROOD MOTHER",
             "fuel": "DELIVER THE FUEL", "power": "BOTH STAND ON THE PADS", "towers": "DESTROY THE SPORE TOWERS",
-            "math": "DECRYPT THE TERMINAL", "memory": "REPEAT THE SIGNAL", "maze": "ROUTE THE POWER", "slide": "SOLVE THE PUZZLE"}
-OBJ_MIN = {"rescue": 1, "samples": 1, "upload": 1, "hack": 2, "nests": 2, "fuel": 2, "boss": 2, "power": 3, "towers": 3, "math": 1, "memory": 2, "maze": 2, "slide": 1}
+            "math": "DECRYPT THE TERMINAL", "memory": "REPEAT THE SIGNAL", "maze": "SOLVE THE POWER MAZE", "slide": "SOLVE THE PUZZLE"}
+OBJ_MIN = {"rescue": 1, "samples": 1, "upload": 1, "hack": 1, "nests": 2, "fuel": 2, "boss": 2, "power": 3, "towers": 3, "math": 1, "memory": 1, "maze": 1, "slide": 1}
 
-PUZZLES = ("math","memory","maze","slide",*drills.CATALOG)
-LESSONS = PUZZLES + ("hack",)
+PUZZLES = ("math","memory","maze","slide",*drills.CATALOG,"hack")
+LESSONS = PUZZLES
 HUNTS = {"ironhorn": ("IRONHORN", "DODGE THE CHARGE THEN FIRE"),
          "prism": ("PRISM WEAVER", "FIRE FROM INSIDE THE CYAN RING"),
          "splitter": ("SPLITTER", "DESTROY EVERY SPLIT FORM")}
@@ -77,7 +90,7 @@ OBJ_KINDS.extend([*drills.CATALOG,"ancient"])
 # roguelike upgrades picked between planets (the visor only needs to be unlocked once): key -> (name, description, icon)
 UPGRADES = {
     "anchors": ("MAG BOOTS", "65% LESS WIND PUSH PER STACK", "MAG"),
-    "visor": ("ECHO VISOR", "MARK ENEMIES IN SNOW AND FOG", "EYE"),
+    "visor": ("ECHO VISOR", "MARK ENEMIES IN FOG, SNOW AND SAND", "EYE"),
     "plating": ("HEAT SHIELD", "HALVE METEOR DAMAGE PER STACK", "HT"),
     "speed": ("QUICK BOOTS", "+8% MOVE SPEED", ">>"),
     "health": ("TOUGH SKIN", "+20 MAX HEALTH AND HEAL", "HP"),
@@ -93,6 +106,8 @@ UPGRADES = {
     "scanner": ("SALVAGE SCAN", "SHOW CRASH PODS ON TEAM MAP", "POD"),
 }
 ZONE_R = 120
+BOARD_RADIUS = ZONE_R - 15
+BOARD_SECONDS = 30
 INTRO_DURATION = 3.2
 TOUCHDOWN = 1.22
 POD_STAGGER = .18
@@ -1014,11 +1029,13 @@ class SlideObj(MiniObj):
     kind = "slide"
 
     def begin(self):
+        self.last = None
+        self.rep = 0.0
+        if hasattr(self,"tiles"):
+            return
         self.pic = random.randrange(4)
         self.won = 0.0
         self.moves = 0
-        self.last = None
-        self.rep = 0.0
         while True:
             self.tiles = list(range(9))
             b = 8
@@ -1170,7 +1187,7 @@ class Academy:
 class Game:
     GUARD = True
 
-    def __init__(self, nplayers=2, diff=1, ff=False, sfx=None, seed=None, cpu=False):
+    def __init__(self, nplayers=2, diff=1, ff=False, sfx=None, seed=None, cpu=False, puzzle_bag=None):
         self.n = nplayers
         self.solo = nplayers == 1
         self.diff = diff
@@ -1198,7 +1215,10 @@ class Game:
         self.boss_wins = dict.fromkeys(BOSSES,0)
         self.boss_bag = []
         self.last_boss = None
-        self.puzzle_bag = []
+        self.puzzle_bag = puzzle_bag if puzzle_bag is not None else []
+        if not self.puzzle_bag:
+            self.puzzle_bag.extend(PUZZLES)
+            self.rng.shuffle(self.puzzle_bag)
         self.used_names = []
         self.next_planet()
 
@@ -1291,6 +1311,7 @@ class Game:
         self.make_rocks()
         for k, (x, y) in zip(kinds, pts):
             self.objs.append(OBJ_CLASS[k](self, x, y))
+        self.plants = ecology.plants(self)
         self.make_wild_packs()
         self.make_crates()
         self.salvage.scatter(self)
@@ -1311,6 +1332,7 @@ class Game:
         self.ex_t = 0.0
         self.ex_wave = 3.0
         self.ex_board = 0.0
+        self.boarded = ()
         self.ex_clock = 0.0
         self.phase = "intro"
         self.intro_t = INTRO_DURATION
@@ -1334,8 +1356,7 @@ class Game:
         return pts
 
     def pick_kinds(self, n):
-        # Keep action objectives in the majority and cycle through puzzles
-        # without repeating one until all currently eligible ones have appeared.
+        # Puzzles scale their own difficulty. Deal the full catalog before repeating.
         action = [k for k in OBJ_KINDS if OBJ_MIN[k]<=self.level and k not in PUZZLES+BOSSES]
         out = []
         if n and self.level%3==0:
@@ -1348,11 +1369,13 @@ class Game:
             out.append(self.last_boss)
         count = min(n//2, max(1,(n+1)//3)) if n else 0
         for _ in range(count):
-            if not self.puzzle_bag:
-                self.puzzle_bag = [k for k in PUZZLES if OBJ_MIN[k]<=self.level]
-                self.rng.shuffle(self.puzzle_bag)
             idx = next(i for i,k in enumerate(self.puzzle_bag) if k not in out)
             out.append(self.puzzle_bag.pop(idx))
+            if not self.puzzle_bag:
+                # Queue the next cycle now so even a new run avoids an immediate repeat.
+                self.puzzle_bag.extend(PUZZLES)
+                self.rng.shuffle(self.puzzle_bag)
+                self.puzzle_bag.sort(key=lambda k: k in out)
         out.extend(self.rng.sample(action,n-len(out)))
         self.rng.shuffle(out)
         return out
@@ -1380,6 +1403,10 @@ class Game:
             x = self.rng.uniform(40, self.W - 40)
             y = self.rng.uniform(40, self.H - 40)
             r = self.rng.choice([18, 22, 26, 30, 36, 44])
+            if self.theme["name"]=="OCEANIC" and any(
+                ecology.ocean_cell(int(x+dx)//64,int(y+dy)//64,True)!="island"
+                for dx in (-r,0,r) for dy in (-r,0,r)):
+                continue
             if any(math.hypot(x - a, y - b) < c + r for a, b, c in self.exclude):
                 continue
             rock = (x, y, r, self.rng.randint(0, 5))
@@ -1662,11 +1689,9 @@ class Game:
             self.upgrade_time += dt
             self.tick_fx(dt)
             return
-        if self.phase == "gameover":
-            self.go_t += dt
-            self.tick_fx(dt)
-            return
-        if self.phase == "complete":
+        if self.phase in ("complete","gameover"):
+            if self.phase == "gameover":
+                self.go_t += dt
             self.tick_fx(dt)
             if self.ex_state == "liftoff":
                 previous = self.ex_clock
@@ -1675,7 +1700,7 @@ class Game:
                     self.sfx("hatch", .8)
                 if previous < IGNITION <= self.ex_clock:
                     self.sfx("launch", 1)
-                if previous < DEPARTURE_END <= self.ex_clock:
+                if self.phase == "complete" and previous < DEPARTURE_END <= self.ex_clock:
                     self.sfx("win", 1)
             return
         self.t += dt
@@ -1690,14 +1715,18 @@ class Game:
         self.salvage.tick(self,dt)
         self.weather.update(self,dt)
         grid = self.build_grid()
+        self.call_requested = False
         for p in self.players:
             if p.cpu:
                 inp = self.ai_input(p, dt)
             else:
                 inp = inputs[p.i] if p.i < len(inputs) else None
             self.upd_player(p, inp or {}, dt)
+        if self.ex_state == "ready":
+            self.call_extraction(self.call_requested, dt)
         for o in self.objs:
             o.update(dt)
+        ecology.update_plants(self,dt)
         self.upd_packs()
         self.upd_enemies(dt, grid)
         self.upd_bullets(dt, grid)
@@ -1711,7 +1740,8 @@ class Game:
         human_pending = any(q.respawn > 0 and not q.cpu for q in self.players)
         human_alive = any(q.alive and not q.cpu for q in self.players)
         backup = any(q.cpu and (q.alive or q.respawn > 0) for q in self.players)
-        if self.phase == "play" and not (human_alive or human_pending or (backup and self.reinf)):
+        if self.phase == "play" and not (human_alive or human_pending or
+                                         (backup and (self.reinf or self.ex_state=="open"))):
             self.phase = "gameover"
             self.go_t = 0.0
             self.sfx("lose", 1)
@@ -1761,6 +1791,10 @@ class Game:
             mx, my = mx / n, my / n
         fx, fy = inp.get("fx", 0), inp.get("fy", 0)
         spd = 168.0 * (1 + 0.08 * p.n("speed")) * (0.9 if (fx or fy) else 1.0) * (0.85 if p.carry else 1.0)
+        if self.theme["name"]=="OCEANIC":
+            high = ecology.flood_active(self)
+            if ecology.ocean_cell(int(p.x)//64,int(p.y)//64,high)=="water":
+                spd *= .60 if high else .82
         a = min(1.0, 14 * dt)
         wx,wy = self.weather.drift(p)
         p.vx += (mx * spd + wx - p.vx) * a
@@ -1819,7 +1853,8 @@ class Game:
                 return
             mate.revive = 0.0
         if tgt == "ex":
-            self.call_extraction(p, held, dt)
+            if held and not p.cpu:
+                self.call_requested = True
         elif tgt is not None:
             tgt.interact(p, held, pressed, dt)
         elif pressed and not h:
@@ -1850,10 +1885,10 @@ class Game:
                 best, bd = o, d
         return best
 
-    def call_extraction(self, p, held, dt):
+    def call_extraction(self, held, dt):
         if held:
             self.ex_hold += dt / 1.4
-            if self.ex_hold >= 1.0:
+            if self.ex_hold >= 1.0 - 1e-9:
                 self.ex_hold = 1.0
                 self.ex_state = "countdown"
                 self.ex_t = min(95, 48 + 5 * self.level)
@@ -2133,7 +2168,7 @@ class Game:
             goal, task = (lead.x, lead.y), True
             hold = math.hypot(p.x-lead.x, p.y-lead.y) < REVIVE_RADIUS * .55
         elif self.ex_state == "open":
-            goal, hold = self.ex, ex_d < ZONE_R - 30
+            goal, hold, task = self.ex, ex_d < ZONE_R - 30, True
         # guard mode: the leader is frozen at a puzzle terminal, so stand between them and the nearest bug and shoot
         if goal is None and self.GUARD and lead is not None and lead.alive and lead.hack is not None and lead.hack.freeze:
             thr = []
@@ -2182,7 +2217,7 @@ class Game:
                         hold = math.hypot(p.x - o.x, p.y - o.y) < o.use_r - 8
                         break
         # low health: grab a health pickup
-        if not rescue and p.hp < p.mhp * 0.45:
+        if not rescue and self.ex_state!="open" and p.hp < p.mhp * 0.45:
             best = None
             for it in self.pickups:
                 if it["kind"] == "health":
@@ -2547,12 +2582,11 @@ class Game:
                 if not p.alive:
                     continue
                 d = math.hypot(p.x - it["x"], p.y - it["y"])
-                auto = self.can_take(p, it)
                 if d < 26:
-                    if auto and self.take(p, it):
+                    if self.take(p, it):
                         took = True
                         break
-                elif d < 80 and not it.get("crate") and auto:
+                elif d < 80 and not it.get("crate") and self.can_take(p,it):
                     it["x"] += (p.x - it["x"]) * 4 * dt
                     it["y"] += (p.y - it["y"]) * 4 * dt
             if not took:
@@ -2563,6 +2597,10 @@ class Game:
         return int(WEAPONS[w]["ammo"] * (1 + 0.3 * p.n("ammo")))
 
     def can_take(self, p, it):
+        if it["kind"] == "health":
+            return p.hp < p.mhp
+        if it["kind"] == "grenade":
+            return p.grenades < p.gcap()
         if it["kind"] != "weapon":
             return True
         w = it["w"]
@@ -2607,6 +2645,8 @@ class Game:
         self.sfx("pickup", 0.9)
 
     def take(self, p, it):
+        if not self.can_take(p,it):
+            return False
         k = it["kind"]
         if k == "health":
             p.hp = min(p.mhp, p.hp + 40)
@@ -2649,8 +2689,8 @@ class Game:
         for p in self.players:
             offer = gear
             if gear=="visor" and (p.n("visor") or p.cpu):
-                offer = "anchors" if event=="snow" else None
-            choices = self.rng.sample(ordinary,2 if offer else 3)
+                offer = "anchors" if event in ("snow","sand") else None
+            choices = self.rng.sample([k for k in ordinary if k!=offer],2 if offer else 3)
             # Don't offer both players the same one-time team unlock.
             if "scanner" in choices:
                 ordinary.remove("scanner")
@@ -2689,6 +2729,13 @@ class Game:
             self.advance()
 
     # -- extraction ---
+    @property
+    def boarding_seconds(self):
+        return max(0, math.ceil(BOARD_SECONDS-self.ex_clock-1e-9))
+
+    def on_boarding_pad(self,p):
+        return p.alive and math.hypot(p.x-self.ex[0],p.y-self.ex[1]) <= BOARD_RADIUS
+
     def upd_extraction(self, dt):
         s = self.ex_state
         L = self.level
@@ -2716,33 +2763,50 @@ class Game:
             if self.ex_clock >= 3.0:
                 self.ex_state = "open"
                 self.ex_clock = 0.0
-                self.banner("BOARD NOW!", 3.0)
+                self.banner("GET INSIDE THE GREEN RING!", 2.5)
         elif s == "open":
+            previous = self.boarding_seconds
+            self.ex_clock += dt
+            left = self.boarding_seconds
+            if left != previous and left in (10,5,4,3,2,1):
+                self.sfx("alarm" if left==10 else "beep",.85)
             self.ex_wave -= dt
             if self.ex_wave <= 0:
                 self.ex_wave = 5.0
                 self.spawn_wave(self.ex[0], self.ex[1], 2 + L // 3, 420, 560)
             live = self.alive_players()
-            if live and not any(p.respawn or p.revive for p in self.players) and all(math.hypot(p.x - self.ex[0], p.y - self.ex[1]) < ZONE_R - 15 for p in live):
+            inside = tuple(p.i for p in live if self.on_boarding_pad(p))
+            if live and len(inside)==len(live) and not any(p.respawn or p.revive for p in self.players):
                 self.ex_board += dt
-                if self.ex_board >= 0.9:
-                    self.ex_state = "liftoff"
-                    self.ex_clock = 0.0
-                    self.finish_mission()
             else:
                 self.ex_board = 0.0
+            if not left or self.ex_board >= .9:
+                self.ex_state = "liftoff"
+                self.ex_clock = 0.0
+                if inside:
+                    self.finish_mission(inside)
+                else:
+                    self.phase = "gameover"
+                    self.go_t = 0.0
+                    self.ex_clock = HATCH_CLOSE
+                    self.sfx("hatch",.8)
+                    self.sfx("lose",1)
 
-    def finish_mission(self):
+    def finish_mission(self,boarded=None):
+        self.boarded = tuple(p.i for p in self.alive_players()) if boarded is None else boarded
         L = self.level
         t = self.t
         par = 150 + 55 * len(self.objs)
         lines = []
-        b_obj = 0
         lines.append(("EXTRACTION", 2000 * L))
         lines.append(("OBJECTIVES x%d" % len(self.objs), 1000 * L * len(self.objs)))
         tb = int(max(0, par - t) * 5 * L)
         lines.append(("TIME BONUS", tb))
-        if self.mission_deaths == 0:
+        missed = [p.name for p in self.players if p.i not in self.boarded]
+        if missed:
+            for name in missed:
+                lines.append((name+" LEFT BEHIND", -1000 * L))
+        elif self.mission_deaths == 0:
             lines.append(("NO ONE LEFT BEHIND", 1500 * L))
         total = sum(v for _, v in lines)
         self.score += total
@@ -2773,7 +2837,7 @@ class Game:
         if self.ex_state == "landing":
             return "SHIP LANDING!"
         if self.ex_state == "open":
-            return "EVERYONE GET ON THE SHIP!"
+            return f"BOARD NOW! LIFTOFF IN {self.boarding_seconds}s"
         left = [o for o in self.objs if not o.done]
         for o in left:
             if o.kind=="ancient" and not o.usable():

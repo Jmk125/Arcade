@@ -1,4 +1,4 @@
-"""Pixel panels for the ten field exercises, in a 420 x 540 player viewport."""
+"""Pixel panels for the field exercises, in a 420 x 540 player viewport."""
 import pygame
 import drills
 
@@ -13,7 +13,8 @@ BAD = (255,99,114)
 BLUE = (76,211,255)
 PINK = (255,110,202)
 COLORS = dict(zip(drills.CATALOG,(GOLD,OK,BLUE,(78,244,216),PINK,(255,156,84),
-                                  BAD,(241,183,109),(120,191,255),(208,143,255))))
+                                  BAD,(241,183,109),(120,191,255),(208,143,255),
+                                  BLUE,OK,GOLD)))
 d = pygame.draw
 
 
@@ -30,7 +31,48 @@ def panel(renderer,surf,o,t):
         d.rect(surf,GOLD if selected else col if lit else EDGE,rect,3 if selected else 1)
 
     controls = "MOVE SELECT   FIRE DOWN EDIT   FIRE RIGHT CHECK"
-    if k in ("grid","binary","cargo"):
+    if k=="shape":
+        def piece(shape,x,y,size,color,outline=False):
+            cells = drills.SHAPES[shape]
+            left,top = round(x)-size*5//2,round(y)-size*5//2
+            for j,row in enumerate(cells):
+                for i,v in enumerate(row):
+                    if v=="0":
+                        continue
+                    u,h = left+i*size,top+j*size
+                    if not outline:
+                        surf.fill(color,(u,h,size,size))
+                        continue
+                    for dx,dy in drills.VECTORS:
+                        if 0<=i+dx<5 and 0<=j+dy<5 and cells[j+dy][i+dx]=="1":
+                            continue
+                        surf.fill(color,(u+(size-2 if dx==1 else 0),h+(size-2 if dy==1 else 0),
+                                         2 if dx else size,2 if dy else size))
+        label(f"FIT THE SILHOUETTE    {b.round} / {b.rounds}",104,WHITE,10)
+        box((27,122,366,230))
+        for x in range(40,390,15):
+            for y in range(134,350,15):
+                surf.fill(EDGE,(x,y,2,2))
+        piece(b.target,*b.goal,13,INK)
+        piece(b.choices[b.cursor],b.x,b.y,13,OK if b.preview else BLUE)
+        piece(b.target,*b.goal,13,WHITE if b.preview else GOLD,True)
+        for i,shape in enumerate(b.choices):
+            x = 210+(2*i-len(b.choices)+1)*40
+            box((x-33,361,66,55),i==b.cursor)
+            piece(shape,x,388,8,BLUE if i==b.cursor else MUTED)
+        controls = "FIRE LEFT / RIGHT   PIECE     STICK   MOVE"
+    elif k=="sequence":
+        label("WHAT COMES NEXT?",131,GOLD,14)
+        for i,value in enumerate(b.series+["?"]):
+            x = 60+i*60
+            box((x-26,177,52,58))
+            label(value,206,GOLD if i==5 else WHITE,16,x)
+        for i,value in enumerate(b.choices):
+            x = 90+i*80
+            box((x-34,302,68,64),i==b.cursor)
+            label(value,334,GOLD if i==b.cursor else WHITE,16,x)
+        controls = "MOVE   SELECT      FIRE RIGHT   CHECK"
+    elif k in ("grid","binary","cargo"):
         if k=="cargo":
             l,r = b.sums()
             a,z = b.arms
@@ -120,7 +162,10 @@ def panel(renderer,surf,o,t):
         step = 240//n
         def xy(x,y):
             return 210+(2*x-n+1)*step//2,265+(2*y-n+1)*step//2
-        if k=="radar":
+        if k=="flip":
+            label("SWITCH OFF ALL LIGHTS",106,GOLD,12)
+            label("EACH SWITCH ALSO FLIPS ITS FOUR NEIGHBORS",126)
+        elif k=="radar":
             label(f"MEMORIZE   {int(b.preview+.99)}" if b.preview else
                   f"MARK THE BLIPS   {len(b.marked)}/{len(b.blips)}",115,OK)
         elif k=="mines":
@@ -140,7 +185,10 @@ def panel(renderer,surf,o,t):
             left,top = x-step//2,y-step//2
             selected = i==b.cursor and k!="drone" and not b.preview
             box((left+1,top+1,step-2,step-2),selected,i in b.marked)
-            if k=="pipe":
+            if k=="flip":
+                d.circle(surf,OK if i in b.marked else EDGE,(x,y),step//4)
+                d.circle(surf,WHITE if i in b.marked else INK,(x,y),step//7)
+            elif k=="pipe":
                 color = BLUE if i in wet else MUTED
                 for j,(dx,dy) in enumerate(drills.VECTORS):
                     if b.pipes[i]&(1<<j):

@@ -71,7 +71,7 @@ def hull():
 
 
 def board(renderer, surf, g, x, y, t):
-    live = sorted(g.alive_players(), key=lambda p:p.x)
+    live = sorted((g.players[i] for i in g.boarded), key=lambda p:p.x)
     for i,p in enumerate(live):
         lane = 0 if len(live)==1 else 11*(2*i-1)
         # Approach from the actual final position, then climb through the hatch.

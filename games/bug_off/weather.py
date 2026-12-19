@@ -1,13 +1,17 @@
 """Per-planet weather. Only the mission clock advances this simulation."""
 import math
 import random
+from ecology import ARC_RADIUS
 
 # Event label, recommended equipment, and safety instructions.
 FORECAST = {
     "wind": ("WINDSTORM", "anchors", "MOVE AGAINST THE WIND"),
     "snow": ("BLIZZARD", "visor", "LOW VISIBILITY + GUSTS"),
+    "sand": ("SANDSTORM", "visor", "LOW VISIBILITY + GUSTS"),
     "fog": ("SPORE FOG", "visor", "LOW VISIBILITY"),
     "meteor": ("METEOR SHOWER", "plating", "LEAVE THE IMPACT RINGS"),
+    "surge": ("POWER SURGE", "speed", "DODGE THE LIT LANES"),
+    "flood": ("HIGH TIDE", "speed", "USE THE BRIDGES"),
 }
 WARNING = 5.0
 IMPACT_TIME = 1.65
@@ -24,6 +28,8 @@ class Weather:
         self.direction = (0,0)
         self.meteors = []
         self.next_rock = 0
+        self.lanes = []
+        self.next_arc = 0
 
     @property
     def intensity(self):
@@ -37,6 +43,7 @@ class Weather:
         if g.ex_state in ("landing","open","liftoff","done"):
             self.phase = "clear"
             self.meteors.clear()
+            self.lanes.clear()
             return
         self.left -= dt
         if self.left<=0:
@@ -50,19 +57,44 @@ class Weather:
                 self.phase = "active"
                 self.duration = self.left = self.rng.uniform(10,15)
                 self.next_rock = 0
+                self.next_arc = 0
                 g.sfx("impact" if self.kind=="meteor" else "gust",.75)
             else:
                 self.phase = "clear"
                 self.left = self.rng.uniform(38,68)
                 self.meteors.clear()
+                self.lanes.clear()
         if self.phase=="active" and self.kind=="meteor":
             self.shower(g,dt)
+        if self.phase=="active" and self.kind=="surge":
+            self.surge(g,dt)
+
+    def surge(self,g,dt):
+        self.next_arc -= dt
+        if self.next_arc<=0 and self.left>1.6:
+            self.next_arc = 2.45
+            vertical = self.rng.choice((True,False))
+            for p in g.alive_players():
+                if p.hack or p.pod:
+                    continue
+                pos = p.x if vertical else p.y
+                if not any(abs(pos-lane[1])<90 for lane in self.lanes):
+                    self.lanes.append([vertical,pos,1.25])
+        for lane in self.lanes:
+            vertical,pos,left = lane
+            lane[2] -= dt
+            if left>0 and lane[2]<=0:
+                g.sfx("sh_laser",.7)
+                for p in g.alive_players():
+                    if not p.hack and abs((p.x if vertical else p.y)-pos)<=ARC_RADIUS:
+                        g.hurt_player(p,20,hazard=True)
+        self.lanes = [lane for lane in self.lanes if lane[2]>-.24]
 
     def drift(self,p):
-        if self.kind not in ("wind","snow") or p.hack or p.pod>0:
+        if self.kind not in ("wind","snow","sand") or p.hack or p.pod>0:
             return 0,0
         gust = .76+.24*math.sin(self.left*3)
-        speed = (105 if self.kind=="wind" else 60)*self.intensity*gust
+        speed = {"wind":105,"snow":60,"sand":72}[self.kind]*self.intensity*gust
         speed *= .35**p.n("anchors")
         return self.direction[0]*speed,self.direction[1]*speed
 

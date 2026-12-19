@@ -12,6 +12,8 @@ import dropship
 import debrief
 import approach
 import landing
+import landscapes
+import ecology
 import hunt_art
 from salvage import SHORT
 import troopers
@@ -48,7 +50,7 @@ ENEMY_COL = {"crawler": ((215, 78, 60), (110, 30, 30)), "spitter": ((170, 90, 22
              "queen": ((230, 70, 170), (110, 20, 80))}
 PROMPT = {"rescue": "HOLD ACTION: FREE CAPTIVE", "upload": "PRESS ACTION: START UPLOAD", "hack": "PRESS ACTION: HACK TERMINAL",
           "ex": "HOLD ACTION: CALL THE SHIP", "math": "PRESS ACTION: DECRYPT", "memory": "PRESS ACTION: START SIGNAL",
-          "maze": "PRESS ACTION: ROUTE POWER", "slide": "PRESS ACTION: SOLVE PUZZLE"}
+          "maze": "PRESS ACTION: POWER MAZE", "slide": "PRESS ACTION: SOLVE PUZZLE"}
 
 
 KIND_COL.update(drill_art.COLORS)
@@ -56,7 +58,7 @@ KIND_COL.update(hunt_art.COLORS)
 KIND_COL["ancient"] = (238,130,255)
 PROMPT.update({kind:"ACTION: "+data[0] for kind,data in drills.CATALOG.items()})
 PROMPT["ancient"] = "ACTION: AWAKEN THE ABYSSAL"
-MINI_TITLE = {"hack":"QUICK HACK", "math":"DECRYPT", "memory":"SIGNAL", "maze":"ROUTE THE POWER", "slide":"REPAIR THE SCREEN"}
+MINI_TITLE = {"hack":"QUICK HACK", "math":"DECRYPT", "memory":"SIGNAL", "maze":"POWER MAZE", "slide":"REPAIR THE SCREEN"}
 MINI_TITLE.update({kind:data[0] for kind,data in drills.CATALOG.items()})
 
 
@@ -127,6 +129,8 @@ class Renderer:
         pygame.draw.ellipse(self.shadow, (0, 0, 0, 90), (0, 0, 40, 20))
         self.vig = None
         self.stars = [(random.random(), random.random(), random.choice((1, 1, 2))) for _ in range(90)]
+        rng = random.Random(511)
+        self.grains = [(rng.random(),rng.random(),rng.randrange(205,510)) for _ in range(180)]
 
     # ---- sprite builders --------------------------------------------------------------------------------
     def theme(self, th):
@@ -137,14 +141,39 @@ class Renderer:
         rng = random.Random(11)
         g1, g2 = th["ground"], th["g2"]
         self.tiles = []
-        for v in range(8):
+        self.pulses = []
+        self.sea = {}
+        if th["name"]=="THE HIVE":
+            for beat in range(5):
+                frames = [pygame.Surface((64,64)) for _ in range(16)]
+                for j,tile in enumerate(frames):
+                    landscapes.tissue(tile,j,beat)
+                self.pulses.append(frames)
+            self.tiles = self.pulses[0]
+            self.mm_key = None
+            return
+        if th["name"]=="OCEANIC":
+            self.sea = {(cell,i):landscapes.ocean_tile(cell,i) for i in range(4)
+                        for cell in ("water","horizontal","vertical")}
+        for v in range(32 if th["name"] in ("THE SHARD","SUNDRIFT","OVERGROWTH","NEON CITY","OCEANIC") else 8):
             t = pygame.Surface((64, 64))
             t.fill(g1)
             for _ in range(34):
                 t.fill(g2, (rng.randrange(64), rng.randrange(64), rng.choice((2, 3, 4)), rng.choice((2, 3))))
             for _ in range(14):
                 t.fill(shade(g1, 0.86), (rng.randrange(64), rng.randrange(64), 2, 2))
-            if th["name"]=="CALDERA":
+            if th["name"]=="OVERGROWTH":
+                landscapes.jungle(t,rng)
+            elif th["name"]=="NEON CITY":
+                landscapes.city(t,rng,v)
+            elif th["name"]=="OCEANIC":
+                if v%5==2:
+                    landscapes.leaves(t,32,32,18)
+            elif th["name"]=="SUNDRIFT":
+                landscapes.sand(t,rng)
+            elif th["name"]=="THE SHARD":
+                landscapes.basalt(t,rng,v)
+            elif th["name"]=="CALDERA":
                 # Basalt plates and glowing fissures are cached with the terrain.
                 for _ in range(7):
                     x,y = rng.randrange(64),rng.randrange(64)
@@ -226,6 +255,11 @@ class Renderer:
             hl = [(c + (x - c) * 0.55 - r * 0.12, c - 5 + (y - c + 2) * 0.5) for x, y in pts[:6]]
             pygame.draw.polygon(s, shade(col, 1.18), hl)
             pygame.draw.polygon(s, (10, 8, 20), pts, 2)
+            if self.th["name"]=="NEON CITY":
+                s.fill((0,0,0,0))
+                landscapes.tower(s,c,r)
+            elif self.th["name"] in ("OVERGROWTH","OCEANIC"):
+                landscapes.leaves(s,c,c,r)
             self.cache[key] = s
         return s
 
@@ -355,11 +389,18 @@ class Renderer:
         s = pygame.Surface((mw, mh))
         s.fill(shade(g.theme["ground"], 0.55))
         k = mw / g.W
+        if g.theme["name"]=="OCEANIC":
+            for y in range(0,g.H,64):
+                for x in range(0,g.W,64):
+                    cell = ecology.ocean_cell(x//64,y//64,ecology.flood_active(g))
+                    if cell!="island":
+                        s.fill((12,73,99) if cell=="water" else (205,163,87),
+                               (int(x*k),int(y*k),int((x+64)*k)-int(x*k),int((y+64)*k)-int(y*k)))
         for rx, ry, rr, _ in g.rock_list:
             s.fill(shade(g.theme["rock"], 0.8), (int(rx * k), int(ry * k), max(1, int(rr * k * 1.4)), max(1, int(rr * k * 1.4))))
         pygame.draw.rect(s, shade(g.theme["glow"], 0.8), s.get_rect(), 1)
         self.mm = s
-        self.mm_key = (g.level, g.pname, g.seed)
+        self.mm_key = (g.level, g.pname, g.seed, ecology.flood_active(g))
 
     # ---- world view ---------------------------------------------------------------------------------------
     def camera(self, g, p, size=None):
@@ -369,8 +410,9 @@ class Renderer:
             others = [q for q in g.players if q.alive]
             if others:
                 tgt = others[0]
-        cx = max(0, min(g.W - width, tgt.x - width / 2))
-        cy = max(0, min(g.H - height, tgt.y - height / 2))
+        margin = 74 if g.theme["name"]=="THE SHARD" else 0
+        cx = max(-margin, min(g.W + margin - width, tgt.x - width / 2))
+        cy = max(-margin, min(g.H + margin - height, tgt.y - height / 2))
         return cx, cy
 
     def draw_view(self, surf, g, p, t):
@@ -392,14 +434,30 @@ class Renderer:
             cy += random.uniform(-3, 3)
         cx, cy = int(cx), int(cy)
         surf.fill(th["edge"])
+        shard = th["name"]=="THE SHARD"
+        if shard:
+            surf.set_clip((-cx,-cy,g.W,g.H))
         tx0, ty0 = cx // 64, cy // 64
         n = len(self.tiles)
+        tide = ecology.flood_active(g)
+        wave = int(g.t*4)%4
         for ty in range(ty0, (cy + height) // 64 + 1):
             for tx in range(tx0, (cx + width) // 64 + 1):
                 if tx < 0 or ty < 0 or tx * 64 >= g.W or ty * 64 >= g.H:
                     continue
-                v = ((tx * 73856093) ^ (ty * 19349663) ^ g.seed) % 11
-                surf.blit(self.tiles[v if v < n else (v * 3) % 5], (tx * 64 - cx, ty * 64 - cy))
+                v = ((tx * 73856093) ^ (ty * 19349663) ^ g.seed) % (11 if n==8 else 37)
+                tile = self.tiles[v if v < n else (v * 3) % 5]
+                if self.pulses:
+                    frame = landscapes.hive_frame(g.t-.045*(tx+ty))
+                    tile = self.pulses[frame][v%n]
+                elif self.sea:
+                    tile = self.sea.get((ecology.ocean_cell(tx,ty,tide),wave),tile)
+                surf.blit(tile, (tx * 64 - cx, ty * 64 - cy))
+                if th["name"]=="NEON CITY":
+                    landscapes.street(surf,tx,ty,tx*64-cx,ty*64-cy)
+        if shard:
+            surf.set_clip(None)
+            landscapes.cliff(surf,g,cx,cy,self.stars)
         # splats
         for sx, sy, sr, col, st in g.splats:
             if -40 < sx - cx < width + 40 and -40 < sy - cy < height + 40:
@@ -407,6 +465,9 @@ class Renderer:
                 c = shade(col, 0.55 if age < 20 else 0.45)
                 pygame.draw.ellipse(surf, c, (sx - cx - sr, sy - cy - sr * 0.7, sr * 2, sr * 1.4))
         self.draw_ground_objs(surf, g, cx, cy, t)
+        for x,y,state,left in g.plants:
+            if -60<x-cx<width+60 and -60<y-cy<height+60:
+                landscapes.flytrap(surf,x-cx,y-cy,state,left,g.t)
         # pickups
         for it in (() if departing or g.phase == "intro" else g.pickups):
             x, y = it["x"] - cx, it["y"] - cy
@@ -441,6 +502,9 @@ class Renderer:
             for e in g.enemies:
                 if -50 < e.x-cx < width+50 and -50 < e.y-cy < height+50:
                     self.draw_enemy(surf,e,cx,cy,t)
+            for q in g.alive_players():
+                if q.i not in g.boarded:
+                    self.draw_player(surf,q,cx,cy,t)
             dropship.draw(self,surf,g,g.ex[0]-cx,g.ex[1]-cy,g.ex_clock)
             return cx,cy
         for x,y,kind in g.salvage.pods:
@@ -663,23 +727,34 @@ class Renderer:
         d = pygame.draw
         focus = p if p.alive else next((q for q in g.players if q.alive),p)
         px,py = int(focus.x-cx),int(focus.y-cy)
-        if w.kind in ("fog","snow"):
+        if w.kind in ("fog","snow","sand"):
             snow = w.kind=="snow"
-            color = (215,235,253) if snow else (77,113,51)
+            sand = w.kind=="sand"
+            color = (225,175,105) if sand else (215,235,253) if snow else (77,113,51)
             # Reuse a radial fog mask. Crop it around the player's actual screen
             # position, including near map edges where the camera stops scrolling.
             key = ("weather",w.kind,width,height)
             mask = self.cache.get(key)
             if mask is None:
                 mask = self.cache[key] = S(2*width,2*height)
-                mask.fill((*color,222))
-                for r in range(205,46,-5):
-                    alpha = int(222*((r-47)/158)**.78)
+                opacity,outer,inner = (249,136,35) if sand else (222,205,46)
+                mask.fill((*color,opacity))
+                for r in range(outer,inner,-5):
+                    alpha = int(opacity*((r-inner)/(outer-inner))**.78)
                     d.circle(mask,(*color,alpha),(width,height),r)
-                d.circle(mask,(*color,0),(width,height),46)
+                d.circle(mask,(*color,0),(width,height),inner)
             mask.set_alpha(int(255*strength))
             surf.blit(mask,(0,0),(width-px,height-py,width,height))
-            if snow:
+            if sand:
+                for j in range(int(len(self.grains)*strength)):
+                    sx,sy,speed = self.grains[j]
+                    x = (sx*width+dx*t*speed-cx*.2)%(width+50)-25
+                    y = (sy*height+dy*t*speed+8*math.sin(j+t*4)-cy*.2)%(height+50)-25
+                    if (x-px)**2+(y-py)**2<35**2:
+                        continue
+                    tint = (252,218,157) if j%3 else (193,137,81)
+                    d.line(surf,tint,(x,y),(x+dx*speed*.045,y+dy*speed*.045),1+j%2)
+            elif snow:
                 for j in range(int(136*strength)):
                     speed = 150+56*(j%5)
                     x = (j*113+dx*t*speed-cx*.15)%(width+20)-10
@@ -704,6 +779,25 @@ class Renderer:
                             d.lines(surf,(9,29,48),False,[(u-6*sign,v),(u,v),(u,v-6*side)],4)
                             d.lines(surf,CYAN,False,[(u-6*sign,v),(u,v),(u,v-6*side)],2)
                     d.circle(surf,RED,(x,y),3)
+        elif w.kind=="surge":
+            for vertical,pos,left in w.lanes:
+                u = round(pos-(cx if vertical else cy))
+                for side in (-1,1):
+                    v = u+side*ecology.ARC_RADIUS
+                    d.line(surf,YELLOW if left>0 else CYAN,
+                           (v,0) if vertical else (0,v),(v,height) if vertical else (width,v),3)
+                length = height if vertical else width
+                if left>0:
+                    for j in range(0,length,38):
+                        self.fonts.text(surf,"!",14,YELLOW,(u,j) if vertical else (j,u),"mc")
+                else:
+                    for offset in (-14,0,14):
+                        pts = []
+                        for j in range(0,length+16,14):
+                            v = u+offset+round(9*math.sin(j+t*93))
+                            pts.append((v,j) if vertical else (j,v))
+                        d.lines(surf,CYAN,False,pts,6)
+                        d.lines(surf,WHITE,False,pts,2)
         elif w.kind=="wind":
             for j in range(int(72*strength)):
                 speed = 280+100*(j%4)
@@ -752,16 +846,16 @@ class Renderer:
                 width = CW if single_view(g) else VW
                 x0 = RIGHT_X if p.i else 0
                 gear = []
-                if w.kind in ("wind","snow") and p.n("anchors"):
+                if w.kind in ("wind","snow","sand") and p.n("anchors"):
                     gear.append("MAG")
-                if w.kind in ("snow","fog") and p.n("visor"):
+                if w.kind in ("snow","fog","sand") and p.n("visor"):
                     gear.append("ECHO")
                 if w.kind=="meteor" and p.n("plating"):
                     gear.append("SHIELD")
                 text = f"{name}  {math.ceil(w.left)}s   " + " ".join(gear)
                 pygame.draw.rect(c,DARK,(x0,CH-17,width,17))
                 self.fonts.text(c,text,8,CYAN if gear else YELLOW,(x0+width//2,CH-9),"mc")
-                if w.kind in ("wind","snow"):
+                if w.kind in ("wind","snow","sand"):
                     x,y = x0+30,CH-9
                     dx,dy = w.direction
                     pygame.draw.line(c,WHITE,(x-6*dx,y-6*dy),(x+6*dx,y+6*dy),2)
@@ -792,6 +886,8 @@ class Renderer:
                 pygame.draw.rect(surf, CYAN, (x - 40, y - 44, int(80 * g.ex_hold), 8))
             if st in ("landing", "open"):
                 dropship.draw(self, surf, g, x, y, t)
+            if st=="open":
+                pygame.draw.circle(surf,GREEN,(x,y),G.BOARD_RADIUS,2)
         for o in g.objs:
             if o.kind=="ancient" and not o.done:
                 x,y = o.x-cx,o.y-cy
@@ -1362,14 +1458,15 @@ class Renderer:
         pygame.draw.rect(c, (8, 6, 24), (x0, 0, MIDW, CH))
         pygame.draw.line(c, CYAN, (x0, 0), (x0, CH), 2)
         pygame.draw.line(c, CYAN, (x0 + MIDW - 1, 0), (x0 + MIDW - 1, CH), 2)
-        f.text(c, "PLANET", 8, GREY, (x0 + MIDW // 2, 8), "tc")
-        f.text(c, g.pname, 8, YELLOW, (x0 + MIDW // 2, 22), "tc")
+        if g.ex_state!="open":
+            f.text(c, "PLANET", 8, GREY, (x0 + MIDW // 2, 8), "tc")
+            f.text(c, g.pname, 8, YELLOW, (x0 + MIDW // 2, 22), "tc")
         self.draw_map(c,g,t,x0+6,40)
         self.draw_mission_strip(c,g,x0,40+self.mm.get_height()+10)
 
     def draw_map(self,c,g,t,mx,my):
         f = self.fonts
-        if self.mm_key != (g.level, g.pname, g.seed):
+        if self.mm_key != (g.level, g.pname, g.seed, ecology.flood_active(g)):
             self.build_minimap(g)
         mm = self.mm
         c.blit(mm, (mx, my))
@@ -1413,7 +1510,7 @@ class Renderer:
             if not p.cpu:
                 cx, cy = self.camera(g, p)
                 r = pygame.Rect(mx + cx*k, my + cy*k, width*k, height*k)
-                pygame.draw.rect(c, shade(PCOL[p.i], 0.9), r, 1)
+                pygame.draw.rect(c, shade(PCOL[p.i], 0.9), r.clip(mm.get_rect(topleft=(mx,my))), 1)
             if p.alive:
                 pygame.draw.circle(c, PCOL[p.i], (mx + p.x * k, my + p.y * k), 3)
                 pygame.draw.circle(c, WHITE, (mx + p.x * k, my + p.y * k), 3, 1)
@@ -1532,7 +1629,7 @@ class Renderer:
         d.rect(c,(54,49,70),(x,sy+33,206,4))
         d.rect(c,YELLOW,(x,sy+33,int(206*min(1,max(0,g.combo_t/3.4))),4))
         f.text(c,f"KILLS {p.kills}   REINF {g.reinf}",8,WHITE,(x,sy+46))
-        if self.mm_key != (g.level,g.pname,g.seed):
+        if self.mm_key != (g.level, g.pname, g.seed, ecology.flood_active(g)):
             self.build_minimap(g)
         map_x,my = CW-12-MIDW,12
         if px>785 and py<60+self.mm.get_height()+34:
@@ -1554,6 +1651,8 @@ class Renderer:
             f.text(c,G.OBJ_LABEL[o.kind],8,color,(obj_x+24,v))
             f.text(c,"DONE" if o.done else o.status(),8,WHITE,(obj_x+183,v),"tr")
         lab = f"{math.ceil(g.ex_t)}s" if g.ex_state=="countdown" else g.ex_state.upper()
+        if g.ex_state=="open":
+            lab = "IN RING" if g.on_boarding_pad(p) else "BOARD!"
         f.text(c,"EXTRACT",8,CYAN,(obj_x+12,y+h-16))
         f.text(c,lab,8,GREY if g.ex_state=="locked" else YELLOW,(obj_x+183,y+h-16),"tr")
         if g.ex_state=="countdown":
@@ -1576,6 +1675,8 @@ class Renderer:
             bars = int(30*min(1,g.ex_clock/.45))
             c.fill(DARK,(0,0,CW,bars))
             c.fill(DARK,(0,CH-bars,CW,bars))
+            if g.phase=="gameover":
+                self.fonts.text(c,"EXTRACTION MISSED",16,RED,(CW//2,15),"mc")
             return
         if single_view(g):
             self.draw_single(c,g,t)
@@ -1584,6 +1685,15 @@ class Renderer:
                 x = 0 if i == 0 else RIGHT_X
                 self.draw_view(c.subsurface((x, 0, VW, CH)), g, p, t)
             self.draw_mid(c,g,t)
+        if g.ex_state=="open":
+            left = g.boarding_seconds
+            color = RED if left<=5 else YELLOW if left<=10 else GREEN
+            if single_view(g):
+                self.hud_card(c,CW//2-132,7,264,30,color)
+                self.fonts.text(c,f"LIFTOFF IN {left:02}s",14,color,(CW//2,22),"mc")
+            else:
+                self.fonts.text(c,"LIFTOFF",10,WHITE,(CW//2,9),"mc")
+                self.fonts.text(c,f"{left:02}s",18,color,(CW//2,27),"mc")
         # banner
         if g.banner_t and not (single_view(g) and g.players[0].hack):
             text, left, tot = g.banner_t

@@ -1,4 +1,5 @@
 """Controller-based terminal exercises shared by missions and Academy."""
+import math
 import random
 from itertools import combinations
 from collections import Counter
@@ -8,14 +9,28 @@ CATALOG = {
     "grid": ("POWER GRID","BATTERIES",1,"Match the voltage using the exact number of cells.","Series voltages add. A reversed cell subtracts."),
     "alien": ("ALIEN ID","SPECIMEN",1,"Match the specimen to a species in the field guide.","Count pairs of legs, then check the eyes and wings."),
     "radar": ("RADAR RECALL","RADAR",1,"Remember the radar blips and mark their positions.","Try grouping nearby blips into a familiar shape."),
-    "pipe": ("PIPE DREAM","COOLANT",2,"Rotate the pipes to connect IN to OUT.","Follow the blue coolant from the left inlet."),
+    "pipe": ("PIPE DREAM","COOLANT",1,"Rotate the pipes to connect IN to OUT.","Follow the blue coolant from the left inlet."),
     "binary": ("BINARY OVERRIDE","BINARY",1,"Turn on switches whose values add to the target.","Start with the largest value that still fits."),
-    "cargo": ("BALANCE THE CARGO","CARGO",2,"Move the crates between bays to level the beam.","Torque is weight times distance from the pivot."),
-    "laser": ("SECURITY LASER","LASER",2,"Turn mirrors until the beam reaches the receiver.","Each mirror turns the beam through a right angle."),
-    "mines": ("MINEFIELD SCANNER","SCANNER",2,"Flag every hidden mine using the numbered cells.","Count all eight neighbors, including diagonals."),
+    "cargo": ("BALANCE THE CARGO","CARGO",1,"Move the crates between bays to level the beam.","Torque is weight times distance from the pivot."),
+    "laser": ("SECURITY LASER","LASER",1,"Turn mirrors until the beam reaches the receiver.","Each mirror turns the beam through a right angle."),
+    "mines": ("MINEFIELD SCANNER","SCANNER",1,"Flag every hidden mine using the numbered cells.","Count all eight neighbors, including diagonals."),
     "drone": ("PROGRAM THE DRONE","DRONE",1,"Queue a route from the robot to the green socket.","Plan one turn at a time. A crash leaves your program editable."),
-    "code": ("ALIEN CODEBREAKER","CODE",2,"Deduce the hidden code from the feedback.","Exact means right place. Misplaced means a correct digit in the wrong slot."),
+    "code": ("ALIEN CODEBREAKER","CODE",1,"Deduce the hidden code from the feedback.","Exact means right place. Misplaced means a correct digit in the wrong slot."),
+    "shape": ("SHAPE MATCH","SHAPES",1,"Fit the matching piece into the outline.","Fire Left / Right changes pieces. Move with the stick. Close fits snap into place."),
+    "flip": ("CIRCUIT FLIP","SWITCHES",1,"Turn off every light.","Fire Down flips a light and its four neighbors. Fire Right checks your work."),
+    "sequence": ("SEQUENCE LOCK","PATTERN",1,"Find the next number in the pattern.","Look at the gaps between numbers. Move to choose. Fire Right checks your answer."),
 }
+
+SHAPES = (
+    ("11111","11111","01110","01110","00100"),
+    ("01110","11111","11011","11011","11011"),
+    ("11000","11000","11000","11111","11111"),
+    ("00100","01110","11111","01110","00100"),
+    ("00100","00100","11111","00100","00100"),
+    ("11111","11111","01110","01110","01110"),
+    ("10001","11011","01110","11011","10001"),
+    ("00100","01110","11111","11011","10001"),
+)
 
 DIR = {"u":(0,-1),"r":(1,0),"d":(0,1),"l":(-1,0)}
 VECTORS = list(DIR.values())
@@ -50,7 +65,32 @@ class Drill:
 
     def start(self):
         k,t = self.kind,self.tier
-        if k in ("grid","binary"):
+        if k=="shape":
+            self.round = 1
+            self.rounds = 1+t
+            self.tolerance = 15-2*t
+            self.targets = random.sample(range(len(SHAPES)),self.rounds)
+            self.new_shape()
+        elif k=="flip":
+            self.n = self.cols = self.rows = 3+t
+            # Each toggle is reversible, so every scramble has a solution.
+            while not self.marked:
+                self.scramble = random.sample(range(self.n**2),2+t*2)
+                for i in self.scramble:
+                    self.flip(i)
+        elif k=="sequence":
+            self.cols = 4
+            a,step = random.randint(2,15),random.randint(2,9)
+            increments = ([step]*5 if t==0 else
+                          [step+i for i in range(5)] if t==1 else
+                          [step,step+3,step,step+3,step])
+            self.series = [a]
+            for inc in increments:
+                self.series.append(self.series[-1]+inc)
+            self.answer = self.series.pop()
+            self.choices = [self.answer+x for x in random.sample([-3,-2,-1,1,2,3],3)+[0]]
+            random.shuffle(self.choices)
+        elif k in ("grid","binary"):
             self.cols = 6 if k=="grid" else 5+t
             self.values = [1<<i for i in reversed(range(self.cols))]
             if k=="grid":
@@ -105,6 +145,34 @@ class Drill:
                 self.walls = set(random.sample(sorted(set(cells)-free),self.n+t+1))
             elif k=="pipe":
                 self.make_pipes()
+
+    def flip(self,i):
+        self.marked.symmetric_difference_update({i}|{j for j in neighbors(i,self.n)
+            if i//self.n==j//self.n or i%self.n==j%self.n})
+
+    def new_shape(self):
+        self.target = self.targets[self.round-1]
+        self.choices = random.sample([i for i in range(len(SHAPES)) if i!=self.target],
+                                     2 if not self.tier else 3)
+        self.choices.insert(random.randrange(len(self.choices)+1),self.target)
+        self.cursor = 0
+        self.x,self.y = 89,237
+        self.goal = (random.randint(219,331),random.randint(165,307))
+
+    def align(self,inp,dt):
+        for key in inp.get("fp",()):
+            if key in ("l","r"):
+                self.cursor = (self.cursor+(1 if key=="r" else -1))%len(self.choices)
+        dx,dy = inp.get("mx",0),inp.get("my",0)
+        step = 144*dt/max(1,math.hypot(dx,dy))
+        self.x = min(355,max(65,self.x+step*dx))
+        self.y = min(314,max(160,self.y+step*dy))
+        nearby = math.dist((self.x,self.y),self.goal)<=self.tolerance
+        self.note = "TRY ANOTHER SHAPE" if nearby else ""
+        if nearby and self.choices[self.cursor]==self.target:
+            self.x,self.y = self.goal
+            self.note = "PERFECT FIT"
+            self.preview = .38
 
     def make_mines(self):
         n = self.n
@@ -208,6 +276,8 @@ class Drill:
         if self.preview or self.running:
             return
         k = self.kind
+        if k=="shape":
+            return self.align(inp,dt)
         mx,my = inp.get("mx",0),inp.get("my",0)
         d = ("r" if mx>0 else "l") if mx else ("d" if my>0 else "u") if my else None
         self.delay -= dt
@@ -237,7 +307,11 @@ class Drill:
                 continue
             i = self.cursor
             self.note = ""
-            if k=="pipe":
+            if k=="flip":
+                self.flip(i)
+            elif k=="sequence":
+                return self.check()
+            elif k=="pipe":
                 self.rotate(i)
             elif k=="laser":
                 if i in self.mirrors:
@@ -249,7 +323,13 @@ class Drill:
 
     def check(self):
         k = self.kind
-        if k=="alien":
+        if k=="flip":
+            ok = not self.marked
+            self.note = "TURN OFF ALL LIGHTS"
+        elif k=="sequence":
+            ok = self.choices[self.cursor]==self.answer
+            self.note = "CHECK THE DIFFERENCES"
+        elif k=="alien":
             ok = self.choices[self.cursor]==self.species
             self.note = "CHECK LEGS, EYES AND WINGS"
         elif k=="code":
@@ -290,6 +370,14 @@ class Drill:
         return ok
 
     def tick(self,dt):
+        if self.kind=="shape" and 0<self.preview<=dt:
+            self.preview = 0
+            if self.round==self.rounds:
+                return True
+            self.round += 1
+            self.new_shape()
+            self.note = ""
+            return
         self.preview = max(0,self.preview-dt)
         if self.running:
             self.step_time -= dt

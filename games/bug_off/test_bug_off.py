@@ -97,6 +97,28 @@ def solve(academy):
         return
 
     b = o.board
+    if k=="shape":
+        for _ in range(b.rounds):
+            for _ in range(b.choices.index(b.target)):
+                fire("r")
+            for _ in range(60):
+                if b.preview:
+                    break
+                dx,dy = b.goal[0]-b.x,b.goal[1]-b.y
+                academy.update(.05,dict(mx=0 if abs(dx)<4 else (1 if dx>0 else -1),
+                                         my=0 if abs(dy)<4 else (1 if dy>0 else -1)))
+            wait()
+        return
+    if k=="sequence":
+        select(b.choices.index(b.answer))
+        fire("r")
+        return
+    if k=="flip":
+        for i in b.scramble:
+            select(i)
+            fire("d")
+        fire("r")
+        return
     if k=="drone":
         def edges(p):
             for d,delta in (("r",1),("d",b.n)):

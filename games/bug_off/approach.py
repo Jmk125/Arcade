@@ -5,6 +5,7 @@ import pygame as pg
 
 import game as G
 import troopers
+import landscapes
 from debrief import BIOMES, terrain, mix
 from title import ICE, GOLD, WHITE, MUTED, INK
 from weather import FORECAST
@@ -129,6 +130,8 @@ def badge(key):
 
 
 def planet(theme,seed):
+    if theme["name"]=="THE SHARD":
+        return landscapes.asteroid(theme,seed)
     relief,colors = terrain(theme,random.Random(seed))
     rim = BIOMES[theme["name"]][-1]
     s = pg.Surface((108,108),pg.SRCALPHA)
@@ -145,7 +148,9 @@ def planet(theme,seed):
             v = int(160+89*math.asin(y/44)-x*.42)
             value = relief.get_at((u%320,v%320)).r
             light = max(0,min(4,int(1.1+(z*.64-x*.74-y*.48)/10)))
-            if theme["name"]=="CALDERA" and 119<=value<130:
+            if (theme["name"]=="CALDERA" and 119<=value<130 or
+                theme["name"]=="NEON CITY" and value>178 or
+                theme["name"]=="THE HIVE" and 117<=value<132):
                 light = 4
             c = shades[light][value]
             if depth<145 and x+y<20:

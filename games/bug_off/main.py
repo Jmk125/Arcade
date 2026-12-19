@@ -68,12 +68,24 @@ class Store:
     def __init__(self):
         self.settings = json.loads(json.dumps(DEFAULTS))
         self.scores = []
+        self.puzzle_bag = []
         try:
             with open(SAVE, "r", encoding="utf-8") as f:
                 d = json.load(f)
             for k, v in d.get("settings", {}).items():
                 if k in DEFAULTS and type(v) is type(DEFAULTS[k]):
                     self.settings[k] = v
+            bag = d.get("puzzle_bag", [])
+            if (isinstance(bag,list) and all(k in G.PUZZLES for k in bag)
+                    and len(bag)==len(set(bag))):
+                if bag:
+                    # Merge new lessons into an existing unfinished shuffle.
+                    previous = d.get("puzzle_catalog",[k for k in G.PUZZLES if k not in ("shape","flip","sequence")])
+                    if isinstance(previous,list):
+                        for k in G.PUZZLES:
+                            if k not in previous and k not in bag:
+                                bag.insert(random.randrange(len(bag)+1),k)
+                self.puzzle_bag = bag
             for s in d.get("scores", []):
                 if isinstance(s, list) and len(s) == 3:
                     self.scores.append([str(s[0])[:3], int(s[1]), int(s[2])])
@@ -86,7 +98,7 @@ class Store:
         try:
             tmp = SAVE + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"settings": self.settings, "scores": self.scores}, f)
+                json.dump({"settings": self.settings, "scores": self.scores, "puzzle_bag": self.puzzle_bag, "puzzle_catalog": G.PUZZLES}, f)
             os.replace(tmp, SAVE)
         except Exception:
             pass
@@ -271,6 +283,7 @@ class App:
         except Exception:
             pass
         self.store = Store()
+        self.puzzle_bag = self.store.puzzle_bag
         self.windowed = windowed
         self.screen = self.make_window()
         pygame.mouse.set_visible(False)
@@ -288,6 +301,7 @@ class App:
         self.lesson = self.training_i = 0
         self.book_section = self.book_index = 0
         self.practice = None
+        self.saved_slides = {}
         self.over_t = 0.0
         self.up_cur = [1, 1]
         self.raw = []
@@ -464,11 +478,20 @@ class App:
             self.mode = "title"
 
     def start_practice(self):
-        self.practice = G.Academy(G.LESSONS[self.lesson],(1,3,6)[self.training_i],self.sfx)
+        kind = G.LESSONS[self.lesson]
+        level = (1,3,6)[self.training_i]
+        if kind=="slide" and level in self.saved_slides:
+            self.practice = self.saved_slides.pop(level)
+            self.practice.terminal.interact(self.practice.player,False,True,0)
+        else:
+            self.practice = G.Academy(kind,level,self.sfx)
         self.pad.block = True
         self.mode = "practice"
 
     def leave_practice(self):
+        if self.practice.terminal.kind=="slide" and not self.practice.terminal.done:
+            self.practice.terminal.cancel()
+            self.saved_slides[self.practice.level] = self.practice
         self.practice = None
         self.mode = "academy"
         self.pad.block = True
@@ -521,7 +544,8 @@ class App:
             return
         s = self.store.settings
         cpu = s["players"] == 1 and bool(s["cpu"])
-        self.g = G.Game(2 if cpu else s["players"], s["diff"], bool(s["ff"]), self.sfx, cpu=cpu)
+        self.g = G.Game(2 if cpu else s["players"], s["diff"], bool(s["ff"]), self.sfx, cpu=cpu,
+                        puzzle_bag=getattr(self,"puzzle_bag",None))
         for p in self.g.players:
             p.suit = self.suits[p.i]
         self.mode = "play"
@@ -759,9 +783,9 @@ class App:
                 fieldbook.highlight(c,42,58,391,28)
             f.text(c,"ITEM GUIDE",12,render.DARK if guide else render.YELLOW,(96,66),shadow=False)
             for i,key in enumerate(G.LESSONS):
-                y = 98+i*25
+                y = 96+i*21
                 if i==self.lesson:
-                    pygame.draw.rect(c,(35,53,80),(42,y-5,391,25))
+                    pygame.draw.rect(c,(35,53,80),(42,y-4,391,20))
                 f.text(c,f"{i+1:02d}",8,render.KIND_COL[key],(56,y+4))
                 f.text(c,render.MINI_TITLE[key],12,render.WHITE if i==self.lesson else render.GREY,(96,y))
             f.text(c,"UP / DOWN TO BROWSE",8,render.GREY,(237,490),"mc")

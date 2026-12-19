@@ -4,12 +4,19 @@ import random
 import pygame as pg
 
 import dropship
+import landscapes
 import game as G
 import troopers
 from title import GOLD, ICE, WHITE, MUTED, INK
 
 # Ocean, coast, highlands, cloud, atmosphere. Ground colors come from the map.
 BIOMES = {
+    "OVERGROWTH": ((7,57,65),(12,104,82),(107,199,63),(183,240,185),(95,235,142)),
+    "NEON CITY": ((25,18,62),(240,65,178),(70,82,152),(106,100,207),(144,95,255)),
+    "THE HIVE": ((59,12,39),(248,69,88),(209,46,78),(185,51,85),(255,69,100)),
+    "OCEANIC": ((12,61,143),(62,223,212),(60,156,91),(249,252,255),(61,201,255)),
+    "SUNDRIFT": ((172,102,57),(220,151,80),(255,230,176),(255,243,199),(255,192,103)),
+    "THE SHARD": ((35,39,55),(64,70,88),(122,132,154),(160,170,180),(93,125,155)),
     "VERDANT": ((19,69,134),(55,166,189),(112,183,88),(196,241,220),(61,207,255)),
     "RUSTBALL": ((137,54,46),(240,131,57),(234,171,90),(255,205,124),(255,113,63)),
     "FROSTBITE": ((18,68,129),(83,189,214),(230,253,255),(255,255,255),(103,224,255)),
@@ -39,13 +46,27 @@ def terrain(theme,rng):
                     special_flags=pg.BLEND_RGB_ADD)
     palette = [water,mix(water,coast,.32),coast,theme["ground"],theme["g2"],high,theme["rock"]]
     levels = [98,115,122,137,148,167]
-    if name=="CALDERA":
+    if name=="OCEANIC":
+        palette = [water,(15,109,190),(31,165,206),coast,theme["ground"],high,theme["rock"]]
+        levels = [100,144,157,164,169,191]
+    elif name=="THE HIVE":
+        palette = [water,theme["ground"],high,theme["glow"],high,theme["g2"],theme["rock"]]
+        levels = [98,117,122,128,132,154]
+    elif name=="NEON CITY":
+        for j in range(16,320,23):
+            pg.draw.line(relief,(253,0,0),(j,0),(j,319),2)
+            pg.draw.line(relief,(253,0,0),(0,j),(319,j),2)
+        palette = [water,theme["ground"],theme["g2"],high,theme["rock"],coast,(52,243,255)]
+        levels = [87,124,147,162,179,245]
+    elif name=="CALDERA":
         palette = [water,theme["edge"],coast,(255,183,43),coast,theme["ground"],high]
         levels = [102,119,124,126,130,150]
     elif name=="FROSTBITE":
         levels = [85,95,101,114,125,180]
     elif name=="RUSTBALL":
         palette = [water,theme["ground"],theme["g2"],coast,high,theme["rock"],water]
+    elif name=="SUNDRIFT":
+        palette = [water,theme["rock"],coast,theme["ground"],high,theme["g2"],coast]
     colors = [palette[sum(v>=k for k in levels)] for v in range(256)]
     return relief,colors
 
@@ -77,6 +98,9 @@ def backdrop(theme,seed):
         d.circle(sky,col,(sx,sy+4),r)
     for off,w,col in [(-6,27,GOLD),(-3,43,WHITE),(1,34,GOLD)]:
         d.line(sky,col,(sx-w,sy+off),(sx+w,sy+off))
+    if theme["name"]=="THE SHARD":
+        sky.blit(pg.transform.scale(landscapes.asteroid(theme,seed),(224,224)),(129,36))
+        return pg.transform.scale(sky,(960,540))
     relief,colors = terrain(theme,random.Random(seed))
     cloud = BIOMES[theme["name"]][3]
     # Project the surface onto a tilted sphere. Cache this once per mission.
@@ -96,7 +120,9 @@ def backdrop(theme,seed):
             value = relief.get_at((u%320,v%320)).r
             light = min(4,max(0,int(6.1-depth*.027-dx*.007)))
             color = shades[light][value]
-            if theme["name"]=="CALDERA" and 119<=value<130:
+            if (theme["name"]=="CALDERA" and 119<=value<130 or
+                theme["name"]=="NEON CITY" and value>178 or
+                theme["name"]=="THE HIVE" and 117<=value<132):
                 color = shades[4][value]
             pixels[x,y] = color
         pixels[x,y0:min(180,y0+3)] = rim
@@ -198,8 +224,9 @@ class Debrief:
         self.panel(c,544,291,382,157,GOLD)
         for i,(label,value) in enumerate(sm["lines"]):
             y = 308+22*i
-            f(c,label,11,WHITE,(565,y))
-            f(c,f'+{value:,}',12,WHITE,(903,y),"tr")
+            color = (255,119,98) if value < 0 else WHITE
+            f(c,label,11,color,(565,y))
+            f(c,f'{value:+,}',12,color,(903,y),"tr")
         f(c,"MISSION BONUS",14,GOLD,(565,409))
         f(c,f'+{sm["total"]:,}',16,GOLD,(903,407),"tr")
         self.panel(c,34,466,892,51,ICE)
