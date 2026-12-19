@@ -9,6 +9,7 @@ import game as G
 import drills
 import drill_art
 import dropship
+import debrief
 import landing
 import hunt_art
 from salvage import SHORT
@@ -117,6 +118,7 @@ class Renderer:
         self.tiles = []
         self.mm = None
         self.mm_key = None
+        self.debrief = debrief.Debrief()
         self.departure = pygame.Surface((480,270))
         self.single_world = pygame.Surface(SINGLE_SIZE)
         self.shadow = S(40, 20)
@@ -1596,27 +1598,7 @@ class Renderer:
             self.weather_banner(c,g)
 
     def draw_summary(self, c, g, t):
-        f = self.fonts
-        sm = g.summary
-        sh = S(CW, CH)
-        sh.fill((0, 0, 10, 190))
-        c.blit(sh, (0, 0))
-        r = pygame.Rect(200, 70, 560, 400)
-        pygame.draw.rect(c, (6, 4, 18), r)
-        pygame.draw.rect(c, GREEN, r, 3)
-        f.text(c, "PLANET %s CLEARED!" % sm["planet"], 16, GREEN, (CW // 2, 90), "tc")
-        f.text(c, "TIME %d:%02d     KILLS %d" % (sm["time"] // 60, sm["time"] % 60, sm["kills"]), 8, WHITE, (CW // 2, 126), "tc")
-        y = 160
-        for label, v in sm["lines"]:
-            f.text(c, label, 8, GREY, (230, y))
-            f.text(c, "+%d" % v, 8, YELLOW, (730, y), "tr")
-            y += 28
-        f.text(c, "BONUS", 16, WHITE, (230, y + 14))
-        f.text(c, "+%d" % sm["total"], 16, YELLOW, (730, y + 14), "tr")
-        f.text(c, "TOTAL SCORE  %d" % g.score, 16, CYAN, (CW // 2, 372), "tc")
-        f.text(c, "NEXT: PLANET %d - TOUGHER BUGS AHEAD" % (g.level + 1), 8, MAGENTA, (CW // 2, 410), "tc")
-        if int(t * 2) % 2 == 0:
-            f.text(c, "PRESS ACTION / ENTER TO DROP", 8, WHITE, (CW // 2, 440), "tc")
+        self.debrief.draw(self,c,g)
 
     def wrap(self, text, n):
         out, cur = [], ""

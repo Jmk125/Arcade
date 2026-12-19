@@ -1177,6 +1177,8 @@ class Game:
         self.ff = ff
         self.snd_cb = sfx or (lambda *a: None)
         self.players = [Player(i) for i in range(nplayers)]
+        self.run_stats = self.empty_stats()
+        self.run_time = 0.0
         self.salvage = Salvage(self.players)
         if cpu and nplayers == 2:
             self.players[1].cpu = True
@@ -1230,6 +1232,18 @@ class Game:
     def alive_players(self):
         return [p for p in self.players if p.alive]
 
+    def empty_stats(self):
+        return [dict(kills=0, dealt=0., taken=0., grenades=0, revives=0, deaths=0)
+                for _ in self.players]
+
+    def record_stat(self, player_index, key, value=1):
+        self.mission_stats[player_index][key] += value
+        self.run_stats[player_index][key] += value
+
+    def crew_stats(self, stats):
+        return [dict(stats[p.i], name=p.name, suit=p.suit, index=p.i)
+                for p in self.players]
+
     # ---- planet setup -----------------------------------------------------------------------------------
     def next_planet(self):
         L = self.level = self.level + 1
@@ -1265,6 +1279,7 @@ class Game:
         self.msg_all_done = False
         self.mission_kills = 0
         self.mission_deaths = 0
+        self.mission_stats = self.empty_stats()
         # layout
         self.start = (self.W / 2, self.H - 260)
         self.ex = (r.uniform(500, self.W - 500), r.uniform(320, self.H * 0.22))
@@ -1487,6 +1502,7 @@ class Game:
         self.mission_kills += 1
         if by is not None and 0 <= by < len(self.players):
             self.players[by].kills += 1
+            self.record_stat(by,"kills")
         self.combo += 1
         self.combo_t = 3.4
         col = (140,244,255) if e.frozen else (110, 200, 70) if e.kind != "bomber" else (255, 150, 60)
@@ -1533,6 +1549,7 @@ class Game:
         p.since_hit = 0.0
         if p.cpu:
             dmg *= 0.7
+        self.record_stat(p.i,"taken",min(p.hp, dmg))
         p.hp -= dmg
         p.inv = 0.45
         p.flash = 0.2
@@ -1551,6 +1568,7 @@ class Game:
         if self.solo and self.reinf:
             self.call_pod(p)
         p.deaths += 1
+        self.record_stat(p.i,"deaths")
         self.mission_deaths += 1
         if p.hack:
             p.hack.cancel()
@@ -1597,6 +1615,8 @@ class Game:
             dmg *= .18
         elif e.kind=="prism" and e.state=="sweep":
             dmg *= .3
+        if 0 <= pi < len(self.players):
+            self.record_stat(pi,"dealt",min(e.hp, dmg))
         e.hp -= dmg
         e.hurt = 0.09
         if e.pack and not e.pack.trig:
@@ -1656,6 +1676,7 @@ class Game:
                     self.sfx("win", 1)
             return
         self.t += dt
+        self.run_time += dt
         for s in range(2):
             if self.shake[s] > 0:
                 self.shake[s] = max(0.0, self.shake[s] - dt)
@@ -1790,6 +1811,7 @@ class Game:
                 mate.revive = mate.revive + dt if held else 0.0
                 if mate.revive >= REVIVE_HOLD - 1e-9:
                     self.call_pod(mate)
+                    self.record_stat(p.i,"revives")
                     p.release_action = True
                 return
             mate.revive = 0.0
@@ -1884,6 +1906,7 @@ class Game:
                 self.promote(p)
 
     def throw(self, p):
+        self.record_stat(p.i,"grenades")
         p.grenades -= 1
         d = 230.0
         tx, ty = p.x + p.face[0] * d, p.y + p.face[1] * d
@@ -2717,7 +2740,10 @@ class Game:
             lines.append(("NO ONE LEFT BEHIND", 1500 * L))
         total = sum(v for _, v in lines)
         self.score += total
-        self.summary = dict(lines=lines, total=total, time=t, kills=self.mission_kills, planet=self.pname, level=L)
+        crew = self.crew_stats(self.mission_stats)
+        self.summary = dict(lines=lines, total=total, time=t, kills=self.mission_kills,
+                            planet=self.pname, level=L, crew=crew, theme=self.theme["name"],
+                            score=self.score)
         self.phase = "complete"
         self.planets += 1
         self.banner("MISSION COMPLETE!", 3.0)

@@ -663,6 +663,7 @@ class App:
                 return
             g.update(dt, self.pad.inputs(g.n))
             if g.phase == "gameover" and g.go_t > 2.2:
+                self.over_t = 0.0
                 self.rank = -1
                 if self.store.qualifies(g.score):
                     self.mode = "name"
@@ -671,6 +672,8 @@ class App:
                 else:
                     self.mode = "over"
                     self.over_i = 0
+        elif self.mode in ("over","name"):
+            self.over_t += dt
         elif self.mode == "title":
             for s in self.stars:
                 s[0] -= s[2] * dt
@@ -707,16 +710,18 @@ class App:
         elif m in ("academy","practice"):
             self.draw_academy(c)
         elif m in ("play", "pause") and self.g:
-            self.r.draw(c, self.g, self.t)
             if self.g.phase == "complete" and self.g.ex_state == "liftoff" and self.g.ex_clock >= G.DEPARTURE_END:
                 self.r.draw_summary(c, self.g, self.t)
-            if self.g.phase == "upgrade":
+            elif self.g.phase == "upgrade":
                 self.r.draw_upgrade(c, self.g, self.up_cur, self.t)
+            else:
+                self.r.draw(c, self.g, self.t)
             if m == "pause":
                 self.draw_pause(c)
         elif m in ("over", "name") and self.g:
-            self.r.draw(c, self.g, self.t)
-            self.draw_over(c) if m == "over" else self.draw_name(c)
+            initials = "".join(NAME_CHARS[i] for i in self.name) if m == "name" else None
+            self.r.debrief.game_over(self.r,c,self.g,self.over_t,self.OVER_ITEMS,
+                                     self.over_i,initials,self.name_i)
         elif m in ("title", "controls", "remap", "capture", "test"):
             self.draw_title(c)
             if m != "title":
@@ -835,36 +840,6 @@ class App:
 
     def draw_pause(self, c):
         fieldbook.draw_pause(self,c)
-
-    def draw_over(self, c):
-        f = self.r.fonts
-        g = self.g
-        sh = pygame.Surface((CW, CH), pygame.SRCALPHA)
-        sh.fill((0, 0, 10, 190))
-        c.blit(sh, (0, 0))
-        self.panel(c, "MISSION FAILED", (230, 110, 500, 320), render.RED)
-        f.text(c, "FINAL SCORE  %d" % g.score, 16, render.YELLOW, (480, 180), "tc")
-        f.text(c, "PLANETS CLEARED %d" % g.planets, 8, render.WHITE, (480, 226), "tc")
-        f.text(c, "BUGS SQUASHED %d" % g.kills, 8, render.WHITE, (480, 250), "tc")
-        for i, item in enumerate(self.OVER_ITEMS):
-            sel = i == self.over_i
-            f.text(c, ("> " if sel else "  ") + item, 16, render.YELLOW if sel else (170, 180, 220), (480, 310 + i * 44), "tc")
-
-    def draw_name(self, c):
-        f = self.r.fonts
-        sh = pygame.Surface((CW, CH), pygame.SRCALPHA)
-        sh.fill((0, 0, 10, 200))
-        c.blit(sh, (0, 0))
-        self.panel(c, "NEW HIGH SCORE!", (230, 130, 500, 280), render.MAGENTA)
-        f.text(c, "%d" % self.g.score, 16, render.YELLOW, (480, 190), "tc")
-        f.text(c, "ENTER YOUR INITIALS", 8, render.WHITE, (480, 230), "tc")
-        for i in range(3):
-            x = 400 + i * 60
-            col = render.YELLOW if i == self.name_i else render.WHITE
-            f.text(c, NAME_CHARS[self.name[i]], 32, col, (x, 270))
-            if i == self.name_i and int(self.t * 3) % 2 == 0:
-                pygame.draw.rect(c, render.CYAN, (x - 2, 312, 30, 4))
-        f.text(c, "UP/DOWN: LETTER   A: NEXT", 8, render.GREY, (480, 350), "tc")
 
     # ---- main loop -----------------------------------------------------------------------------------------
     def run(self):
