@@ -1,0 +1,2738 @@
+"""BUG OFF! - game logic (no drawing, no pygame). Two-player co-op top-down alien extermination."""
+import math
+import random
+from functools import partial
+
+import drills
+from salvage import Salvage
+from weather import Weather, FORECAST
+
+TAU = math.pi * 2
+
+THEMES = [
+    dict(name="VERDANT", ground=(36, 84, 46), g2=(44, 98, 54), rock=(98, 110, 100), edge=(20, 44, 28), glow=(140, 255, 150)),
+    dict(name="RUSTBALL", weather="wind", ground=(128, 70, 42), g2=(142, 80, 48), rock=(120, 90, 80), edge=(60, 30, 20), glow=(255, 190, 120)),
+    dict(name="FROSTBITE", weather="snow", ground=(150, 188, 214), g2=(166, 202, 226), rock=(104, 128, 156), edge=(70, 96, 130), glow=(200, 250, 255)),
+    dict(name="VIOLET", ground=(72, 44, 104), g2=(84, 52, 120), rock=(120, 96, 150), edge=(36, 20, 56), glow=(255, 150, 255)),
+    dict(name="SLUDGE", weather="fog", ground=(92, 98, 42), g2=(104, 112, 48), rock=(110, 108, 80), edge=(46, 50, 20), glow=(230, 255, 110)),
+    dict(name="CALDERA", weather="meteor", ground=(57,32,40), g2=(79,44,43), rock=(117,69,58),
+         edge=(29,15,29), glow=(255,144,46)),
+]
+PLANET_NAMES = ["GLORP", "BARF-9", "SNOOT", "KRAKTUS", "MOIST", "ZORBLAX", "PLONK", "GRUBBO", "SQUELCH", "NARF",
+                "BLORT", "FLUBB", "YEET-7", "GNARLO", "WUMBO", "BOOGERON", "DINGLE", "SPROCKET", "GOOP", "FRUMP"]
+
+WEAPONS = {
+    "blaster": dict(name="BLASTER", cd=0.16, dmg=9, spd=640, life=0.85, n=1, arc=0.0, pierce=0, ammo=0, col=(255, 240, 130)),
+    "spread": dict(name="SCATTER", cd=0.32, dmg=7, spd=560, life=0.55, n=5, arc=0.62, pierce=0, ammo=70, col=(255, 170, 90)),
+    "laser": dict(name="LASER", cd=0.11, dmg=13, spd=950, life=0.8, n=1, arc=0.0, pierce=99, ammo=140, col=(120, 255, 255)),
+    "flame": dict(name="FLAMER", cd=0.05, dmg=4.5, spd=400, life=0.32, n=1, arc=0.0, pierce=3, ammo=320, col=(255, 140, 40)),
+    "rocket": dict(name="ROCKETS", cd=0.62, dmg=34, spd=430, life=1.4, n=1, arc=0.0, pierce=0, ammo=22, col=(255, 90, 90)),
+}
+WEAPON_ORDER = ["spread", "laser", "flame", "rocket"]
+
+ENEMY = {
+    "ironhorn": dict(hp=1350, spd=440, r=32, dmg=28, pts=3500),
+    "prism": dict(hp=1600, spd=0, r=30, dmg=17, pts=3500),
+    "splitter": dict(hp=700, spd=60, r=30, dmg=17, pts=600),
+    "crawler": dict(hp=14, spd=118, r=9, dmg=8, pts=50),
+    "spitter": dict(hp=28, spd=74, r=10, dmg=10, pts=120),
+    "brute": dict(hp=170, spd=64, r=17, dmg=24, pts=400),
+    "bomber": dict(hp=18, spd=150, r=9, dmg=34, pts=150),
+    "tendril": dict(hp=180, spd=0, r=18, dmg=16, pts=350),
+    "abyss": dict(hp=1460, spd=0, r=38, dmg=26, pts=3200),
+    "queen": dict(hp=1200, spd=58, r=34, dmg=30, pts=3000),
+    "nest": dict(hp=230, spd=0, r=26, dmg=0, pts=600),
+    "tower": dict(hp=170, spd=0, r=20, dmg=0, pts=500),
+}
+
+OBJ_KINDS = ["rescue", "upload", "hack", "nests", "samples", "boss", "fuel", "power", "towers", "math", "memory", "maze", "slide"]
+OBJ_LABEL = {"rescue": "RESCUE", "upload": "UPLOAD", "hack": "HACK", "nests": "NESTS", "samples": "SAMPLES", "boss": "BOSS",
+             "fuel": "FUEL", "power": "POWER", "towers": "TOWERS", "math": "DECRYPT", "memory": "SIGNAL", "maze": "ROUTING", "slide": "PUZZLE"}
+OBJ_HINT = {"rescue": "FREE THE CAPTIVE", "upload": "UPLOAD DATA", "hack": "HACK THE TERMINAL",
+            "nests": "DESTROY THE NESTS", "samples": "COLLECT SAMPLES", "boss": "KILL THE BROOD MOTHER",
+            "fuel": "DELIVER THE FUEL", "power": "BOTH STAND ON THE PADS", "towers": "DESTROY THE SPORE TOWERS",
+            "math": "DECRYPT THE TERMINAL", "memory": "REPEAT THE SIGNAL", "maze": "ROUTE THE POWER", "slide": "SOLVE THE PUZZLE"}
+OBJ_MIN = {"rescue": 1, "samples": 1, "upload": 1, "hack": 2, "nests": 2, "fuel": 2, "boss": 2, "power": 3, "towers": 3, "math": 1, "memory": 2, "maze": 2, "slide": 1}
+
+PUZZLES = ("math","memory","maze","slide",*drills.CATALOG)
+LESSONS = PUZZLES + ("hack",)
+HUNTS = {"ironhorn": ("IRONHORN", "DODGE THE CHARGE THEN FIRE"),
+         "prism": ("PRISM WEAVER", "FIRE FROM INSIDE THE CYAN RING"),
+         "splitter": ("SPLITTER", "DESTROY EVERY SPLIT FORM")}
+BOSSES = ("ancient","boss",*HUNTS)
+for key,(name,hint) in HUNTS.items():
+    OBJ_LABEL[key] = name.split()[0]
+    OBJ_HINT[key] = hint
+    OBJ_MIN[key] = 3
+    OBJ_KINDS.append(key)
+for key,(title,label,minimum,goal,tip) in drills.CATALOG.items():
+    OBJ_LABEL[key] = label
+    OBJ_HINT[key] = "SOLVE " + title
+    OBJ_MIN[key] = minimum
+OBJ_LABEL["ancient"] = "ANCIENT"
+OBJ_HINT["ancient"] = "ACTIVATE THE ANCIENT TERMINAL"
+OBJ_MIN["ancient"] = 3
+OBJ_KINDS.extend([*drills.CATALOG,"ancient"])
+
+# roguelike upgrades picked between planets (the visor only needs to be unlocked once): key -> (name, description, icon)
+UPGRADES = {
+    "anchors": ("MAG BOOTS", "65% LESS WIND PUSH PER STACK", "MAG"),
+    "visor": ("ECHO VISOR", "MARK ENEMIES IN SNOW AND FOG", "EYE"),
+    "plating": ("HEAT SHIELD", "HALVE METEOR DAMAGE PER STACK", "HT"),
+    "speed": ("QUICK BOOTS", "+8% MOVE SPEED", ">>"),
+    "health": ("TOUGH SKIN", "+20 MAX HEALTH AND HEAL", "HP"),
+    "damage": ("HOT ROUNDS", "+15% DAMAGE", "DMG"),
+    "rate": ("TRIGGER HAPPY", "+10% FIRE RATE", "RPM"),
+    "ammo": ("BIG MAGS", "+30% AMMO CAPACITY", "AMO"),
+    "nades": ("GRENADIER", "+2 GRENADE CAPACITY AND BLAST SIZE", "BOM"),
+    "cache": ("WEAPON CACHE", "+1 WEAPON SLOT IN YOUR QUEUE", "SLT"),
+    "regen": ("MEDIC DRONE", "REGENERATE 1 HP PER SEC", "REG"),
+    "armor": ("BUG ARMOR", "-8% DAMAGE TAKEN", "ARM"),
+    "luck": ("SCAVENGER", "+40% MORE DROPS", "LUK"),
+    "reinf": ("CALL BACKUP", "+1 TEAM REINFORCEMENT", "+1"),
+    "scanner": ("SALVAGE SCAN", "SHOW CRASH PODS ON TEAM MAP", "POD"),
+}
+ZONE_R = 120
+INTRO_DURATION = 3.2
+TOUCHDOWN = 1.22
+POD_STAGGER = .18
+REVIVE_RADIUS = 48
+REVIVE_HOLD = 1.5
+REDEPLOY_TIME = 3.0
+HATCH_OPEN = .42
+HATCH_CLOSE = 1.85
+IGNITION = 2.35
+DEPARTURE_END = 4.35
+DIR_VEC = {"u": (0, -1), "d": (0, 1), "l": (-1, 0), "r": (1, 0)}
+
+
+class Player:
+    COLORS = [(90, 200, 255), (255, 170, 60)]
+
+    def __init__(self, idx):
+        self.i = idx
+        self.name = "P%d" % (idx + 1)
+        self.suit = 0
+        self.cpu = False
+        self.ai = dict(px=0.0, py=0.0, t=0.0, unstick=0.0, sign=1, gcd=0.0)
+        self.reset_all()
+
+    def n(self, k):
+        return self.up.get(k, 0)
+
+    def gcap(self):
+        return 2 + 2 * self.up.get("nades", 0)
+
+    def slots(self):
+        return 1 + self.up.get("cache", 0)
+
+    def used(self):
+        return (1 if self.weapon != "blaster" else 0) + len(self.queue)
+
+    def reset_all(self):
+        self.up = {}
+        self.weapon = "blaster"
+        self.ammo = 0
+        self.queue = []
+        self.grenades = 2
+        self.kills = 0
+        self.alive = True
+        self.respawn = 0.0
+        self.deaths = 0
+        self.reset_pos(0, 0)
+
+    def reset_pos(self, x, y):
+        self.x, self.y = float(x), float(y)
+        self.vx = self.vy = 0.0
+        self.mhp = 100.0 + 20.0 * self.up.get("health", 0)
+        self.hp = self.mhp
+        self.carry = None
+        self.since_hit = 9.0
+        self.ammo_max = max(1, getattr(self, "ammo_max", 1))
+        self.face = (0.0, -1.0)
+        self.fdir = (0, 0)
+        self.ft = 0.0
+        self.cool = 0.0
+        self.inv = 1.5
+        self.flash = 0.0
+        self.hack = None
+        self.pod = 0.0
+        self.respawn = 0.0
+        self.revive = 0.0
+        self.release_action = False
+        self.step = 0.0
+        self.moving = False
+        self.firing = False
+        self.alive = True
+
+
+class Enemy:
+    def __init__(self, kind, x, y, hpm, spm, pack=None):
+        d = ENEMY[kind]
+        self.kind = kind
+        self.x, self.y = x, y
+        self.vx = self.vy = 0.0
+        self.kx = self.ky = 0.0
+        self.mhp = self.hp = d["hp"] * hpm
+        self.r = d["r"]
+        self.spd = d["spd"] * spm * random.uniform(0.9, 1.1)
+        self.pack = pack
+        self.cd = random.uniform(0.3, 1.2)
+        self.cd2 = random.uniform(2, 4)
+        self.wob = random.uniform(0, TAU)
+        self.face = random.uniform(0, TAU)
+        self.hurt = 0.0
+        self.anim = random.uniform(0, 5)
+        self.state = 0
+        self.t = 0.0
+        self.kids = 0
+        self.owner = None
+        self.dead = False
+        self.rage = False
+        self.boss_attack = False
+        self.frozen = 0.0
+
+
+class Pack:
+    def __init__(self, x, y, trig_r=330):
+        self.x, self.y, self.tr = x, y, trig_r
+        self.trig = False
+        self.members = []
+
+
+class Bullet:
+    __slots__ = ("x", "y", "vx", "vy", "dmg", "life", "enemy", "pierce", "hit", "splash", "col", "pi", "w", "r", "flame")
+
+    def __init__(self, x, y, vx, vy, dmg, life, enemy=False, pierce=0, splash=0, col=(255, 255, 255), pi=0, w="blaster", r=3):
+        self.x, self.y, self.vx, self.vy = x, y, vx, vy
+        self.dmg, self.life, self.enemy, self.pierce = dmg, life, enemy, pierce
+        self.hit = None
+        self.splash, self.col, self.pi, self.w, self.r = splash, col, pi, w, r
+        self.flame = w == "flame"
+
+
+# ---------------------------------------------------------------------------------------------------------
+class Obj:
+    kind = ""
+    use_r = 52
+    freeze = False
+
+    def __init__(self, g, x, y):
+        self.g, self.x, self.y = g, x, y
+        self.done = False
+
+    def points(self):
+        return [] if self.done else [(self.x, self.y)]
+
+    def status(self):
+        return "DONE" if self.done else ""
+
+    def usable(self):
+        return False
+
+    def interact(self, p, held, pressed, dt):
+        pass
+
+    def update(self, dt):
+        pass
+
+    def finish(self):
+        if not self.done:
+            self.done = True
+            self.g.objective_done(self)
+
+
+class RescueObj(Obj):
+    kind = "rescue"
+
+    def __init__(self, g, x, y):
+        super().__init__(g, x, y)
+        self.prog = 0.0
+        self.held_t = 0.0
+        g.make_pack(x, y, 3 + g.level // 2, 330, near=(x, y), spread=120)
+
+    def usable(self):
+        return not self.done
+
+    def interact(self, p, held, pressed, dt):
+        if held:
+            self.held_t = 0.25
+            self.prog += dt / 2.2
+            if self.prog >= 1.0:
+                self.prog = 1.0
+                self.finish()
+
+    def update(self, dt):
+        if not self.done:
+            if self.held_t > 0:
+                self.held_t -= dt
+            else:
+                self.prog = max(0.0, self.prog - dt * 0.5)
+
+    def status(self):
+        return "FREED" if self.done else "CAGED"
+
+
+class UploadObj(Obj):
+    kind = "upload"
+
+    def __init__(self, g, x, y):
+        super().__init__(g, x, y)
+        self.on = False
+        self.prog = 0.0
+        self.t = 2.0
+        self.near = False
+        g.make_pack(x, y, 2 + g.level // 2, 300, near=(x, y), spread=170)
+
+    def usable(self):
+        return not self.on and not self.done
+
+    def interact(self, p, held, pressed, dt):
+        if pressed and not self.on:
+            self.on = True
+            self.g.sfx("beep", 1)
+            self.g.banner("UPLOAD STARTED - HOLD THE AREA!", 2.5)
+
+    def update(self, dt):
+        if not self.on or self.done:
+            return
+        g = self.g
+        self.near = any(p.alive and math.hypot(p.x - self.x, p.y - self.y) < 170 for p in g.players)
+        if self.near:
+            self.prog += dt / (24.0 + 2 * g.level)
+            if self.prog >= 1.0:
+                self.prog = 1.0
+                self.finish()
+        self.t -= dt
+        if self.t <= 0:
+            self.t = max(3.4, 5.6 - 0.15 * g.level)
+            g.spawn_wave(self.x, self.y, 2 + g.level // 2 + (1 if self.near else 0), 400, 500)
+
+    def status(self):
+        return "DONE" if self.done else ("%d%%" % int(self.prog * 100) if self.on else "READY")
+
+
+class HackObj(Obj):
+    kind = "hack"
+
+    def __init__(self, g, x, y):
+        super().__init__(g, x, y)
+        self.hacker = None
+        self.seq = []
+        self.idx = 0
+        self.alarm = 0.0
+        self.alarmed = False
+        self.fail_t = 0.0
+        g.make_pack(x, y, 2 + g.level // 2, 300, near=(x, y), spread=180)
+
+    def usable(self):
+        return self.hacker is None and not self.done
+
+    def interact(self, p, held, pressed, dt):
+        if pressed and self.hacker is None:
+            n = min(8, 4 + self.g.level // 2)
+            self.seq = [random.choice("udlr") for _ in range(n)]
+            self.idx = 0
+            self.hacker = p
+            p.hack = self
+            self.g.sfx("beep", 1)
+            if not self.alarmed:
+                self.alarmed = True
+                self.alarm = 2.0
+
+    def key(self, d):
+        if not self.hacker:
+            return
+        if d == self.seq[self.idx]:
+            self.idx += 1
+            self.g.sfx("beep", 0.8)
+            if self.idx >= len(self.seq):
+                self.hacker.hack = None
+                self.hacker = None
+                self.finish()
+        else:
+            self.idx = 0
+            self.fail_t = 0.4
+            self.g.sfx("wrong", 1)
+
+    def cancel(self):
+        if self.hacker:
+            self.hacker.hack = None
+        self.hacker = None
+
+    def update(self, dt):
+        if self.fail_t > 0:
+            self.fail_t -= dt
+        if self.alarm > 0:
+            self.alarm -= dt
+            if self.alarm <= 0:
+                self.g.banner("ALARM TRIGGERED!", 2.0)
+                self.g.spawn_wave(self.x, self.y, 3 + self.g.level // 2, 380, 480)
+        h = self.hacker
+        if h and (not h.alive or math.hypot(h.x - self.x, h.y - self.y) > 120):
+            self.cancel()
+
+    def status(self):
+        return "DONE" if self.done else ("%d/%d" % (self.idx, len(self.seq)) if self.hacker else "LOCKED")
+
+
+class NestObj(Obj):
+    kind = "nests"
+    ekind = "nest"
+
+    def __init__(self, g, x, y):
+        super().__init__(g, x, y)
+        n = 3 if g.level < 5 else 4
+        self.nests = []
+        for i in range(n):
+            a = TAU * i / n + random.uniform(-0.3, 0.3)
+            d = random.uniform(220, 320)
+            nx, ny = g.free_point(x + math.cos(a) * d, y + math.sin(a) * d, 40)
+            e = g.add_enemy(self.ekind, nx, ny, None)
+            self.nests.append(e)
+            g.make_pack(nx, ny, 1 + g.level // 3, 300, near=(nx, ny), spread=100)
+        self.total = n
+
+    def points(self):
+        return [(e.x, e.y) for e in self.nests if not e.dead]
+
+    def update(self, dt):
+        if not self.done and all(e.dead for e in self.nests):
+            self.finish()
+
+    def status(self):
+        left = sum(1 for e in self.nests if not e.dead)
+        return "%d/%d" % (self.total - left, self.total)
+
+
+class SampleObj(Obj):
+    kind = "samples"
+
+    def __init__(self, g, x, y):
+        super().__init__(g, x, y)
+        self.items = []
+        for i in range(4):
+            a = TAU * i / 4 + random.uniform(-0.4, 0.4)
+            d = random.uniform(180, 380)
+            sx, sy = g.free_point(x + math.cos(a) * d, y + math.sin(a) * d, 30)
+            self.items.append([sx, sy, False])
+            g.make_pack(sx, sy, 1 + g.level // 3, 280, near=(sx, sy), spread=90)
+
+    def points(self):
+        return [(s[0], s[1]) for s in self.items if not s[2]]
+
+    def update(self, dt):
+        for s in self.items:
+            if s[2]:
+                continue
+            for p in self.g.players:
+                if p.alive and math.hypot(p.x - s[0], p.y - s[1]) < 40:
+                    s[2] = True
+                    self.g.sfx("pickup", 1)
+                    self.g.add_score(150)
+                    self.g.popup("SAMPLE!", s[0], s[1] - 20, (255, 255, 120))
+                    break
+        if not self.done and all(s[2] for s in self.items):
+            self.finish()
+
+    def status(self):
+        return "%d/4" % sum(1 for s in self.items if s[2])
+
+
+class BossObj(Obj):
+    kind = "boss"
+
+    def __init__(self, g, x, y):
+        super().__init__(g, x, y)
+        pk = g.make_pack(x, y, 3 + g.level // 2, 420, near=(x, y), spread=200)
+        self.rank = g.boss_wins[self.kind]+1
+        self.boss = g.boss_part(self.kind,"queen",x,y,pk)
+        pk.members.append(self.boss)
+
+    def points(self):
+        return [] if self.boss.dead else [(self.boss.x, self.boss.y)]
+
+    def update(self, dt):
+        if not self.done and self.boss.dead:
+            self.finish()
+
+    def status(self):
+        return "DEAD" if self.boss.dead else "R%d %d%%" % (self.rank,max(1, int(100 * self.boss.hp / self.boss.mhp)))
+
+
+class HuntObj(Obj):
+    """One mission objective owns all generations of the encounter."""
+    def __init__(self,g,x,y,kind):
+        super().__init__(g,x,y)
+        self.kind = kind
+        self.rank = g.boss_wins[kind]+1
+        self.parts = [self.spawn(x,y,0)]
+        self.started = False
+
+    def spawn(self,x,y,generation):
+        e = self.g.boss_part(self.kind,self.kind,x,y)
+        e.generation = generation
+        e.r -= generation*7
+        e.hp = e.mhp = e.hp*(1,.45,.21)[generation]
+        e.home = (self.x,self.y)
+        e.state = "idle"
+        e.t = .65
+        e.beams = 3
+        e.block_notice = 0
+        e.direction = 1
+        return e
+
+    def points(self):
+        return [(e.x,e.y) for e in self.parts if not e.dead]
+
+    def status(self):
+        if self.done:
+            return "SLAIN"
+        if self.kind=="splitter" and self.parts[0].generation:
+            return f"R{self.rank} x{len(self.points())}"
+        e = self.parts[0]
+        return f"R{self.rank} {math.ceil(100*max(0,e.hp)/e.mhp)}%"
+
+    def update(self,dt):
+        if self.done:
+            return
+        g = self.g
+        if not self.started:
+            player,distance = g.nearest(self.x,self.y)
+            if player and (distance<345 or self.parts[0].hurt):
+                self.started = True
+                g.banner(HUNTS[self.kind][0]+" - RANK "+str(self.rank),1.25)
+                g.sfx("alarm",.8)
+        living = []
+        for e in self.parts:
+            if not e.dead:
+                living.append(e)
+                continue
+            if self.kind=="splitter" and e.generation<2:
+                for sign in (-1,1):
+                    a = e.face+sign*math.pi/2
+                    x,y = g.free_point(e.x+math.cos(a)*30,e.y+math.sin(a)*30,24)
+                    child = self.spawn(x,y,e.generation+1)
+                    child.t = .38
+                    living.append(child)
+                g.snd("spawn",e.x,e.y)
+                g.popup("SPLIT!",e.x,e.y-36)
+        last = self.parts[-1]
+        self.parts = living
+        if not living:
+            x,y = last.x,last.y
+            for _ in range(6):
+                g.drop(x+g.rng.uniform(-45,45),y+g.rng.uniform(-45,45),force=True)
+            self.finish()
+
+
+class AncientObj(Obj):
+    kind = "ancient"
+
+    def __init__(self,g,x,y):
+        super().__init__(g,x,y)
+        self.rank = g.boss_wins[self.kind]+1
+        self.phase = "sealed"
+        self.parts = []
+        self.delay = 0
+
+    def usable(self):
+        return self.phase=="sealed"
+
+    def interact(self,p,held,pressed,dt):
+        if not pressed or not self.usable() or p.cpu:
+            return
+        self.phase = "rumble"
+        self.delay = 1.15
+        self.g.sfx("alarm",1)
+        self.g.banner("THE DEEP STIRS - MOVE!",1.4)
+        self.g.shake = [.45,.45]
+
+    def sites(self):
+        count = min(7,3+self.rank)
+        for i in range(count):
+            a = TAU*(i+.5)/count
+            yield self.x+137*math.cos(a), self.y+137*math.sin(a)
+
+    def points(self):
+        if self.done:
+            return []
+        if self.phase=="arms":
+            return [(e.x,e.y) for e in self.parts if not e.dead]
+        return [(self.x,self.y)]
+
+    def status(self):
+        if self.done:
+            return "SLAIN"
+        if self.phase=="arms":
+            return f"{len(self.points())} ARMS"
+        if self.phase=="head":
+            return f"R{self.rank} {math.ceil(100*self.head.hp/self.head.mhp)}%"
+        return f"R{self.rank} " + ("SEALED" if self.usable() else "RISING")
+
+    def update(self,dt):
+        if self.done or self.usable():
+            return
+        g = self.g
+        self.delay -= dt
+        if self.phase=="rumble" and self.delay<=0:
+            self.phase = "arms"
+            self.parts = [g.boss_part(self.kind,"tendril",x,y) for x,y in self.sites()]
+            g.banner("DESTROY THE TENTACLES!",1.8)
+            g.sfx("spawn",1)
+        elif self.phase=="arms" and all(e.dead for e in self.parts):
+            self.phase = "rising"
+            self.delay = 1.1
+            g.shake = [.6,.6]
+            g.sfx("boom",1)
+            g.banner("THE ABYSSAL OPENS ITS EYE!",1.8)
+        elif self.phase=="rising" and self.delay<=0:
+            self.phase = "head"
+            self.head = g.boss_part(self.kind,"abyss",self.x,self.y)
+            g.sfx("spawn",1)
+        elif self.phase=="head" and self.head.dead:
+            self.finish()
+
+
+class TowerObj(NestObj):
+    kind = "towers"
+    ekind = "tower"
+
+
+class FuelObj(Obj):
+    kind = "fuel"
+
+    def __init__(self, g, x, y):
+        super().__init__(g, x, y)
+        a = random.uniform(0, TAU)
+        d = random.uniform(700, 950)
+        dx = max(200, min(g.W - 200, x + math.cos(a) * d))
+        dy = max(400, min(g.H - 900, y + math.sin(a) * d))
+        self.depot = g.free_point(dx, dy, 50)
+        self.carrier = None
+        g.make_pack(x, y, 2 + g.level // 3, 300, near=(x, y), spread=140)
+        g.make_pack(self.depot[0], self.depot[1], 2 + g.level // 3, 300, near=self.depot, spread=140)
+
+    def points(self):
+        if self.done:
+            return []
+        return [self.depot] if self.carrier else [(self.x, self.y)]
+
+    def drop(self):
+        if self.carrier:
+            self.carrier.carry = None
+        self.carrier = None
+
+    def update(self, dt):
+        if self.done:
+            return
+        g = self.g
+        if self.carrier is None:
+            for p in g.players:
+                if p.alive and not p.cpu and p.carry is None and math.hypot(p.x - self.x, p.y - self.y) < 34:
+                    self.carrier = p
+                    p.carry = self
+                    g.sfx("pickup", 1)
+                    g.banner("GOT THE FUEL! TAKE IT TO THE DEPOT", 2.5)
+                    break
+        else:
+            c = self.carrier
+            if not c.alive:
+                self.drop()
+                return
+            self.x, self.y = c.x, c.y
+            if math.hypot(c.x - self.depot[0], c.y - self.depot[1]) < 55:
+                c.carry = None
+                self.carrier = None
+                self.finish()
+
+    def status(self):
+        return "DONE" if self.done else ("CARRYING" if self.carrier else "FIND IT")
+
+
+class PowerObj(Obj):
+    kind = "power"
+
+    def __init__(self, g, x, y):
+        super().__init__(g, x, y)
+        self.pads = [g.free_point(x - 85, y, 30), g.free_point(x + 85, y, 30)]
+        self.on = False
+        self.prog = 0.0
+        self.t = 2.0
+        self.occ = 0
+        self.need = 2
+        g.make_pack(x, y, 2 + g.level // 2, 330, near=(x, y), spread=190)
+
+    def update(self, dt):
+        if self.done:
+            return
+        g = self.g
+        live = g.alive_players()
+        self.need = max(1, min(2, len(live)))
+        self.occ = sum(1 for pad in self.pads if any(math.hypot(p.x - pad[0], p.y - pad[1]) < 44 for p in live))
+        if self.occ > 0 and not self.on:
+            self.on = True
+            g.banner("HOLD BOTH PADS AT ONCE!" if self.need == 2 else "HOLD THE PAD!", 2.5)
+            g.sfx("beep", 1)
+        if not self.on:
+            return
+        if self.occ >= self.need:
+            self.prog += dt / 7.0
+            if self.prog >= 1.0:
+                self.prog = 1.0
+                self.finish()
+                return
+        else:
+            self.prog = max(0.0, self.prog - dt * 0.35)
+        if self.occ > 0:
+            self.t -= dt
+            if self.t <= 0:
+                self.t = max(3.6, 5.6 - 0.15 * g.level)
+                g.spawn_wave(self.x, self.y, 2 + g.level // 2 + (1 if self.occ >= self.need else 0), 400, 500)
+
+    def status(self):
+        return "DONE" if self.done else ("%d%%" % int(self.prog * 100) if self.on else "READY")
+
+
+# ---- pop-up puzzle terminals: the player is locked at the terminal (partner must cover them) -----------------
+class MiniObj(Obj):
+    freeze = True
+
+    def __init__(self, g, x, y):
+        super().__init__(g, x, y)
+        self.hacker = None
+        self.alarm = 0.0
+        self.alarmed = False
+        self.bail = 0.0
+        self.armed = False
+        self.pen_t = 0.0
+        self.flash = 0.0
+        self.good = 0.0
+        g.make_pack(x, y, 2 + g.level // 2, 300, near=(x, y), spread=180)
+
+    def usable(self):
+        return self.hacker is None and not self.done
+
+    def interact(self, p, held, pressed, dt):
+        if pressed and self.hacker is None:
+            self.hacker = p
+            p.hack = self
+            self.bail = 0.0
+            self.armed = False
+            self.begin()
+            self.g.sfx("beep", 1)
+            if not self.alarmed:
+                self.alarmed = True
+                self.alarm = 2.0
+
+    def cancel(self):
+        if self.hacker:
+            self.hacker.hack = None
+        self.hacker = None
+
+    def feed(self, p, inp, dt):
+        if inp.get("act"):
+            if self.armed:
+                self.bail += dt
+                if self.bail >= 0.8:
+                    self.cancel()
+                    return
+        else:
+            self.armed = True
+            self.bail = 0.0
+        self.run(p, inp, dt)
+
+    def wrong(self):
+        self.flash = 0.5
+        self.g.sfx("wrong", 1)
+        if self.pen_t <= 0:
+            self.pen_t = 6.0
+            self.g.spawn_wave(self.x, self.y, 1 + self.g.level // 3, 330, 430)
+
+    def right(self):
+        self.good = 0.3
+        self.g.sfx("beep", 0.9)
+
+    def complete(self):
+        self.cancel()
+        self.finish()
+
+    def update(self, dt):
+        self.flash = max(0.0, self.flash - dt)
+        self.good = max(0.0, self.good - dt)
+        self.pen_t = max(0.0, self.pen_t - dt)
+        if self.alarm > 0:
+            self.alarm -= dt
+            if self.alarm <= 0:
+                self.g.banner("ALARM TRIGGERED!", 2.0)
+                self.g.spawn_wave(self.x, self.y, 3 + self.g.level // 2, 380, 480)
+        h = self.hacker
+        if h and not h.alive:
+            self.cancel()
+        elif h and not self.done:
+            self.tick(dt)
+
+    def begin(self):
+        pass
+
+    def run(self, p, inp, dt):
+        pass
+
+    def tick(self, dt):
+        pass
+
+
+class MathObj(MiniObj):
+    kind = "math"
+
+    def begin(self):
+        self.streak = 0
+        self.need = 3 if self.g.level < 5 else 4
+        self.newq()
+
+    def newq(self):
+        L = self.g.level
+        r = random
+        if L <= 2:
+            if r.random() < 0.7:
+                a, b = r.randint(1, 9), r.randint(1, 9)
+                self.q, self.ans = "%d + %d" % (a, b), a + b
+            else:
+                a, b = r.randint(5, 15), r.randint(1, 9)
+                self.q, self.ans = "%d - %d" % (a, b), a - b
+        elif L <= 4:
+            if r.random() < 0.55:
+                a, b = r.randint(10, 40), r.randint(5, 30)
+                self.q, self.ans = "%d + %d" % (a, b), a + b
+            else:
+                a, b = r.randint(25, 60), r.randint(5, 24)
+                self.q, self.ans = "%d - %d" % (a, b), a - b
+        else:
+            k = r.random()
+            if k < 0.45:
+                a, b = r.randint(3, 12), r.randint(3, 12)
+                self.q, self.ans = "%d x %d" % (a, b), a * b
+            elif k < 0.75:
+                a, b = r.randint(20, 90), r.randint(10, 60)
+                self.q, self.ans = "%d + %d" % (a, b), a + b
+            else:
+                a, b = r.randint(40, 99), r.randint(10, 39)
+                self.q, self.ans = "%d - %d" % (a, b), a - b
+        cands = [self.ans + d for d in (1, -1, 2, -2, 10, -10, 3, -3) if self.ans + d >= 0]
+        random.shuffle(cands)
+        opts = [self.ans] + cands[:3]
+        random.shuffle(opts)
+        self.choices = dict(zip("udlr", opts))
+        self.t = self.tmax = max(6.0, 12.0 - 0.4 * L)
+
+    def run(self, p, inp, dt):
+        for d in inp.get("fp", ()):
+            if self.choices[d] == self.ans:
+                self.streak += 1
+                self.right()
+                if self.streak >= self.need:
+                    self.complete()
+                    return
+                self.newq()
+            else:
+                self.streak = 0
+                self.wrong()
+                self.newq()
+
+    def tick(self, dt):
+        self.t -= dt
+        if self.t <= 0:
+            self.streak = 0
+            self.wrong()
+            self.newq()
+
+    def status(self):
+        return "DONE" if self.done else ("%d/%d" % (self.streak, self.need) if self.hacker else "LOCKED")
+
+
+class MemoryObj(MiniObj):
+    kind = "memory"
+    NOTE = {"u": "n2", "d": "n0", "l": "n1", "r": "n3"}
+
+    def begin(self):
+        L = self.g.level
+        self.rounds = 3 if L < 4 else 4
+        self.round = 0
+        self.seq = [random.choice("udlr") for _ in range(3 + L // 4)]
+        self.start_show()
+
+    def start_show(self):
+        self.state = "show"
+        self.si = 0
+        self.st = 0.7
+        self.lit = None
+        self.idx = 0
+
+    def light(self, d, t=0.25):
+        self.lit = d
+        self.lit_t = t
+        self.g.sfx(self.NOTE[d], 0.8)
+
+    def tick(self, dt):
+        if self.lit is not None:
+            self.lit_t -= dt
+            if self.lit_t <= 0:
+                self.lit = None
+        if self.state == "show":
+            self.st -= dt
+            if self.st <= 0:
+                if self.si >= len(self.seq):
+                    self.state = "input"
+                    self.idx = 0
+                else:
+                    self.light(self.seq[self.si], 0.4)
+                    self.si += 1
+                    self.st = 0.62
+        elif self.state in ("ok", "fail"):
+            self.st -= dt
+            if self.st <= 0:
+                if self.state == "ok":
+                    self.seq.append(random.choice("udlr"))
+                self.start_show()
+
+    def run(self, p, inp, dt):
+        if self.state != "input":
+            return
+        for d in inp.get("fp", ()):
+            if self.state != "input":
+                break
+            if d == self.seq[self.idx]:
+                self.light(d, 0.2)
+                self.idx += 1
+                if self.idx >= len(self.seq):
+                    self.round += 1
+                    if self.round >= self.rounds:
+                        self.complete()
+                        return
+                    self.state, self.st = "ok", 0.9
+                    self.good = 0.5
+            else:
+                self.wrong()
+                self.state, self.st = "fail", 1.2
+
+    def status(self):
+        return "DONE" if self.done else ("%d/%d" % (self.round, self.rounds) if self.hacker else "LOCKED")
+
+
+class MazeObj(MiniObj):
+    kind = "maze"
+
+    def begin(self):
+        L = self.g.level
+        self.cols = min(11, 7 + L // 3)
+        self.rows = min(13, self.cols + 2)
+        self.limit = max(24.0, 52.0 - 2 * L)
+        self.gen()
+
+    def gen(self):
+        c, r = self.cols, self.rows
+        self.open = {}
+        for y in range(r):
+            for x in range(c):
+                self.open[(x, y)] = set()
+        seen = {(0, 0)}
+        stack = [(0, 0)]
+        while stack:
+            x, y = stack[-1]
+            nb = [(x + dx, y + dy, d, o) for dx, dy, d, o in ((1, 0, "r", "l"), (-1, 0, "l", "r"), (0, 1, "d", "u"), (0, -1, "u", "d"))
+                  if 0 <= x + dx < c and 0 <= y + dy < r and (x + dx, y + dy) not in seen]
+            if not nb:
+                stack.pop()
+                continue
+            nx, ny, d, o = random.choice(nb)
+            self.open[(x, y)].add(d)
+            self.open[(nx, ny)].add(o)
+            seen.add((nx, ny))
+            stack.append((nx, ny))
+        self.path = [(0, 0)]
+        self.t = self.limit
+        self.last = None
+        self.rep = 0.0
+        self.won = 0.0
+
+    def step(self, d):
+        x, y = self.path[-1]
+        if d not in self.open[(x, y)]:
+            return
+        dx, dy = DIR_VEC[d]
+        nxt = (x + dx, y + dy)
+        if len(self.path) >= 2 and self.path[-2] == nxt:
+            self.path.pop()
+        else:
+            self.path.append(nxt)
+        self.g.sfx("menu", 0.5)
+        if nxt == (self.cols - 1, self.rows - 1):
+            self.won = 0.5
+            self.g.sfx("success", 0.8)
+
+    def run(self, p, inp, dt):
+        if self.won > 0:
+            return
+        for d in inp.get("fp", ()):
+            self.step(d)
+        mx, my = inp.get("mx", 0.0), inp.get("my", 0.0)
+        d = None
+        if abs(mx) >= abs(my) and abs(mx) > 0.3:
+            d = "r" if mx > 0 else "l"
+        elif abs(my) > 0.3:
+            d = "d" if my > 0 else "u"
+        if d is None:
+            self.last = None
+            return
+        if d != self.last:
+            self.last = d
+            self.rep = 0.26
+            self.step(d)
+        else:
+            self.rep -= dt
+            if self.rep <= 0:
+                self.rep = 0.1
+                self.step(d)
+
+    def tick(self, dt):
+        if self.won > 0:
+            self.won -= dt
+            if self.won <= 0:
+                self.complete()
+            return
+        self.t -= dt
+        if self.t <= 0:
+            self.wrong()
+            self.gen()
+
+    def status(self):
+        return "DONE" if self.done else ("%d" % max(0, int(self.t)) if self.hacker else "LOCKED")
+
+
+class SlideObj(MiniObj):
+    """3x3 sliding picture puzzle. Pressing a direction slides the tile next to the gap that way."""
+    kind = "slide"
+
+    def begin(self):
+        self.pic = random.randrange(4)
+        self.won = 0.0
+        self.moves = 0
+        self.last = None
+        self.rep = 0.0
+        while True:
+            self.tiles = list(range(9))
+            b = 8
+            prev = None
+            trail = [8]
+            for _ in range(22 + min(self.g.level, 12) * 3):
+                nb = [n for n in self.neighbors(b) if n != prev]
+                n = random.choice(nb)
+                self.tiles[b], self.tiles[n] = self.tiles[n], self.tiles[b]
+                prev, b = b, n
+                trail.append(b)
+            self.blank = b
+            if self.tiles != list(range(9)):
+                break
+        # the presses that undo the shuffle (used by tests / hints)
+        self.sol = []
+        for i in range(len(trail) - 1, 0, -1):
+            ax, ay = trail[i] % 3, trail[i] // 3
+            bx, by = trail[i - 1] % 3, trail[i - 1] // 3
+            vx, vy = ax - bx, ay - by
+            self.sol.append({(1, 0): "r", (-1, 0): "l", (0, 1): "d", (0, -1): "u"}[(vx, vy)])
+
+    @staticmethod
+    def neighbors(i):
+        x, y = i % 3, i // 3
+        return [ny * 3 + nx for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)) if 0 <= nx < 3 and 0 <= ny < 3]
+
+    def move(self, d):
+        dx, dy = DIR_VEC[d]
+        bx, by = self.blank % 3, self.blank // 3
+        tx, ty = bx - dx, by - dy
+        if not (0 <= tx < 3 and 0 <= ty < 3):
+            return
+        t = ty * 3 + tx
+        self.tiles[self.blank], self.tiles[t] = self.tiles[t], self.tiles[self.blank]
+        self.blank = t
+        self.moves += 1
+        self.g.sfx("menu", 0.6)
+        if self.tiles == list(range(9)):
+            self.won = 0.9
+            self.g.sfx("success", 0.9)
+
+    def run(self, p, inp, dt):
+        if self.won > 0:
+            return
+        for d in inp.get("fp", ()):
+            self.move(d)
+        mx, my = inp.get("mx", 0.0), inp.get("my", 0.0)
+        d = None
+        if abs(mx) >= abs(my) and abs(mx) > 0.3:
+            d = "r" if mx > 0 else "l"
+        elif abs(my) > 0.3:
+            d = "d" if my > 0 else "u"
+        if d is None:
+            self.last = None
+            return
+        if d != self.last:
+            self.last = d
+            self.rep = 0.3
+            self.move(d)
+        else:
+            self.rep -= dt
+            if self.rep <= 0:
+                self.rep = 0.16
+                self.move(d)
+
+    def tick(self, dt):
+        if self.won > 0:
+            self.won -= dt
+            if self.won <= 0:
+                self.complete()
+
+    def status(self):
+        return "DONE" if self.done else ("%d MOVES" % self.moves if self.hacker else "LOCKED")
+
+
+class DrillObj(MiniObj):
+    def __init__(self,g,x,y,kind):
+        self.kind = kind
+        super().__init__(g,x,y)
+
+    def begin(self):
+        self.board = drills.Drill(self.kind,self.g.level)
+
+    def result(self,ok):
+        if ok is True:
+            self.complete()
+        elif ok is False:
+            self.wrong()
+        elif ok=="guess":
+            self.right()
+
+    def run(self,p,inp,dt):
+        self.result(self.board.input(inp,dt))
+
+    def tick(self,dt):
+        self.result(self.board.tick(dt))
+
+    def status(self):
+        return "DONE" if self.done else "BUSY" if self.hacker else "LOCKED"
+
+
+OBJ_CLASS = {"slide": SlideObj, "math": MathObj, "memory": MemoryObj, "maze": MazeObj, "fuel": FuelObj, "power": PowerObj, "towers": TowerObj, "rescue": RescueObj, "upload": UploadObj, "hack": HackObj, "nests": NestObj, "samples": SampleObj, "boss": BossObj}
+
+
+# ---------------------------------------------------------------------------------------------------------
+OBJ_CLASS.update({k:partial(DrillObj,kind=k) for k in drills.CATALOG})
+OBJ_CLASS["ancient"] = AncientObj
+for key in HUNTS:
+    OBJ_CLASS[key] = partial(HuntObj,kind=key)
+
+
+class Academy:
+    """Minimal terminal host. No planet, enemy list, scoring or save file."""
+    def __init__(self,kind,level,sfx):
+        self.level,self.sfx = level,sfx
+        self.player = Player(0)
+        self.terminal = OBJ_CLASS[kind](self,0,0)
+        self.terminal.interact(self.player,False,True,0)
+        self.terminal.alarm = 0
+        self.terminal.bail = 0
+
+    def make_pack(self,*args,**kwargs):
+        pass
+
+    def spawn_wave(self,*args,**kwargs):
+        pass
+
+    def objective_done(self,o):
+        self.sfx("success",1)
+
+    def update(self,dt,inp):
+        o = self.terminal
+        if not o.hacker:
+            return
+        if o.kind=="hack":
+            o.bail = o.bail+dt if inp.get("act") else 0
+            if o.bail>=.8:
+                o.cancel()
+                return
+            for direction in inp.get("fp",()):
+                if o.hacker:
+                    o.key(direction)
+        else:
+            o.feed(self.player,inp,dt)
+        o.update(dt)
+
+
+class Game:
+    GUARD = True
+
+    def __init__(self, nplayers=2, diff=1, ff=False, sfx=None, seed=None, cpu=False):
+        self.n = nplayers
+        self.solo = nplayers == 1
+        self.diff = diff
+        self.ff = ff
+        self.snd_cb = sfx or (lambda *a: None)
+        self.players = [Player(i) for i in range(nplayers)]
+        self.salvage = Salvage(self.players)
+        if cpu and nplayers == 2:
+            self.players[1].cpu = True
+            self.players[1].name = "CPU"
+        self.level = 0
+        self.score = 0
+        self.kills = 0
+        self.reinf = {0: 5, 1: 4, 2: 3}[diff]
+        self.planets = 0
+        self.phase = "intro"
+        self.go_t = 0.0
+        self.rng = random.Random(seed)
+        self.boss_wins = dict.fromkeys(BOSSES,0)
+        self.boss_bag = []
+        self.last_boss = None
+        self.puzzle_bag = []
+        self.used_names = []
+        self.next_planet()
+
+    # ---- helpers --------------------------------------------------------------------------------------
+    def sfx(self, name, v=1.0):
+        self.snd_cb(name, v)
+
+    def snd(self, name, x, y, v=1.0):
+        best = 9999
+        for p in self.players:
+            if p.alive:
+                d = math.hypot(p.x - x, p.y - y)
+                if d < best:
+                    best = d
+        if best < 800:
+            self.snd_cb(name, v * max(0.2, 1 - best / 800))
+
+    def banner(self, text, t=2.5, col=None):
+        self.banner_t = [text, t, t]
+
+    def popup(self, text, x, y, col=(255, 255, 255)):
+        if len(self.popups) < 30:
+            self.popups.append([text, x, y, 1.0, col])
+
+    def add_score(self, pts, mult=True):
+        self.score += int(pts * (self.mult if mult else 1))
+
+    @property
+    def mult(self):
+        return 1 + min(7, self.combo // 6)
+
+    def alive_players(self):
+        return [p for p in self.players if p.alive]
+
+    # ---- planet setup -----------------------------------------------------------------------------------
+    def next_planet(self):
+        L = self.level = self.level + 1
+        r = random
+        self.theme = THEMES[(L - 1) % len(THEMES)]
+        left = [n for n in PLANET_NAMES if n not in self.used_names] or PLANET_NAMES
+        self.pname = r.choice(left)
+        self.used_names.append(self.pname)
+        self.W = 1900 + 160 * min(L, 10)
+        self.H = 2700 + 240 * min(L, 10)
+        self.seed = r.randint(1, 10 ** 6)
+        self.hpm = (1 + 0.2 * (L - 1)) * {0: 0.85, 1: 1.0, 2: 1.2}[self.diff]
+        self.spm = 1 + 0.02 * min(L - 1, 10)
+        self.weather = Weather(self.theme,self.seed)
+        self.enemies, self.bullets, self.parts, self.splats, self.pickups, self.popups = [], [], [], [], [], []
+        self.nades, self.booms, self.packs = [], [], []
+        self.rocks = {}
+        self.rock_list = []
+        self.combo = 0
+        self.combo_t = 0.0
+        self.t = 0.0
+        self.banner_t = None
+        self.shake = [0.0, 0.0]
+        self.objs = []
+        self.summary = None
+        self.msg_all_done = False
+        self.mission_kills = 0
+        self.mission_deaths = 0
+        # layout
+        self.start = (self.W / 2, self.H - 260)
+        self.ex = (r.uniform(500, self.W - 500), r.uniform(320, self.H * 0.22))
+        pts = self.place_points(min(8, 1 + (L + 2) // 2), 600)
+        kinds = self.pick_kinds(len(pts))
+        self.exclude = [(self.start[0], self.start[1], 260), (self.ex[0], self.ex[1], 220)] + [(x, y, 360) for x, y in pts]
+        self.make_rocks()
+        for k, (x, y) in zip(kinds, pts):
+            self.objs.append(OBJ_CLASS[k](self, x, y))
+        self.make_wild_packs()
+        self.make_crates()
+        self.salvage.scatter(self)
+        # players
+        for i, p in enumerate(self.players):
+            p.reset_pos(self.start[0] + (i - (self.n - 1) / 2) * 60, self.start[1])
+            p.pod = 1.0
+            p.hp = p.mhp
+            p.alive = True
+            p.respawn = 0
+            p.hack = None
+            p.carry = None
+            p.grenades = max(p.grenades, 2)
+            if p.weapon != "blaster" and p.ammo <= 0:
+                p.weapon = "blaster"
+        self.ex_state = "locked"
+        self.ex_hold = 0.0
+        self.ex_t = 0.0
+        self.ex_wave = 3.0
+        self.ex_board = 0.0
+        self.ex_clock = 0.0
+        self.phase = "intro"
+        self.intro_t = INTRO_DURATION
+
+    def place_points(self, n, sep):
+        pts = []
+        tries = 0
+        while len(pts) < n and tries < 2000:
+            tries += 1
+            x = self.rng.uniform(380, self.W - 380)
+            y = self.rng.uniform(420, self.H - 1000)
+            if math.hypot(x - self.start[0], y - self.start[1]) < 1000:
+                continue
+            if math.hypot(x - self.ex[0], y - self.ex[1]) < 800:
+                continue
+            if any(math.hypot(x - a, y - b) < sep for a, b in pts):
+                continue
+            pts.append((x, y))
+        while len(pts) < n:
+            pts.append((self.rng.uniform(380, self.W - 380), self.rng.uniform(900, self.H - 1000)))
+        return pts
+
+    def pick_kinds(self, n):
+        # Keep action objectives in the majority and cycle through puzzles
+        # without repeating one until all currently eligible ones have appeared.
+        action = [k for k in OBJ_KINDS if OBJ_MIN[k]<=self.level and k not in PUZZLES+BOSSES]
+        out = []
+        if n and self.level%3==0:
+            if not self.boss_bag:
+                self.boss_bag = list(BOSSES)
+                self.rng.shuffle(self.boss_bag)
+                if self.boss_bag[-1] == self.last_boss:
+                    self.boss_bag[0],self.boss_bag[-1] = self.boss_bag[-1],self.boss_bag[0]
+            self.last_boss = self.boss_bag.pop()
+            out.append(self.last_boss)
+        count = min(n//2, max(1,(n+1)//3)) if n else 0
+        for _ in range(count):
+            if not self.puzzle_bag:
+                self.puzzle_bag = [k for k in PUZZLES if OBJ_MIN[k]<=self.level]
+                self.rng.shuffle(self.puzzle_bag)
+            idx = next(i for i,k in enumerate(self.puzzle_bag) if k not in out)
+            out.append(self.puzzle_bag.pop(idx))
+        out.extend(self.rng.sample(action,n-len(out)))
+        self.rng.shuffle(out)
+        return out
+
+    def boss_part(self,boss,kind,x,y,pack=None):
+        # Boss strength depends on this species' victories, never the planet
+        # number or the other boss. Ordinary bugs retain planet scaling.
+        wins = self.boss_wins[boss]
+        base = 1.82 if kind=="queen" else 1.0
+        hp = base*(.85,1,1.2)[self.diff]*(1+.35*wins)
+        e = Enemy(kind,x,y,hp,1.04+.05*wins,pack)
+        e.boss_attack = True
+        e.rank = wins+1
+        e.cadence = 1 + .1*min(wins,8)
+        e.warning = None
+        self.enemies.append(e)
+        return e
+
+    def make_rocks(self):
+        n = int(self.W * self.H / 80000)
+        tries = 0
+        cnt = 0
+        while cnt < n and tries < n * 6:
+            tries += 1
+            x = self.rng.uniform(40, self.W - 40)
+            y = self.rng.uniform(40, self.H - 40)
+            r = self.rng.choice([18, 22, 26, 30, 36, 44])
+            if any(math.hypot(x - a, y - b) < c + r for a, b, c in self.exclude):
+                continue
+            rock = (x, y, r, self.rng.randint(0, 5))
+            self.rocks.setdefault((int(x) >> 7, int(y) >> 7), []).append(rock)
+            self.rock_list.append(rock)
+            cnt += 1
+
+    def in_rock(self, x, y, r=0):
+        cx, cy = int(x) >> 7, int(y) >> 7
+        for gx in (cx - 1, cx, cx + 1):
+            for gy in (cy - 1, cy, cy + 1):
+                for rx, ry, rr, _ in self.rocks.get((gx, gy), ()):
+                    if (x - rx) ** 2 + (y - ry) ** 2 < (rr + r) ** 2:
+                        return True
+        return False
+
+    def free_point(self, x, y, r):
+        x = max(60, min(self.W - 60, x))
+        y = max(60, min(self.H - 60, y))
+        for i in range(30):
+            if not self.in_rock(x, y, r):
+                return x, y
+            x += self.rng.uniform(-60, 60)
+            y += self.rng.uniform(-60, 60)
+            x = max(60, min(self.W - 60, x))
+            y = max(60, min(self.H - 60, y))
+        return x, y
+
+    def rand_types(self, n):
+        L = self.level
+        out = []
+        for _ in range(n):
+            r = self.rng.random()
+            if L >= 3 and r < 0.10:
+                out.append("bomber")
+            elif L >= 2 and r < 0.10 + min(0.14, 0.04 * L):
+                out.append("brute")
+            elif r < 0.30 + min(0.12, 0.02 * L):
+                out.append("spitter")
+            else:
+                out.append("crawler")
+        return out
+
+    def add_enemy(self, kind, x, y, pack, hp_mult_extra=1.0):
+        e = Enemy(kind, x, y, self.hpm * hp_mult_extra, self.spm, pack)
+        self.enemies.append(e)
+        return e
+
+    def make_pack(self, x, y, n, trig_r=330, near=None, spread=140):
+        pk = Pack(x, y, trig_r)
+        self.packs.append(pk)
+        for k in self.rand_types(n):
+            a = self.rng.uniform(0, TAU)
+            d = self.rng.uniform(40, spread)
+            px, py = self.free_point(x + math.cos(a) * d, y + math.sin(a) * d, 14)
+            pk.members.append(self.add_enemy(k, px, py, pk))
+        return pk
+
+    def make_wild_packs(self):
+        n = min(30, 4 + 2 * self.level)
+        tries = 0
+        made = 0
+        while made < n and tries < 400:
+            tries += 1
+            x = self.rng.uniform(300, self.W - 300)
+            y = self.rng.uniform(300, self.H - 300)
+            if math.hypot(x - self.start[0], y - self.start[1]) < 700:
+                continue
+            if math.hypot(x - self.ex[0], y - self.ex[1]) < 300:
+                continue
+            self.make_pack(x, y, self.rng.randint(2, 3 + self.level // 2), 300, spread=120)
+            made += 1
+
+    def make_crates(self):
+        for _ in range(7 + self.level):
+            x, y = self.free_point(self.rng.uniform(200, self.W - 200), self.rng.uniform(300, self.H - 300), 16)
+            r = self.rng.random()
+            kind = "weapon" if r < 0.5 else "health" if r < 0.8 else "grenade"
+            self.pickups.append(dict(x=x, y=y, kind=kind, w=self.rng.choice(WEAPON_ORDER), age=self.rng.random() * 3, crate=True))
+
+    # ---- waves ------------------------------------------------------------------------------------------------
+    def spawn_wave(self, cx, cy, n, rmin, rmax, extraction=False):
+        L = self.level
+        alive_n = len(self.enemies)
+        if alive_n > 120:
+            return
+        for k in self.rand_types(n):
+            for _ in range(8):
+                a = self.rng.uniform(0, TAU)
+                d = self.rng.uniform(rmin, rmax)
+                x, y = cx + math.cos(a) * d, cy + math.sin(a) * d
+                if 40 < x < self.W - 40 and 40 < y < self.H - 40 and not self.in_rock(x, y, 12):
+                    self.add_enemy(k, x, y, None)
+                    break
+        self.sfx("alert", 0.6)
+
+    # ---- scoring / kill -----------------------------------------------------------------------------------------
+    def objective_done(self, o):
+        if o.kind in BOSSES:
+            self.boss_wins[o.kind] += 1
+        L = self.level
+        self.add_score(1000 * L, mult=False)
+        self.sfx("success", 1)
+        self.banner("OBJECTIVE COMPLETE: " + OBJ_LABEL[o.kind], 2.5)
+        if o.kind == "rescue":
+            self.popup("THANKS!", o.x, o.y - 30, (255, 255, 120))
+        if all(x.done for x in self.objs):
+            self.ex_state = "ready"
+            self.msg_all_done = True
+            self.banner("ALL DONE! GET TO EXTRACTION!", 3.5)
+            self.sfx("alarm", 1)
+
+    def kill(self, e, by=None):
+        if e.dead:
+            return
+        e.dead = True
+        d = ENEMY[e.kind]
+        self.add_score(d["pts"] * (1 + 0.1 * (self.level - 1)))
+        self.kills += 1
+        self.mission_kills += 1
+        if by is not None and 0 <= by < len(self.players):
+            self.players[by].kills += 1
+        self.combo += 1
+        self.combo_t = 3.4
+        col = (140,244,255) if e.frozen else (110, 200, 70) if e.kind != "bomber" else (255, 150, 60)
+        n = 6 if e.kind in ("crawler", "spitter", "bomber") else 18
+        if e.kind == "nest":
+            n = 30
+        for _ in range(n):
+            a = self.rng.uniform(0, TAU)
+            s = self.rng.uniform(40, 200)
+            self.parts.append([e.x, e.y, math.cos(a) * s, math.sin(a) * s, 0.5, 0.5, col, self.rng.choice((2, 3, 4))])
+        self.splats.append((e.x, e.y, e.r * self.rng.uniform(0.8, 1.4), col, self.t))
+        if len(self.splats) > 140:
+            self.splats.pop(0)
+        if e.kind == "bomber":
+            self.explode(e.x, e.y, 60, 34, False, True)
+        elif e.kind in ("brute", "queen", "nest", "tower"):
+            self.explode(e.x, e.y, 70, 0, False, False)
+            if e.kind != "nest":
+                self.sfx("boom", 1)
+        self.snd("squish" if e.kind not in ("brute", "queen", "nest") else "boom", e.x, e.y)
+        if e.kind in ("queen","abyss"):
+            self.banner("BROOD MOTHER DOWN!" if e.kind=="queen" else "ABYSSAL DOWN!", 2.5)
+            for _ in range(6):
+                self.drop(e.x + self.rng.uniform(-50, 50), e.y + self.rng.uniform(-50, 50), force=True)
+        elif self.rng.random() < (0.07 if e.kind == "crawler" else 0.22) * (1 + 0.4 * max(p.n("luck") for p in self.players)):
+            self.drop(e.x, e.y)
+        elif e.kind == "nest":
+            self.drop(e.x, e.y, force=True)
+        if e.pack and e in e.pack.members:
+            e.pack.members.remove(e)
+
+    def drop(self, x, y, force=False):
+        r = self.rng.random()
+        kind = "health" if r < 0.45 else "weapon" if r < 0.8 else "grenade"
+        self.pickups.append(dict(x=x, y=y, kind=kind, w=self.rng.choice(WEAPON_ORDER), age=0.0, crate=False))
+
+    def hurt_player(self, p, dmg, kx=0.0, ky=0.0, boss_attack=False, hazard=False):
+        if not p.alive or p.inv > 0 or p.pod > 0:
+            return
+        if self.salvage.timers["shield"] or self.salvage.evade(self, p):
+            return
+        scale = 1.0 if boss_attack or hazard else 1 + .06*(self.level-1)
+        dmg *= (.75,1.0,1.3)[self.diff] * scale * (.92 ** p.n("armor"))
+        p.since_hit = 0.0
+        if p.cpu:
+            dmg *= 0.7
+        p.hp -= dmg
+        p.inv = 0.45
+        p.flash = 0.2
+        p.vx += kx
+        p.vy += ky
+        self.shake[p.i] = 0.2
+        self.sfx("hurt", 0.9)
+        self.combo = max(0, self.combo - 4)
+        if p.hp <= 0:
+            self.down(p)
+
+    def down(self, p):
+        p.alive = False
+        p.hp = 0
+        p.revive = 0.0
+        if self.solo and self.reinf:
+            self.call_pod(p)
+        p.deaths += 1
+        self.mission_deaths += 1
+        if p.hack:
+            p.hack.cancel()
+        if p.carry:
+            p.carry.drop()
+        for _ in range(16):
+            a = self.rng.uniform(0, TAU)
+            s = self.rng.uniform(40, 220)
+            self.parts.append([p.x, p.y, math.cos(a) * s, math.sin(a) * s, 0.7, 0.7, Player.COLORS[p.i], 3])
+        self.sfx("death", 1)
+        self.banner("%s IS DOWN!" % p.name, 2.0)
+        self.combo = 0
+
+    def explode(self, x, y, r, dmg, by_player=True, hurt_players=False, pi=-1, safe=False):
+        self.booms.append([x, y, r, 0.0])
+        self.shake = [max(s, 0.18 if r > 50 else 0) for s in self.shake]
+        if dmg > 0:
+            for e in self.enemies:
+                if e.dead:
+                    continue
+                d = math.hypot(e.x - x, e.y - y)
+                if d < r + e.r:
+                    f = 1 - 0.5 * min(1.0, d / (r + e.r))
+                    self.dmg_enemy(e, dmg * f, pi, kb=(e.x - x, e.y - y, 260))
+        if not safe and (hurt_players or self.ff):
+            for p in self.players:
+                if p.alive:
+                    d = math.hypot(p.x - x, p.y - y)
+                    if d < r + 10:
+                        self.hurt_player(p, dmg * 0.9 if not by_player else dmg * 0.35, (p.x - x) * 2, (p.y - y) * 2)
+        self.snd("boom", x, y)
+
+    def dmg_enemy(self, e, dmg, pi=-1, kb=None):
+        if e.dead or (e.kind in ("tendril","abyss") and e.t < .6):
+            return
+        if e.kind=="prism" and 0<=pi<len(self.players):
+            p = self.players[pi]
+            if math.hypot(p.x-e.x,p.y-e.y)>=284:
+                if e.block_notice<=self.t:
+                    self.popup("ENTER CYAN RING",p.x,p.y-22,(100,244,255))
+                    e.block_notice = self.t+1.5
+                return
+        if e.kind=="ironhorn" and e.state!="stunned":
+            dmg *= .18
+        elif e.kind=="prism" and e.state=="sweep":
+            dmg *= .3
+        e.hp -= dmg
+        e.hurt = 0.09
+        if e.pack and not e.pack.trig:
+            e.pack.trig = True
+        if kb:
+            d = math.hypot(kb[0], kb[1]) or 1.0
+            m = 1.0 if e.kind in ("crawler", "spitter", "bomber") else 0.15
+            e.kx += kb[0] / d * kb[2] * m
+            e.ky += kb[1] / d * kb[2] * m
+        if e.hp <= 0:
+            self.kill(e, pi)
+
+    # ---- per frame ---------------------------------------------------------------------------------------------------
+    def update(self, dt, inputs):
+        dt = min(dt, 0.05)
+        if self.banner_t:
+            self.banner_t[1] -= dt
+            if self.banner_t[1] <= 0:
+                self.banner_t = None
+        if self.phase == "intro":
+            previous = INTRO_DURATION - self.intro_t
+            self.intro_t -= dt
+            elapsed = INTRO_DURATION - self.intro_t
+            if previous == 0 and elapsed > 0:
+                self.sfx("descent", .8)
+            for p in self.players:
+                impact = TOUCHDOWN + p.i * POD_STAGGER
+                if previous < impact <= elapsed:
+                    self.sfx("boom", .8)
+                if previous < impact + HATCH_OPEN <= elapsed:
+                    self.sfx("hatch", .6)
+                p.pod = max(0.0, self.intro_t / INTRO_DURATION)
+            if self.intro_t <= 1e-9:
+                self.intro_t = 0.0
+                self.phase = "play"
+                for p in self.players:
+                    p.pod = 0.0
+            self.tick_fx(dt)
+            return
+        if self.phase == "upgrade":
+            self.tick_fx(dt)
+            return
+        if self.phase == "gameover":
+            self.go_t += dt
+            self.tick_fx(dt)
+            return
+        if self.phase == "complete":
+            self.tick_fx(dt)
+            if self.ex_state == "liftoff":
+                previous = self.ex_clock
+                self.ex_clock += dt
+                if previous < HATCH_CLOSE <= self.ex_clock:
+                    self.sfx("hatch", .8)
+                if previous < IGNITION <= self.ex_clock:
+                    self.sfx("launch", 1)
+                if previous < DEPARTURE_END <= self.ex_clock:
+                    self.sfx("win", 1)
+            return
+        self.t += dt
+        for s in range(2):
+            if self.shake[s] > 0:
+                self.shake[s] = max(0.0, self.shake[s] - dt)
+        if self.combo_t > 0:
+            self.combo_t -= dt
+            if self.combo_t <= 0:
+                self.combo = 0
+        self.salvage.tick(self,dt)
+        self.weather.update(self,dt)
+        grid = self.build_grid()
+        for p in self.players:
+            if p.cpu:
+                inp = self.ai_input(p, dt)
+            else:
+                inp = inputs[p.i] if p.i < len(inputs) else None
+            self.upd_player(p, inp or {}, dt)
+        for o in self.objs:
+            o.update(dt)
+        self.upd_packs()
+        self.upd_enemies(dt, grid)
+        self.upd_bullets(dt, grid)
+        self.upd_nades(dt)
+        self.upd_pickups(dt)
+        self.salvage.collect(self)
+        self.upd_extraction(dt)
+        self.tick_fx(dt)
+        self.enemies = [e for e in self.enemies if not e.dead]
+        # A committed drop can save the squad even if the caller falls.
+        human_pending = any(q.respawn > 0 and not q.cpu for q in self.players)
+        human_alive = any(q.alive and not q.cpu for q in self.players)
+        backup = any(q.cpu and (q.alive or q.respawn > 0) for q in self.players)
+        if self.phase == "play" and not (human_alive or human_pending or (backup and self.reinf)):
+            self.phase = "gameover"
+            self.go_t = 0.0
+            self.sfx("lose", 1)
+
+    def tick_fx(self, dt):
+        for q in self.parts:
+            q[0] += q[2] * dt
+            q[1] += q[3] * dt
+            q[2] *= 0.94
+            q[3] *= 0.94
+            q[4] -= dt
+        self.parts = [q for q in self.parts if q[4] > 0][-260:]
+        for b in self.booms:
+            b[3] += dt
+        self.booms = [b for b in self.booms if b[3] < 0.35]
+        for q in self.popups:
+            q[3] -= dt * 0.8
+            q[2] -= 24 * dt
+        self.popups = [q for q in self.popups if q[3] > 0]
+
+    def build_grid(self):
+        grid = {}
+        for e in self.enemies:
+            if e.dead:
+                continue
+            grid.setdefault((int(e.x) // 48, int(e.y) // 48), []).append(e)
+        return grid
+
+    # -- players ---
+    def upd_player(self, p, inp, dt):
+        if not p.alive:
+            self.upd_dead(p, dt)
+            return
+        p.inv = max(0.0, p.inv - dt)
+        p.flash = max(0.0, p.flash - dt)
+        p.since_hit += dt
+        if p.n("regen") and p.since_hit > 2.5 and p.hp < p.mhp:
+            p.hp = min(p.mhp, p.hp + p.n("regen") * dt)
+        mx, my = inp.get("mx", 0.0), inp.get("my", 0.0)
+        h0 = p.hack
+        if h0 is not None and h0.freeze:
+            h0.feed(p, inp, dt)
+            mx = my = 0.0
+            inp = {}  # terminal input cannot also fire, throw or interact
+        n = math.hypot(mx, my)
+        if n > 1:
+            mx, my = mx / n, my / n
+        fx, fy = inp.get("fx", 0), inp.get("fy", 0)
+        spd = 168.0 * (1 + 0.08 * p.n("speed")) * (0.9 if (fx or fy) else 1.0) * (0.85 if p.carry else 1.0)
+        a = min(1.0, 14 * dt)
+        wx,wy = self.weather.drift(p)
+        p.vx += (mx * spd + wx - p.vx) * a
+        p.vy += (my * spd + wy - p.vy) * a
+        p.x += p.vx * dt
+        p.y += p.vy * dt
+        p.x, p.y = self.push_rocks(p.x, p.y, 10)
+        p.x = max(14, min(self.W - 14, p.x))
+        p.y = max(14, min(self.H - 14, p.y))
+        p.moving = n > 0.1
+        if p.moving:
+            p.step += dt * 9
+        # fire / aim
+        h = p.hack
+        for d in inp.get("fp", ()):
+            if h and not h.freeze:
+                h.key(d)
+        if h:
+            fx = fy = 0
+        p.firing = bool(fx or fy)
+        if fx or fy:
+            if (fx, fy) == p.fdir:
+                p.ft += dt
+            else:
+                p.fdir = (fx, fy)
+                p.ft = 0.0
+            m = math.hypot(fx, fy)
+            p.face = (fx / m, fy / m)
+        else:
+            p.fdir = (0, 0)
+            p.ft = 0.0
+            if p.moving and n > 0.5:
+                p.face = (mx / n, my / n)
+        p.cool -= dt
+        if p.firing and p.ft >= 0.04 and p.cool <= 0:
+            self.shoot(p)
+        if p.firing and p.ft >= .04:
+            self.salvage.fire(self,p)
+        if inp.get("wpnp") and not p.hack:
+            self.cycle(p)
+        # interact / grenade
+        held, pressed = inp.get("act", False), inp.get("actp", False)
+        tgt = self.interact_target(p)
+        if p.release_action:
+            p.release_action = held
+            if held:
+                return
+        if self.n == 2:
+            mate = self.players[1-p.i]
+            if tgt == "revive":
+                mate.revive = mate.revive + dt if held else 0.0
+                if mate.revive >= REVIVE_HOLD - 1e-9:
+                    self.call_pod(mate)
+                    p.release_action = True
+                return
+            mate.revive = 0.0
+        if tgt == "ex":
+            self.call_extraction(p, held, dt)
+        elif tgt is not None:
+            tgt.interact(p, held, pressed, dt)
+        elif pressed and not h:
+            sw = self.swap_target(p)
+            if sw is not None:
+                self.swap(p, sw)
+            elif p.grenades > 0:
+                self.throw(p)
+
+    def can_revive(self, mate):
+        return not mate.alive and not mate.respawn and self.reinf > 0
+
+    def interact_target(self, p):
+        if self.n == 2 and p.alive and not p.hack:
+            mate = self.players[1-p.i]
+            if self.can_revive(mate) and math.hypot(p.x-mate.x, p.y-mate.y) <= REVIVE_RADIUS:
+                return "revive"
+        if self.ex_state == "ready" and math.hypot(p.x - self.ex[0], p.y - self.ex[1]) < ZONE_R:
+            return "ex"
+        if p.hack:
+            return None
+        best, bd = None, 1e9
+        for o in self.objs:
+            if o.done or not o.usable():
+                continue
+            d = math.hypot(p.x - o.x, p.y - o.y)
+            if d < o.use_r and d < bd:
+                best, bd = o, d
+        return best
+
+    def call_extraction(self, p, held, dt):
+        if held:
+            self.ex_hold += dt / 1.4
+            if self.ex_hold >= 1.0:
+                self.ex_hold = 1.0
+                self.ex_state = "countdown"
+                self.ex_t = min(95, 48 + 5 * self.level)
+                self.ex_wave = 1.5
+                self.banner("EXTRACTION CALLED! HOLD ON!", 3.0)
+                self.sfx("alarm", 1)
+        else:
+            self.ex_hold = max(0.0, self.ex_hold - dt * 1.5)
+
+    def call_pod(self, p):
+        self.reinf -= 1
+        p.revive = 0.0
+        p.respawn = REDEPLOY_TIME
+        self.sfx("descent", .6)
+
+    def upd_dead(self, p, dt):
+        if p.respawn <= 0:
+            return
+        previous = REDEPLOY_TIME - p.respawn
+        p.respawn = max(0.0, p.respawn - dt)
+        elapsed = REDEPLOY_TIME - p.respawn
+        if previous < TOUCHDOWN <= elapsed:
+            self.sfx("boom", .55)
+        if previous < TOUCHDOWN + HATCH_OPEN <= elapsed:
+            self.sfx("hatch", .45)
+        if p.respawn <= 1e-9:
+            p.reset_pos(p.x, p.y)
+            p.inv = 2.2
+            p.weapon, p.ammo = "blaster", 0
+            p.queue = []
+            self.sfx("respawn", 1)
+
+    def shoot(self, p):
+        w = WEAPONS[p.weapon]
+        p.cool = w["cd"] / (1 + 0.1 * p.n("rate")) / (1.25 if p.cpu else 1.0)
+        ang = math.atan2(p.face[1], p.face[0])
+        n = w["n"]
+        for i in range(n):
+            a = ang
+            if n > 1:
+                a += (i - (n - 1) / 2) * w["arc"] / (n - 1)
+            a += self.rng.uniform(-0.03, 0.03) if p.weapon != "flame" else self.rng.uniform(-0.2, 0.2)
+            sp = w["spd"] * (self.rng.uniform(0.85, 1.1) if p.weapon == "flame" else 1.0)
+            dx, dy = math.cos(a), math.sin(a)
+            b = Bullet(p.x + dx * 14, p.y + dy * 14, dx * sp, dy * sp, w["dmg"] * (1 + 0.15 * p.n("damage")) * (1.5 if p.cpu else 1.0), w["life"], False, w["pierce"],
+                       70 if p.weapon == "rocket" else 0, w["col"], p.i, p.weapon, 5 if p.weapon == "rocket" else 3)
+            self.bullets.append(b)
+        self.snd("sh_" + p.weapon, p.x, p.y, 0.7)
+        if p.weapon != "blaster" and not self.salvage.ammo:
+            p.ammo -= 1
+            if p.ammo <= 0:
+                self.popup("OUT OF AMMO", p.x, p.y - 24, (255, 120, 120))
+                self.promote(p)
+
+    def throw(self, p):
+        p.grenades -= 1
+        d = 230.0
+        tx, ty = p.x + p.face[0] * d, p.y + p.face[1] * d
+        tx = max(20, min(self.W - 20, tx))
+        ty = max(20, min(self.H - 20, ty))
+        self.nades.append([p.x, p.y, tx, ty, 0.0, 0.7, p.i])
+        self.sfx("throw", 0.8)
+
+    def push_rocks(self, x, y, r):
+        cx, cy = int(x) >> 7, int(y) >> 7
+        for gx in (cx - 1, cx, cx + 1):
+            for gy in (cy - 1, cy, cy + 1):
+                lst = self.rocks.get((gx, gy))
+                if not lst:
+                    continue
+                for rx, ry, rr, _ in lst:
+                    dx, dy = x - rx, y - ry
+                    m = rr + r
+                    d2 = dx * dx + dy * dy
+                    if d2 < m * m:
+                        d = math.sqrt(d2) or 0.001
+                        x += dx / d * (m - d)
+                        y += dy / d * (m - d)
+        return x, y
+
+    # -- enemies ---
+    def upd_packs(self):
+        for pk in self.packs:
+            if pk.trig:
+                continue
+            if not pk.members:
+                continue
+            for p in self.players:
+                if p.alive and (p.x - pk.x) ** 2 + (p.y - pk.y) ** 2 < pk.tr ** 2:
+                    pk.trig = True
+                    self.snd("alert", pk.x, pk.y, 0.7)
+                    break
+            else:
+                for e in pk.members:
+                    if e.hurt > 0:
+                        pk.trig = True
+                        break
+
+    def nearest(self, x, y):
+        best, bd = None, 1e12
+        for p in self.players:
+            if p.alive:
+                d = (p.x - x) ** 2 + (p.y - y) ** 2
+                if d < bd:
+                    best, bd = p, d
+        return best, math.sqrt(bd) if best else 0.0
+
+    def upd_enemies(self, dt, grid):
+        act = [p for p in self.players if p.alive]
+        spawned = []
+        for e in self.enemies:
+            if e.dead:
+                continue
+            e.anim += dt
+            if e.hurt > 0:
+                e.hurt -= dt
+            if e.frozen > 0:
+                e.frozen = max(0,e.frozen-dt)
+                continue
+            # active only near players
+            if act:
+                near = False
+                for p in act:
+                    if abs(p.x - e.x) < 1000 and abs(p.y - e.y) < 1000:
+                        near = True
+                        break
+                if not near:
+                    continue
+            else:
+                continue
+            k = e.kind
+            if k in HUNTS:
+                self.upd_hunt(e,dt,grid)
+                continue
+            if k in ("tendril","abyss"):
+                self.upd_ancient(e,dt)
+                continue
+            if k == "nest":
+                self.upd_nest(e, dt, spawned)
+                continue
+            if k == "tower":
+                self.upd_tower(e, dt)
+                continue
+            pk = e.pack
+            tp, dist = self.nearest(e.x, e.y)
+            if tp is None:
+                continue
+            if pk is not None and not pk.trig:
+                # idle shuffle
+                e.face += math.sin(e.anim * 0.7 + e.wob) * dt
+                continue
+            lured = False
+            if k in ("crawler","spitter","brute","bomber"):
+                for q in act:
+                    if q.decoy and math.hypot(q.decoy[0]-e.x,q.decoy[1]-e.y)<230:
+                        tx,ty = q.decoy
+                        dist = math.hypot(tx-e.x,ty-e.y)
+                        lured = True
+                        break
+            if not lured:
+                tx, ty = tp.x, tp.y
+            dx, dy = tx - e.x, ty - e.y
+            d = dist or 1.0
+            ux, uy = dx / d, dy / d
+            e.face = math.atan2(uy, ux)
+            sp = e.spd
+            move = True
+            if k == "crawler":
+                if d < e.r + 12:
+                    move = False
+                    if not lured:
+                        self.melee(e, tp, dt, 0.7, 120)
+            elif k == "brute":
+                if e.state == 0:
+                    e.cd2 -= dt
+                    if e.cd2 <= 0 and d < 300:
+                        e.state, e.t = 1, 0.55
+                    if d < e.r + 14:
+                        move = False
+                        if not lured:
+                            self.melee(e, tp, dt, 1.0, 260)
+                elif e.state == 1:
+                    e.t -= dt
+                    move = False
+                    if e.t <= 0:
+                        e.state, e.t = 2, 0.6
+                        e.cx, e.cy = ux, uy
+                else:
+                    e.t -= dt
+                    ux, uy = e.cx, e.cy
+                    sp = 330
+                    if not lured and d < e.r + 14:
+                        self.melee(e, tp, dt, 0.5, 400)
+                    if e.t <= 0:
+                        e.state, e.cd2 = 0, random.uniform(3.0, 5.0)
+            elif k == "spitter":
+                if d < 170:
+                    ux, uy = -ux, -uy
+                elif d < 260:
+                    move = False
+                e.cd -= dt
+                if e.cd <= 0 and d < 480:
+                    e.cd = random.uniform(1.6, 2.4)
+                    self.bullets.append(Bullet(e.x, e.y, ux * 0 + math.cos(e.face) * 220, math.sin(e.face) * 220, 10 * 1.0, 2.2, True, 0, 0, (150, 255, 90), -1, "acid", 5))
+                    self.snd("spit", e.x, e.y, 0.6)
+            elif k == "bomber":
+                if d < e.r + 16:
+                    e.hp = 0
+                    self.kill(e)
+                    continue
+            elif k == "queen":
+                self.upd_queen(e, tp, d, ux, uy, dt, spawned)
+                move = d > 140
+            if move:
+                self.move_enemy(e, ux, uy, sp, dt, grid)
+            else:
+                self.move_enemy(e, 0, 0, 0, dt, grid)
+        for s in spawned:
+            self.enemies.append(s)
+
+    def melee(self, e, p, dt, cd, kb):
+        e.cd -= dt
+        if e.cd <= 0:
+            e.cd = cd
+            d = math.hypot(p.x - e.x, p.y - e.y) or 1.0
+            self.hurt_player(p, ENEMY[e.kind]["dmg"], (p.x - e.x) / d * kb, (p.y - e.y) / d * kb, boss_attack=e.boss_attack)
+            self.snd("bite", e.x, e.y, 0.5)
+
+    def upd_nest(self, e, dt, spawned):
+        e.t += dt
+        tp, d = self.nearest(e.x, e.y)
+        if tp is None or d > 620:
+            return
+        e.cd -= dt
+        if e.cd <= 0 and len(self.enemies) + len(spawned) < 120:
+            e.cd = max(1.8, 4.0 - 0.15 * self.level)
+            alive_kids = sum(1 for o in self.enemies if o.owner is e and not o.dead)
+            if alive_kids < 5 + self.level // 2:
+                a = random.uniform(0, TAU)
+                k = "crawler" if random.random() < 0.8 else "spitter"
+                c = Enemy(k, e.x + math.cos(a) * 36, e.y + math.sin(a) * 36, self.hpm, self.spm, None)
+                c.owner = e
+                spawned.append(c)
+                self.snd("spawn", e.x, e.y, 0.6)
+
+
+    # -- CPU buddy ---
+    def ai_input(self, p, dt):
+        inp = dict(mx=0.0, my=0.0, fx=0, fy=0, act=False, actp=False, fp=[], wpnp=False)
+        if not p.alive or self.phase != "play":
+            return inp
+        st = p.ai
+        humans = [q for q in self.players if q is not p and q.alive and not q.cpu]
+        lead = min(humans, key=lambda q: (q.x - p.x) ** 2 + (q.y - p.y) ** 2) if humans else None
+        if lead is None:
+            dead = [q for q in self.players if q is not p and not q.cpu]
+            lead = dead[0] if dead else None
+        st["t"] += dt
+        st["gcd"] = max(0.0, st["gcd"] - dt)
+        # nearby enemies (awake)
+        foes = []
+        for e in self.enemies:
+            if e.dead or abs(e.x - p.x) > 520 or abs(e.y - p.y) > 520:
+                continue
+            if e.pack is not None and not e.pack.trig:
+                continue
+            d = math.hypot(e.x - p.x, e.y - p.y)
+            if d < 480:
+                foes.append((d, e))
+        foes.sort(key=lambda a: a[0])
+        # --- movement goal
+        goal, hold, act_goal, task = None, False, None, False
+        ex_d = math.hypot(p.x - self.ex[0], p.y - self.ex[1])
+        rescue = lead is not None and self.can_revive(lead)
+        if rescue:
+            goal, task = (lead.x, lead.y), True
+            hold = math.hypot(p.x-lead.x, p.y-lead.y) < REVIVE_RADIUS * .55
+        elif self.ex_state == "open":
+            goal, hold = self.ex, ex_d < ZONE_R - 30
+        # guard mode: the leader is frozen at a puzzle terminal, so stand between them and the nearest bug and shoot
+        if goal is None and self.GUARD and lead is not None and lead.alive and lead.hack is not None and lead.hack.freeze:
+            thr = []
+            for e in self.enemies:
+                if e.dead or abs(e.x - lead.x) > 520 or abs(e.y - lead.y) > 520:
+                    continue
+                if e.pack is not None and not e.pack.trig:
+                    continue
+                thr.append((math.hypot(e.x - lead.x, e.y - lead.y), e))
+            thr.sort(key=lambda a: a[0])
+            if thr and thr[0][0] < 460:
+                e = thr[0][1]
+                dd = thr[0][0] or 1.0
+                ux, uy = (e.x - lead.x) / dd, (e.y - lead.y) / dd
+                reach = min(70.0, dd * 0.5 + 25)
+                goal = (lead.x + ux * reach, lead.y + uy * reach)
+            else:
+                goal = (lead.x + 50, lead.y + 36)
+            task = True
+            hold = math.hypot(p.x - goal[0], p.y - goal[1]) < 16
+        if goal is None:
+            for o in self.objs:
+                if o.done or lead is None:
+                    continue
+                if o.kind == "power":
+                    cx, cy = o.x, o.y
+                    if math.hypot(lead.x - cx, lead.y - cy) < 380:
+                        on = [k for k, pd in enumerate(o.pads) if math.hypot(lead.x - pd[0], lead.y - pd[1]) < 46]
+                        k = (1 - on[0]) if on else (1 if lead.x < cx else 0)
+                        goal = o.pads[k]
+                        task = True
+                        hold = math.hypot(p.x - goal[0], p.y - goal[1]) < 30
+                        break
+                elif o.kind == "upload" and o.on:
+                    if math.hypot(lead.x - o.x, lead.y - o.y) < 600:
+                        goal = (o.x, o.y + 40)
+                        task = True
+                        hold = math.hypot(p.x - o.x, p.y - o.y) < 110
+                        break
+                elif o.kind in ("rescue", "upload") and o.usable() and math.hypot(lead.x - o.x, lead.y - o.y) < 260:
+                    calm = not foes or foes[0][0] > 190
+                    if calm:
+                        goal = (o.x, o.y)
+                        task = True
+                        act_goal = o
+                        hold = math.hypot(p.x - o.x, p.y - o.y) < o.use_r - 8
+                        break
+        # low health: grab a health pickup
+        if not rescue and p.hp < p.mhp * 0.45:
+            best = None
+            for it in self.pickups:
+                if it["kind"] == "health":
+                    d = math.hypot(it["x"] - p.x, it["y"] - p.y)
+                    if d < 280 and (best is None or d < best[0]):
+                        best = (d, it)
+            if best:
+                goal, hold, act_goal = (best[1]["x"], best[1]["y"]), False, None
+        if goal is None and lead is not None:
+            # stay close behind the leader, off to one side
+            ang = math.atan2(-lead.face[1], -lead.face[0]) + 0.9
+            goal = (lead.x + math.cos(ang) * 70, lead.y + math.sin(ang) * 70)
+            d = math.hypot(lead.x - p.x, lead.y - p.y)
+            hold = d < 110
+        mx = my = 0.0
+        if goal is not None and not hold:
+            gx, gy = goal[0] - p.x, goal[1] - p.y
+            gd = math.hypot(gx, gy) or 1.0
+            mx, my = gx / gd, gy / gd
+        # keep away from close enemies (unless holding a pad / terminal)
+        if foes and foes[0][0] < 85 and not hold and not task:
+            e = foes[0][1]
+            dx, dy = p.x - e.x, p.y - e.y
+            dd = math.hypot(dx, dy) or 1.0
+            mx, my = mx * 0.4 + dx / dd, my * 0.4 + dy / dd
+        # --- shooting: pick the enemy best lined up with one of the 8 fire directions
+        w = WEAPONS[p.weapon]
+        rng = w["spd"] * w["life"] * 0.9
+        pick, pick_d = None, 1e9
+        guarding = bool(self.GUARD and lead is not None and lead.hack is not None and lead.hack.freeze)
+        for d, e in foes:
+            if d > min(rng, 380):
+                continue
+            ang = math.atan2(e.y - p.y, e.x - p.x)
+            q = round(ang / (math.pi / 4)) * (math.pi / 4)
+            err = abs((ang - q + math.pi) % TAU - math.pi)
+            tol = math.atan2(e.r + 6, max(d, 1.0)) + 0.06
+            if err <= tol * (1.5 if guarding else 1.0) and d < pick_d:
+                pick, pick_d = (q, e), d
+        if pick:
+            q = pick[0]
+            inp["fx"], inp["fy"] = int(round(math.cos(q))), int(round(math.sin(q)))
+        elif foes and not hold and not task:
+            e = foes[0][1]
+            dx, dy = e.x - p.x, e.y - p.y
+            dd = math.hypot(dx, dy) or 1.0
+            sgn = 1 if int(st["t"] / 1.3) % 2 == 0 else -1
+            mx += -dy / dd * 0.9 * sgn
+            my += dx / dd * 0.9 * sgn
+        # --- interaction
+        tgt = self.interact_target(p)
+        if tgt == "revive":
+            inp["act"] = True
+        elif act_goal is not None and tgt is act_goal:
+            inp["act"] = True
+            inp["actp"] = act_goal.kind == "upload"
+        elif tgt == "ex" and False:
+            pass
+        elif tgt is None and p.grenades > 0 and st["gcd"] <= 0 and foes:
+            fx_, fy_ = p.x + p.face[0] * 230, p.y + p.face[1] * 230
+            n = sum(1 for d, e in foes if math.hypot(e.x - fx_, e.y - fy_) < 110)
+            if n >= (3 if guarding else 5) or any(e.kind in ("queen", "brute") and math.hypot(e.x - fx_, e.y - fy_) < 100 for d, e in foes):
+                inp["actp"] = True
+                st["gcd"] = 3.5
+        # --- unstick from rocks
+        if st["unstick"] > 0:
+            st["unstick"] -= dt
+            mx, my = -my * st["sign"], mx * st["sign"]
+        if st["t"] % 0.8 < dt:
+            moved = math.hypot(p.x - st["px"], p.y - st["py"])
+            if moved < 8 and (mx or my) and not hold and (rescue or not foes):
+                st["unstick"] = 0.9
+                st["sign"] = random.choice((-1, 1))
+            st["px"], st["py"] = p.x, p.y
+        if self.weather.meteors:
+            mx,my = self.weather.dodge(p,mx,my)
+        n = math.hypot(mx, my)
+        if n > 1:
+            mx, my = mx / n, my / n
+        inp["mx"], inp["my"] = mx, my
+        return inp
+
+    def upd_tower(self, e, dt):
+        e.t += dt
+        tp, d = self.nearest(e.x, e.y)
+        if tp is None or d > 470:
+            return
+        lead = d / 250.0
+        ang = math.atan2(tp.y + tp.vy * lead - e.y, tp.x + tp.vx * lead - e.x)
+        e.face = ang
+        e.cd -= dt
+        if e.cd <= 0:
+            e.cd = max(1.2, 2.3 - 0.08 * self.level)
+            shots = (0,) if self.level < 4 else (-0.14, 0.14)
+            for off in shots:
+                a = ang + off
+                self.bullets.append(Bullet(e.x, e.y, math.cos(a) * 250, math.sin(a) * 250, 11, 2.3, True, 0, 0, (150, 255, 90), -1, "acid", 5))
+            self.snd("spit", e.x, e.y, 0.8)
+
+    def upd_hunt(self,e,dt,grid):
+        target,dist = self.nearest(e.x,e.y)
+        if target is None or dist>600 or (e.state=="idle" and dist>345):
+            return
+        aim = math.atan2(target.y-e.y,target.x-e.x)
+        rage = e.hp < .5*e.mhp
+        e.t -= dt
+        if e.kind=="ironhorn":
+            if e.state in ("idle","stunned"):
+                if e.state=="idle":
+                    e.face = aim
+                if e.t<=0:
+                    e.state,e.t,e.face = "warning",.92/e.cadence,aim
+                    # Lock the charge to a chord of the rock-free arena.
+                    dx,dy = e.x-e.home[0],e.y-e.home[1]
+                    proj = dx*math.cos(aim)+dy*math.sin(aim)
+                    e.run = max(0,math.sqrt(max(0,proj*proj+242**2-dx*dx-dy*dy))-proj)
+                    if e.run<115:
+                        # Re-enter the arena before winding up another pass.
+                        e.face = math.atan2(-dy,-dx)
+                        e.run = math.hypot(dx,dy)
+                        e.state = "return"
+                    self.snd("alert",e.x,e.y)
+            elif e.state=="return":
+                step = min(e.run,185*dt)
+                e.x += step*math.cos(e.face)
+                e.y += step*math.sin(e.face)
+                e.run -= step
+                if e.run<=0:
+                    e.state,e.t = "idle",.25
+            elif e.state=="warning":
+                if e.t<=0:
+                    e.state = "charge"
+                    e.struck = set()
+            elif e.state=="charge":
+                step = min(e.run,e.spd*dt*e.cadence*(1.2 if rage else 1))
+                e.run -= step
+                e.x += step*math.cos(e.face)
+                e.y += step*math.sin(e.face)
+                for p in self.alive_players():
+                    if p.i not in e.struck and math.hypot(p.x-e.x,p.y-e.y)<e.r+12:
+                        self.hurt_player(p,28,310*math.cos(e.face),310*math.sin(e.face),boss_attack=True)
+                        e.struck.add(p.i)
+                if e.run<=0:
+                    e.state,e.t = "stunned",1.85 if rage else 2.3
+                    self.explode(e.x,e.y,52,0,False,safe=True)
+                    self.popup("EXPOSED!",e.x,e.y-50)
+        elif e.kind=="prism":
+            if e.state=="idle" and e.t<=0:
+                e.beams = 4 if rage else 3
+                e.face = aim+math.pi/e.beams
+                e.state,e.t = "warning",1.1
+                self.snd("alert",e.x,e.y)
+            elif e.state=="warning" and e.t<=0:
+                e.state,e.t = "sweep",3.2
+                self.snd("sh_laser",e.x,e.y)
+            elif e.state=="sweep":
+                e.face += dt*e.direction*e.cadence*(.94 if rage else .72)
+                for p in self.alive_players():
+                    dx,dy = p.x-e.x,p.y-e.y
+                    angle = math.remainder(math.atan2(dy,dx)-e.face,TAU/e.beams)
+                    radius = math.hypot(dx,dy)
+                    if radius<284 and (radius<36 or abs(math.sin(angle))*radius<10):
+                        self.hurt_player(p,17,boss_attack=True)
+                if e.t<=0:
+                    e.direction *= -1
+                    e.state,e.t = "idle",2.25/e.cadence
+        else:
+            if e.t>0:
+                return
+            e.state = "chase"
+            e.face = aim
+            if dist<e.r+12:
+                self.melee(e,target,dt,.8,140)
+            speed = (60+e.generation*32)*e.cadence if dist>=e.r+10 else 0
+            self.move_enemy(e,math.cos(aim),math.sin(aim),speed,dt,grid)
+
+    def upd_ancient(self,e,dt):
+        p,d = self.nearest(e.x,e.y)
+        if not p or d>650:
+            e.warning = None
+            return
+        e.t += dt
+        if e.t<.6:
+            return
+        e.cd -= dt*e.cadence
+        e.face = math.atan2(p.y-e.y,p.x-e.x)
+        if e.kind=="tendril":
+            if e.warning:
+                x,y,left = e.warning
+                if left>dt:
+                    e.warning = (x,y,left-dt)
+                else:
+                    e.warning = None
+                    self.explode(x,y,45,0,False,False)
+                    for q in self.alive_players():
+                        if math.hypot(q.x-x,q.y-y)<45:
+                            self.hurt_player(q,ENEMY[e.kind]["dmg"],boss_attack=True)
+                    e.cd = 2.8
+            elif e.cd<=0 and d<320:
+                e.warning = (p.x,p.y,.95)
+                self.snd("spit",e.x,e.y,.6)
+        elif e.cd<=0:
+            angry = e.hp < e.mhp/2
+            e.cd = 1.35 if angry else 2.1
+            count = 14 if angry else 10
+            for i in range(count):
+                a = e.face + i*TAU/count
+                self.bullets.append(Bullet(e.x,e.y,185*math.cos(a),185*math.sin(a),13,3.4,
+                                           True,0,0,(245,112,255),-1,"boss_acid",5))
+            self.snd("spit",e.x,e.y)
+        if d<e.r+9:
+            self.hurt_player(p,ENEMY[e.kind]["dmg"],boss_attack=True)
+
+    def upd_queen(self, e, tp, d, ux, uy, dt, spawned):
+        e.cd -= dt*e.cadence
+        e.cd2 -= dt*e.cadence
+        rage = e.hp < e.mhp * 0.5
+        if rage and not e.rage:
+            e.rage = True
+            self.banner("THE MOTHER IS ENRAGED!", 2.0)
+        if e.cd <= 0:
+            e.cd = 2.4 if not rage else 1.5
+            base = math.atan2(uy, ux)
+            n = 7 if not rage else 11
+            for i in range(n):
+                a = base + (i - (n - 1) / 2) * 0.22
+                self.bullets.append(Bullet(e.x, e.y, math.cos(a) * 230, math.sin(a) * 230, 12, 2.4, True, 0, 0, (150, 255, 90), -1, "boss_acid", 5))
+            self.snd("spit", e.x, e.y, 1.0)
+        if e.cd2 <= 0:
+            e.cd2 = 4.5 if not rage else 3.0
+            for _ in range(3 + (2 if rage else 0)):
+                a = random.uniform(0, TAU)
+                c = Enemy("crawler", e.x + math.cos(a) * 50, e.y + math.sin(a) * 50, (1+.25*(e.rank-1))*(.85,1,1.2)[self.diff], 1+.05*(e.rank-1), None)
+                c.boss_attack = True
+                spawned.append(c)
+            self.snd("spawn", e.x, e.y, 1.0)
+        if d < e.r + 20:
+            self.melee(e, tp, dt, 0.8, 380)
+
+    def move_enemy(self, e, ux, uy, sp, dt, grid):
+        # wobble for organic swarming
+        if sp > 0:
+            wob = math.sin(e.anim * 3 + e.wob) * 0.35
+            if e.kind not in ("brute", "queen"):
+                ux, uy = ux - uy * wob, uy + ux * wob
+        tvx, tvy = ux * sp, uy * sp
+        a = min(1.0, 8 * dt)
+        e.vx += (tvx - e.vx) * a
+        e.vy += (tvy - e.vy) * a
+        # separation
+        sx = sy = 0.0
+        cx, cy = int(e.x) // 48, int(e.y) // 48
+        cnt = 0
+        for gx in (cx - 1, cx, cx + 1):
+            for gy in (cy - 1, cy, cy + 1):
+                for o in grid.get((gx, gy), ()):
+                    if o is e or o.dead:
+                        continue
+                    dx, dy = e.x - o.x, e.y - o.y
+                    m = e.r + o.r
+                    d2 = dx * dx + dy * dy
+                    if d2 < m * m and d2 > 0.01:
+                        d = math.sqrt(d2)
+                        f = (m - d) / m
+                        sx += dx / d * f
+                        sy += dy / d * f
+                        cnt += 1
+                        if cnt > 8:
+                            break
+        e.x += (e.vx + sx * 140 + e.kx) * dt
+        e.y += (e.vy + sy * 140 + e.ky) * dt
+        e.kx *= max(0.0, 1 - 9 * dt)
+        e.ky *= max(0.0, 1 - 9 * dt)
+        e.x, e.y = self.push_rocks(e.x, e.y, e.r * 0.8)
+        e.x = max(10, min(self.W - 10, e.x))
+        e.y = max(10, min(self.H - 10, e.y))
+
+    # -- bullets ---
+    def upd_bullets(self, dt, grid):
+        keep = []
+        for b in self.bullets:
+            steps = 2 if (abs(b.vx) + abs(b.vy)) * dt > 12 else 1
+            sdt = dt / steps
+            dead = False
+            for _ in range(steps):
+                b.x += b.vx * sdt
+                b.y += b.vy * sdt
+                b.life -= sdt
+                if b.life <= 0 or not (0 < b.x < self.W and 0 < b.y < self.H):
+                    dead = True
+                    break
+                if self.in_rock(b.x, b.y, 0 if b.w != "flame" else -4):
+                    dead = True
+                    break
+                if b.enemy:
+                    for p in self.players:
+                        if p.alive and (p.x - b.x) ** 2 + (p.y - b.y) ** 2 < (b.r + 10) ** 2:
+                            self.hurt_player(p, b.dmg, b.vx * 0.2, b.vy * 0.2, boss_attack=b.w=="boss_acid")
+                            dead = True
+                            break
+                    if dead:
+                        break
+                else:
+                    cx, cy = int(b.x) // 48, int(b.y) // 48
+                    hit = None
+                    for gx in (cx - 1, cx, cx + 1):
+                        for gy in (cy - 1, cy, cy + 1):
+                            for e in grid.get((gx, gy), ()):
+                                if e.dead or (e.kind in ("tendril","abyss") and e.t<.6):
+                                    continue
+                                if (e.x - b.x) ** 2 + (e.y - b.y) ** 2 < (e.r + b.r) ** 2:
+                                    if b.hit is not None and id(e) in b.hit:
+                                        continue
+                                    hit = e
+                                    break
+                            if hit:
+                                break
+                        if hit:
+                            break
+                    if hit:
+                        if b.splash:
+                            dead = True
+                            self.explode(b.x, b.y, b.splash, b.dmg * 1.6, True, False, b.pi)
+                            break
+                        self.dmg_enemy(hit, b.dmg, b.pi, kb=(b.vx, b.vy, 70))
+                        self.snd("hit", hit.x, hit.y, 0.35)
+                        if len(self.parts) < 200:
+                            self.parts.append([b.x, b.y, -b.vx * 0.1 + random.uniform(-40, 40), -b.vy * 0.1 + random.uniform(-40, 40), 0.25, 0.25, (190, 255, 120), 2])
+                        if b.pierce > 0:
+                            if b.hit is None:
+                                b.hit = set()
+                            b.hit.add(id(hit))
+                            if b.w != "laser":
+                                b.pierce -= 1
+                        else:
+                            dead = True
+                            break
+            if dead:
+                if b.splash and not b.enemy:
+                    self.explode(b.x, b.y, b.splash, b.dmg * 1.6, True, False, b.pi)
+                continue
+            keep.append(b)
+        self.bullets = keep
+
+    def upd_nades(self, dt):
+        keep = []
+        for g in self.nades:
+            g[4] += dt
+            if g[4] >= g[5]:
+                pl = self.players[g[6]]
+                self.explode(g[2], g[3], 100 * (1 + 0.15 * pl.n("nades")), 95 * (1 + 0.15 * pl.n("damage")), True, False, g[6])
+            else:
+                keep.append(g)
+        self.nades = keep
+
+    def upd_pickups(self, dt):
+        keep = []
+        for it in self.pickups:
+            it["age"] += dt
+            took = False
+            for p in self.players:
+                if not p.alive:
+                    continue
+                d = math.hypot(p.x - it["x"], p.y - it["y"])
+                auto = self.can_take(p, it)
+                if d < 26:
+                    if auto and self.take(p, it):
+                        took = True
+                        break
+                elif d < 80 and not it.get("crate") and auto:
+                    it["x"] += (p.x - it["x"]) * 4 * dt
+                    it["y"] += (p.y - it["y"]) * 4 * dt
+            if not took:
+                keep.append(it)
+        self.pickups = keep
+
+    def ammo_cap(self, p, w):
+        return int(WEAPONS[w]["ammo"] * (1 + 0.3 * p.n("ammo")))
+
+    def can_take(self, p, it):
+        if it["kind"] != "weapon":
+            return True
+        w = it["w"]
+        if p.weapon in ("blaster", w) or any(e[0] == w for e in p.queue):
+            return True
+        return p.used() < p.slots()
+
+    def swap_target(self, p):
+        if p.weapon == "blaster":
+            return None
+        for it in self.pickups:
+            if it["kind"] == "weapon" and math.hypot(p.x - it["x"], p.y - it["y"]) < 34 and not self.can_take(p, it):
+                return it
+        return None
+
+    def promote(self, p):
+        if p.queue:
+            p.weapon, p.ammo, p.ammo_max = p.queue.pop(0)
+            self.popup(WEAPONS[p.weapon]["name"] + "!", p.x, p.y - 22, WEAPONS[p.weapon]["col"])
+        else:
+            p.weapon, p.ammo = "blaster", 0
+
+    def cycle(self, p):
+        if not p.queue:
+            return
+        p.queue.append([p.weapon, p.ammo, p.ammo_max])
+        p.weapon, p.ammo, p.ammo_max = p.queue.pop(0)
+        p.cool = max(p.cool, 0.15)
+        self.sfx("menu", 0.8)
+        self.popup(WEAPONS[p.weapon]["name"], p.x, p.y - 22, WEAPONS[p.weapon]["col"])
+
+    def swap(self, p, it):
+        old_w, old_ammo = p.weapon, p.ammo
+        self.pickups.remove(it)
+        w = it["w"]
+        cap = self.ammo_cap(p, w)
+        p.weapon = w
+        p.ammo = it.get("ammo") or cap
+        p.ammo_max = max(cap, p.ammo)
+        self.pickups.append(dict(x=p.x, y=p.y, kind="weapon", w=old_w, ammo=old_ammo, age=0.0, crate=False))
+        self.popup(WEAPONS[w]["name"] + "!", p.x, p.y - 22, WEAPONS[w]["col"])
+        self.sfx("pickup", 0.9)
+
+    def take(self, p, it):
+        k = it["kind"]
+        if k == "health":
+            p.hp = min(p.mhp, p.hp + 40)
+            self.popup("+HEALTH", p.x, p.y - 22, (255, 120, 140))
+        elif k == "grenade":
+            p.grenades = min(p.gcap(), p.grenades + 2)
+            self.popup("+GRENADES", p.x, p.y - 22, (255, 220, 120))
+        else:
+            w = it["w"]
+            cap = self.ammo_cap(p, w)
+            am = it.get("ammo") or cap
+            col = WEAPONS[w]["col"]
+            q = next((e for e in p.queue if e[0] == w), None)
+            if p.weapon == w:
+                p.ammo = max(p.ammo, am)
+                p.ammo_max = max(cap, p.ammo)
+                self.popup(WEAPONS[w]["name"] + " REFILL", p.x, p.y - 22, col)
+            elif q:
+                q[1] = max(q[1], am)
+                q[2] = max(cap, q[1])
+                self.popup(WEAPONS[w]["name"] + " REFILL", p.x, p.y - 22, col)
+            elif p.weapon == "blaster":
+                p.weapon, p.ammo, p.ammo_max = w, am, max(cap, am)
+                self.popup(WEAPONS[w]["name"] + "!", p.x, p.y - 22, col)
+            else:
+                p.queue.append([w, am, max(cap, am)])
+                self.popup(WEAPONS[w]["name"] + " QUEUED", p.x, p.y - 22, col)
+        self.sfx("pickup", 0.9)
+        return True
+
+    # -- roguelike upgrades between planets ---
+    def begin_upgrades(self):
+        # Give each player one relevant countermeasure alongside two regular offers.
+        self.forecast = THEMES[self.level % len(THEMES)]
+        event = self.forecast.get("weather")
+        gear = FORECAST[event][1] if event else None
+        ordinary = [k for k in UPGRADES if k not in ("anchors","visor","plating")
+                    and not (k=="scanner" and any(q.n("scanner") for q in self.players))
+                    and not (k=="reinf" and self.reinf>=9)]
+        self.up_choices = []
+        for p in self.players:
+            offer = gear
+            if gear=="visor" and (p.n("visor") or p.cpu):
+                offer = "anchors" if event=="snow" else None
+            choices = self.rng.sample(ordinary,2 if offer else 3)
+            # Don't offer both players the same one-time team unlock.
+            if "scanner" in choices:
+                ordinary.remove("scanner")
+            if self.reinf == 8 and "reinf" in choices:
+                ordinary.remove("reinf")
+            if offer:
+                choices.insert(self.rng.randrange(3),offer)
+            self.up_choices.append(choices)
+        self.up_done = [False] * len(self.players)
+        self.phase = "upgrade"
+        prio = ["damage", "health", "plating", "anchors", "rate", "armor", "speed", "ammo", "cache", "nades", "regen", "luck", "scanner", "reinf"]
+        for i, p in enumerate(self.players):
+            if p.cpu:
+                ch = self.up_choices[i]
+                self.choose(i, min(range(3), key=lambda k: prio.index(ch[k])))
+
+    def choose(self, i, idx):
+        if self.phase != "upgrade" or i >= len(self.players) or self.up_done[i]:
+            return
+        k = self.up_choices[i][idx]
+        p = self.players[i]
+        p.up[k] = p.up.get(k, 0) + 1
+        if k == "health":
+            p.mhp += 20
+            p.hp = p.mhp
+        elif k == "nades":
+            p.grenades = min(p.gcap(), p.grenades + 2)
+        elif k == "reinf":
+            self.reinf = min(9, self.reinf + 1)
+        self.up_done[i] = True
+        self.sfx("success", 0.7)
+        if all(self.up_done):
+            self.advance()
+
+    # -- extraction ---
+    def upd_extraction(self, dt):
+        s = self.ex_state
+        L = self.level
+        if s == "countdown":
+            self.ex_t -= dt
+            self.ex_wave -= dt
+            if self.ex_wave <= 0:
+                self.ex_wave = max(3.2, 7.0 - 0.3 * L)
+                elapsed = 1 - self.ex_t / min(95, 48 + 5 * L)
+                n = int(3 + 0.6 * L + elapsed * 4)
+                self.spawn_wave(self.ex[0], self.ex[1], n, 420, 560, True)
+                if L >= 2 and self.rng.random() < 0.35:
+                    self.spawn_wave(self.ex[0], self.ex[1], 1, 420, 520)
+            if self.ex_t <= 0:
+                self.ex_state = "landing"
+                self.ex_clock = 0.0
+                self.banner("SHIP INBOUND!", 2.5)
+                self.sfx("ship", 1)
+        elif s == "landing":
+            self.ex_clock += dt
+            self.ex_wave -= dt
+            if self.ex_wave <= 0:
+                self.ex_wave = 3.5
+                self.spawn_wave(self.ex[0], self.ex[1], 2 + L // 2, 420, 560)
+            if self.ex_clock >= 3.0:
+                self.ex_state = "open"
+                self.ex_clock = 0.0
+                self.banner("BOARD NOW!", 3.0)
+        elif s == "open":
+            self.ex_wave -= dt
+            if self.ex_wave <= 0:
+                self.ex_wave = 5.0
+                self.spawn_wave(self.ex[0], self.ex[1], 2 + L // 3, 420, 560)
+            live = self.alive_players()
+            if live and not any(p.respawn or p.revive for p in self.players) and all(math.hypot(p.x - self.ex[0], p.y - self.ex[1]) < ZONE_R - 15 for p in live):
+                self.ex_board += dt
+                if self.ex_board >= 0.9:
+                    self.ex_state = "liftoff"
+                    self.ex_clock = 0.0
+                    self.finish_mission()
+            else:
+                self.ex_board = 0.0
+
+    def finish_mission(self):
+        L = self.level
+        t = self.t
+        par = 150 + 55 * len(self.objs)
+        lines = []
+        b_obj = 0
+        lines.append(("EXTRACTION", 2000 * L))
+        lines.append(("OBJECTIVES x%d" % len(self.objs), 1000 * L * len(self.objs)))
+        tb = int(max(0, par - t) * 5 * L)
+        lines.append(("TIME BONUS", tb))
+        if self.mission_deaths == 0:
+            lines.append(("NO ONE LEFT BEHIND", 1500 * L))
+        total = sum(v for _, v in lines)
+        self.score += total
+        self.summary = dict(lines=lines, total=total, time=t, kills=self.mission_kills, planet=self.pname, level=L)
+        self.phase = "complete"
+        self.planets += 1
+        self.banner("MISSION COMPLETE!", 3.0)
+
+    def advance(self):
+        self.next_planet()
+
+    # -- misc queries for the HUD/map ---
+    def objective_points(self):
+        out = []
+        for o in self.objs:
+            for pt in o.points():
+                out.append((o.kind, pt[0], pt[1]))
+        return out
+
+    def hint(self):
+        if self.ex_state == "ready":
+            return "GO TO EXTRACTION AND HOLD ACTION"
+        if self.ex_state == "countdown":
+            return "SURVIVE! SHIP IN %d" % max(0, int(self.ex_t + 0.99))
+        if self.ex_state == "landing":
+            return "SHIP LANDING!"
+        if self.ex_state == "open":
+            return "EVERYONE GET ON THE SHIP!"
+        left = [o for o in self.objs if not o.done]
+        for o in left:
+            if o.kind=="ancient" and not o.usable():
+                return "SHOOT THE EXPOSED HEAD" if o.phase=="head" else "DODGE THE RINGS AND DESTROY THE ARMS"
+        return OBJ_HINT[left[0].kind] if left else ""

@@ -1,0 +1,2 @@
+# Where the Pi downloads updates from (read-only deploy key).
+git@github.com:Jmk125/Arcade.git

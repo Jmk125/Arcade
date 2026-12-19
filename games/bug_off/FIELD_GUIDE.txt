@@ -1,0 +1,122 @@
+BUG OFF!  |  FIELD GUIDE
+
+PLAY
+Move to browse the six troopers and press Action to confirm. Fire Right
+undoes your confirmation or returns to the title if you haven't confirmed.
+Both players can choose the same suit. P1 wears blue and P2 wears orange.
+The CPU picks randomly each run. All suits have identical stats.
+
+REINFORCEMENTS
+Find the red cross on the map. Stand inside your teammate's ring and
+hold Action for 1.5 seconds. You can keep firing. Releasing Action or
+leaving the ring resets progress. Once the cross turns green, move away
+if you need to. The pod arrives and releases the trooper in 3 seconds.
+Every return, including the CPU's, costs one shared life. The CPU rescues
+you. Solo drops are automatic. Easy starts with 5 lives, Normal with 4
+and Hard with 3. Unused lives carry over. Clearing a planet adds none.
+Choose Call Backup between missions or find a life in a wreck. The cap
+is 9. A life pod stays put when the team is full.
+
+HIDDEN SALVAGE
+Look for smoke and a gold diamond on a crashed pod. Walk up to collect it.
+Salvage Scan reveals unclaimed wrecks on the team map for the whole run.
+Each planet has one extra life hidden among 2 to 7 wrecks. The remaining
+rewards go to both troopers, even when only one collects the pod.
+
+Infinite Ammo    All guns on this planet. Grenades still run out.
+Warp Pack        Dodges a hit by teleporting to a clear spot if available.
+                 Each trooper recharges separately in 15 seconds. Disabled
+                 while hacking, reviving or boarding. Lasts the whole run.
+Laser Sword      Sweeps in front of you as you fire for 45 seconds.
+Arc Cannon       Chains lightning across up to 3 bugs as you fire for 40s.
+Repair Nanites   Restore 3 HP per second for 30 seconds.
+Bubble Shield    Blocks damage for 15 seconds before Warp Pack triggers.
+Decoy Beacon     Draws bugs to a hologram every 6 seconds for 25 seconds.
+Orbital Strike   Marks targets for a blast every 6 seconds for 30 seconds.
+Cryo Cannon      Fire to freeze ordinary bugs for 1.6 seconds. Lasts 35s.
+Sentry Drone     Automatically shoots nearby active targets for 45 seconds.
+Gravity Bomb     Pulls bugs together and blasts them every 5s for 30s.
+
+Timed gear stacks and travels between planets. Only active mission time
+counts. You keep your regular guns while the extra weapons fire.
+
+MISSIONS
+
+The planet shuffle mixes combat and fieldwork with one to three puzzle
+terminals. Every third planet has a boss. All five bosses appear in
+random order before the rotation repeats. Boss ranks reset when you
+start a new run. Defeating a boss only raises that species' rank.
+
+Press Action at the ancient seal to summon the Abyssal. Leave the red
+strike rings before the yellow circles close. Destroy every tentacle,
+then hit the exposed head and dodge its radial bursts. Watch for a faster
+attack pattern below half health.
+
+Brood Mother   Keep moving to avoid acid and clear her hatchlings.
+Ironhorn       Sidestep the red charge lane. Fire when the core turns
+               blue after a crash. Its closed shell stops 82% of damage.
+Prism Weaver   Fire from inside the cyan ring. Gold lines warn of the
+               rotating beams. Attack between sweeps for full damage.
+Splitter       The original divides into two, then each divides once
+               more. Clear every fragment. Smaller forms move faster.
+
+Clear every objective, hold Action on the landing pad to call the ship,
+then stay alive and board together.
+
+ACADEMY
+Choose Item Guide above the drills or from the pause menu. Left/Right
+changes category, Up/Down browses items and Back returns. The mission
+stays paused while you read. Timed salvage applies to the whole squad.
+
+Select a drill with Up/Down, choose Cadet, Field or Veteran with Left/Right,
+then press A or Enter. Use Player 1's movement and fire controls. Hold
+Action or press Escape to leave. Practice does not save scores or progress.
+
+Default keyboard controls
+  Move             WASD (P1)           Arrows (P2)
+  Fire U/L/D/R     I J K L             Numpad 8 4 2 6
+  Action           Space or U          Right Ctrl or Numpad 0
+
+Default controller controls
+  Move             Left stick or D-pad
+  Fire U/L/D/R     Y X A B
+  Action           Right bumper
+
+TERMINALS
+Move to highlight a tile. Fire Down edits it and Fire Right checks the
+answer. In missions your partner can cover you while you work. If you are
+in trouble, hold Action to leave the terminal.
+
+  Power Grid          Choose the required number of cells to match volts.
+  Alien ID            Match legs, eyes and wings. Fire Down to identify.
+  Radar Recall        Memorize the blips, then mark their locations.
+  Pipe Dream          Turn tiles to connect IN to OUT.
+  Binary Override     Switch on the bits that sum to the target.
+  Balance the Cargo   Toggle crates between sides. Match mass times arm.
+  Security Laser      Rotate the mirrors to guide the beam to OUT.
+  Minefield Scanner   Flag the mines. Clues include diagonal neighbors.
+  Program the Drone   Fire directions append instructions. Move left to
+                      undo and right to execute. X marks a blocked tile.
+  Alien Codebreaker   Move left/right to select a digit, up/down to edit.
+                      Fire Right to submit. The solution has no duplicates.
+                      Exact = right slot. Misplaced = right digit, wrong slot.
+  Decrypt             Fire toward the correct arithmetic answer.
+  Signal              Repeat the pattern with the fire buttons.
+  Route the Power     Navigate the maze to the opposite corner.
+  Repair the Screen   Push a neighboring tile toward the empty space.
+  Quick Hack          Enter the arrow sequence using the fire buttons.
+
+PLANET WEATHER
+Verdant and Violet stay clear. A five-second siren and banner warn both
+players before each event. Storms last 10 to 15 seconds. Weather clears
+when the dropship starts landing.
+
+  Rustball   Windstorms push you in the direction of the HUD arrow.
+  Frostbite  Snow cuts visibility and gusts push you off course.
+  Sludge     Spore fog hides distant bugs.
+  Caldera    Dodge the rings before volcanic meteors hit. Glowing ground
+             cracks are scenery. Only marked impacts deal damage.
+
+Check the next planet forecast on the upgrade screen. Mag Boots cut wind
+push by 65% per stack. Echo Visor highlights enemies in blizzards and fog.
+Heat Shield halves meteor damage per stack. Equipment lasts for the run.

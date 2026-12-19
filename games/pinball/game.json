@@ -1,0 +1,6 @@
+{
+  "title": "Pinball",
+  "description": "6 retro tables. Remap your buttons.",
+  "cover": "cover.png",
+  "entry": "main.py"
+}

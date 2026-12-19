@@ -1,0 +1,6 @@
+{
+  "title": "Pool",
+  "description": "8-ball pool, 1-2 players or CPU.",
+  "cover": "cover.png",
+  "entry": "main.py"
+}

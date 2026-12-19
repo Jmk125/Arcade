@@ -1,0 +1,6 @@
+{
+  "title": "Bowling",
+  "description": "Ten-pin for 1-4 players or CPU.",
+  "cover": "cover.png",
+  "entry": "main.py"
+}

@@ -1,0 +1,28 @@
+# --- never shipped: things that belong to one machine -------------------------------------------
+logs/
+__pycache__/
+*.pyc
+.venv/
+.lock
+stats.json
+settings.json
+config.json
+.arcade-device
+.update_prev
+*.zip
+Thumbs.db
+
+# --- saves, scores and settings written by the games (so an update never touches progress) --------
+*_save.json
+*_error.log
+savegame.json
+high_scores_*.json
+achievements_*.json
+users.json
+control_profiles.json
+asteroids_scores.db
+* - Copy.*
+*.tmp
+
+# --- retired games that stay on the dev PC only ---------------------------------------------------
+games/_*/
