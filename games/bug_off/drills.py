@@ -54,6 +54,7 @@ class Drill:
             self.cols = 6 if k=="grid" else 5+t
             self.values = [1<<i for i in reversed(range(self.cols))]
             if k=="grid":
+                self.submitted = None
                 self.values = random.sample(range(2,14+t*5),6)
                 if t==2:
                     self.values[0] = -random.randint(1,4)
@@ -243,6 +244,8 @@ class Drill:
                     self.mirrors[i] = not self.mirrors[i]
             elif k!="mines" or i in self.hidden:
                 self.marked.symmetric_difference_update({i})
+                if k=="grid":
+                    self.submitted = None
 
     def check(self):
         k = self.kind
@@ -260,6 +263,8 @@ class Drill:
             self.note = "MATCH WEIGHT X DISTANCE ON BOTH SIDES"
         elif k in ("grid","binary"):
             total = self.sums()[1]
+            if k=="grid":
+                self.submitted = total
             ok = total==self.target
             self.note = "TOO HIGH" if total>self.target else "TOO LOW"
             if k=="grid" and len(self.marked)!=self.need:

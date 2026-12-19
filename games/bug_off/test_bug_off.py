@@ -182,6 +182,33 @@ class Tests(unittest.TestCase):
             self.assertIsNone(a.player.hack)
             self.assertFalse(a.terminal.done)
 
+    def test_grid_output_only_on_check(self):
+        a = G.Academy("grid",1,lambda *args: None)
+        b = a.terminal.board
+        b.values = [2,3,4,5,6,7]
+        b.target = 6
+        for i in (0,1):
+            b.cursor = i
+            a.update(.01,{"fp":["d"]})
+            self.assertIsNone(b.submitted)
+        a.update(.01,{"fp":["r"]})
+        self.assertEqual(b.submitted,5)
+        a.update(.01,{"fp":["d"]})
+        self.assertIsNone(b.submitted)
+        b.cursor = 2
+        a.update(.01,{"fp":["d"]})
+        self.assertIsNone(b.submitted)
+        a.update(.01,{"fp":["r"]})
+        self.assertEqual(b.submitted,6)
+        self.assertTrue(a.terminal.done)
+
+    def test_late_bombers_can_be_outrun(self):
+        g = G.Game(1,seed=5)
+        g.level = 10
+        g.advance()
+        # Include the maximum speed roll and lateral movement wobble.
+        self.assertLess(G.ENEMY["bomber"]["spd"]*g.spm*1.1*(1+.35**2)**.5,168*.9)
+
     def test_mission_mix(self):
         g = G.Game(seed=9)
         seen = set()

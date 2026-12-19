@@ -91,6 +91,24 @@ class WeatherTests(unittest.TestCase):
         self.g.update(.05,[{},{}])
         self.assertEqual(left,self.g.weather.left)
 
+    def test_theme_shuffle(self):
+        orders = set()
+        for seed in range(4):
+            g = Game(1,seed=seed)
+            order = []
+            for _ in range(3):
+                cycle = []
+                for _ in THEMES:
+                    cycle.append(g.theme["name"])
+                    forecast = g.forecast
+                    g.advance()
+                    self.assertIs(g.theme,forecast)
+                self.assertCountEqual(cycle,[t["name"] for t in THEMES])
+                order.extend(cycle)
+            self.assertTrue(all(a!=b for a,b in zip(order,order[1:])))
+            orders.add(tuple(order[:len(THEMES)]))
+        self.assertGreater(len(orders),1)
+
     def test_upgrade_rotation(self):
         g = Game(2,cpu=True,seed=11)
         for _ in range(12):

@@ -772,6 +772,8 @@ class App:
             box = c.subsurface((24,0,render.VW,render.CH))
             if self.practice.terminal.done:
                 self.panel(c,"DRILL COMPLETE",(31,92,404,345),render.GREEN)
+                if kind=="grid":
+                    f.text(c,f"OUTPUT {self.practice.terminal.board.submitted}V",16,render.GREEN,(233,158),"mc")
                 f.text(c,title,16,col,(233,205),"mc")
                 f.text(c,"A / ENTER   NEW ROUND",12,render.WHITE,(233,304),"mc")
                 f.text(c,"B / ESC     LESSONS",12,render.GREY,(233,341),"mc")

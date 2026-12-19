@@ -37,7 +37,7 @@ ENEMY = {
     "crawler": dict(hp=14, spd=118, r=9, dmg=8, pts=50),
     "spitter": dict(hp=28, spd=74, r=10, dmg=10, pts=120),
     "brute": dict(hp=170, spd=64, r=17, dmg=24, pts=400),
-    "bomber": dict(hp=18, spd=150, r=9, dmg=34, pts=150),
+    "bomber": dict(hp=18, spd=100, r=9, dmg=34, pts=150),
     "tendril": dict(hp=180, spd=0, r=18, dmg=16, pts=350),
     "abyss": dict(hp=1460, spd=0, r=38, dmg=26, pts=3200),
     "queen": dict(hp=1200, spd=58, r=34, dmg=30, pts=3000),
@@ -1189,6 +1189,9 @@ class Game:
         self.phase = "intro"
         self.go_t = 0.0
         self.rng = random.Random(seed)
+        self.theme_rng = random.Random(seed)
+        self.theme_bag = THEMES.copy()
+        self.theme_rng.shuffle(self.theme_bag)
         self.boss_wins = dict.fromkeys(BOSSES,0)
         self.boss_bag = []
         self.last_boss = None
@@ -1231,7 +1234,14 @@ class Game:
     def next_planet(self):
         L = self.level = self.level + 1
         r = random
-        self.theme = THEMES[(L - 1) % len(THEMES)]
+        # Reserve the next environment before offering weather upgrades.
+        self.theme = self.theme_bag.pop()
+        if not self.theme_bag:
+            self.theme_bag = THEMES.copy()
+            self.theme_rng.shuffle(self.theme_bag)
+            if self.theme_bag[-1] is self.theme:
+                self.theme_bag[0],self.theme_bag[-1] = self.theme_bag[-1],self.theme_bag[0]
+        self.forecast = self.theme_bag[-1]
         left = [n for n in PLANET_NAMES if n not in self.used_names] or PLANET_NAMES
         self.pname = r.choice(left)
         self.used_names.append(self.pname)
@@ -1451,6 +1461,8 @@ class Game:
 
     # ---- scoring / kill -----------------------------------------------------------------------------------------
     def objective_done(self, o):
+        if o.kind == "grid":
+            self.popup(f"OUTPUT {o.board.submitted}V",o.x,o.y-30,(92,246,163))
         if o.kind in BOSSES:
             self.boss_wins[o.kind] += 1
         L = self.level
@@ -2602,7 +2614,6 @@ class Game:
     # -- roguelike upgrades between planets ---
     def begin_upgrades(self):
         # Give each player one relevant countermeasure alongside two regular offers.
-        self.forecast = THEMES[self.level % len(THEMES)]
         event = self.forecast.get("weather")
         gear = FORECAST[event][1] if event else None
         ordinary = [k for k in UPGRADES if k not in ("anchors","visor","plating")

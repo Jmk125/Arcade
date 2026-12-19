@@ -31,8 +31,8 @@ def panel(renderer,surf,o,t):
 
     controls = "MOVE SELECT   FIRE DOWN EDIT   FIRE RIGHT CHECK"
     if k in ("grid","binary","cargo"):
-        l,r = b.sums()
         if k=="cargo":
+            l,r = b.sums()
             a,z = b.arms
             label("BALANCE BOTH SIDES   MASS X ARM",112)
             label(f"{l} x {a} = {l*a}",154,BLUE,12,113)
@@ -50,7 +50,14 @@ def panel(renderer,surf,o,t):
             unit = "V" if k=="grid" else ""
             label("SERIES CIRCUIT" if k=="grid" else "DECIMAL TARGET",117,MUTED)
             label(f"{b.target}{unit}",162,col,32)
-            label(f"OUTPUT  {r}{unit}",213,OK if r==b.target else WHITE,16)
+            if k=="grid":
+                if b.submitted is None:
+                    label("CHECK TO REVEAL OUTPUT",213,MUTED,12)
+                else:
+                    label(f"OUTPUT  {b.submitted}V",213,OK if b.submitted==b.target and len(b.marked)==b.need else BAD,16)
+            else:
+                r = b.sums()[1]
+                label(f"OUTPUT  {r}",213,OK if r==b.target else WHITE,16)
             label(f"CELLS  {len(b.marked)} / {b.need}" if k=="grid" else
                   "ON = 1    OFF = 0",254,GOLD)
         step = 364//b.cols
