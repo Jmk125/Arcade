@@ -77,7 +77,7 @@ def backdrop(theme,seed):
         d.circle(sky,col,(sx,sy+4),r)
     for off,w,col in [(-6,27,GOLD),(-3,43,WHITE),(1,34,GOLD)]:
         d.line(sky,col,(sx-w,sy+off),(sx+w,sy+off))
-    relief,colors = terrain(theme,rng)
+    relief,colors = terrain(theme,random.Random(seed))
     cloud = BIOMES[theme["name"]][3]
     # Project the surface onto a tilted sphere. Cache this once per mission.
     shades = [[sky.map_rgb(mix(INK,c,k)) for c in colors] for k in (.28,.46,.68,.9,1)]
@@ -131,14 +131,16 @@ class Debrief:
         progress = 1-math.exp(-t*.58)
         x = 565+213*progress+10*math.sin(t*.8)
         y = 246-147*progress+6*math.cos(t*1.6)
+        self.draw_ship(c,t,x,y,-53,1.12-.49*progress)
+
+    def draw_ship(self,c,t,x,y,angle,scale):
         self.jet.fill((0,0,0,0))
         for u in (43,149):
             for w,h,col in [(14,110,(49,104,249)),(9,83,ICE),(5,55,WHITE)]:
                 tip = 136+int(h*(.92+.08*math.sin(t*26+u)))
                 pg.draw.polygon(self.jet,col,[(u-w,134),(u+w,134),(u,tip)])
         self.jet.blit(self.ship,(0,0))
-        rotated = pg.transform.rotate(self.jet,-53)
-        scale = 1.12-.49*progress
+        rotated = pg.transform.rotate(self.jet,angle)
         img = pg.transform.scale(rotated,(round(rotated.get_width()*scale),round(rotated.get_height()*scale)))
         c.blit(img,img.get_rect(center=(x,y)))
 

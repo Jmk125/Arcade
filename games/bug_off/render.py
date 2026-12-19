@@ -10,6 +10,7 @@ import drills
 import drill_art
 import dropship
 import debrief
+import approach
 import landing
 import hunt_art
 from salvage import SHORT
@@ -119,6 +120,7 @@ class Renderer:
         self.mm = None
         self.mm_key = None
         self.debrief = debrief.Debrief()
+        self.approach = approach.Approach()
         self.departure = pygame.Surface((480,270))
         self.single_world = pygame.Surface(SINGLE_SIZE)
         self.shadow = S(40, 20)
@@ -1613,49 +1615,7 @@ class Renderer:
         return out
 
     def draw_upgrade(self, c, g, cursors, t):
-        f = self.fonts
-        c.fill((8, 6, 24))
-        f.text(c, "CHOOSE AN UPGRADE", 16, YELLOW, (CW // 2, 14), "tc")
-        for i, p in enumerate(g.players):
-            x0 = 240 if g.n==1 else i * 480
-            col = PCOL[i]
-            f.text(c, p.name, 16, col, (x0 + 240, 50), "tc")
-            done = g.up_done[i]
-            for k, key in enumerate(g.up_choices[i]):
-                name, desc, icon = G.UPGRADES[key]
-                r = pygame.Rect(x0 + 22 + k * 150, 100, 140, 250)
-                sel = (k == cursors[i]) and not done
-                if sel:
-                    r.y -= 6 + int(2 * math.sin(t * 8))
-                pygame.draw.rect(c, (14, 10, 36) if not done else (10, 8, 22), r)
-                pygame.draw.rect(c, YELLOW if sel else (70, 76, 120), r, 3 if sel else 2)
-                ic = pygame.Rect(r.x + 30, r.y + 14, 80, 60)
-                pygame.draw.rect(c, shade(col, 0.35), ic)
-                pygame.draw.rect(c, col, ic, 2)
-                f.text(c, icon, 16, WHITE, ic.center, "mc")
-                y = r.y + 90
-                for ln in self.wrap(name, 14):
-                    f.text(c, ln, 8, YELLOW if sel else WHITE, (r.centerx, y), "tc")
-                    y += 14
-                y += 8
-                for ln in self.wrap(desc, 14):
-                    f.text(c, ln, 8, (170, 220, 255), (r.centerx, y), "tc")
-                    y += 14
-                own = p.n(key)
-                if own:
-                    f.text(c, "OWNED x%d" % own, 8, GREEN, (r.centerx, r.bottom - 24), "tc")
-            if done:
-                f.text(c, "READY!", 16, GREEN, (x0 + 240, 400), "tc")
-            else:
-                f.text(c, "LEFT/RIGHT + ACTION", 8, GREY, (x0 + 240, 400), "tc")
-            mine = ["%s x%d" % (G.UPGRADES[k][2], v) for k, v in p.up.items()]
-            f.text(c, " ".join(mine)[:44] if mine else "NO UPGRADES YET", 8, (150, 156, 190), (x0 + 240, 440), "tc")
-        if g.n==2:
-            pygame.draw.line(c, CYAN, (480, 40), (480, 466), 2)
-        forecast = g.forecast
-        event = forecast.get("weather")
-        label = FORECAST[event][0] if event else "CLEAR SKIES"
-        f.text(c,f"NEXT   {forecast['name']}   /   {label}",12,YELLOW,(CW//2,499),"mc")
+        self.approach.draw(self,c,g,cursors)
 
 
 TAU_ = math.pi * 2

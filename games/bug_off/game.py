@@ -1194,6 +1194,7 @@ class Game:
         self.theme_rng = random.Random(seed)
         self.theme_bag = THEMES.copy()
         self.theme_rng.shuffle(self.theme_bag)
+        self.next_seed = random.randint(1,10**6)
         self.boss_wins = dict.fromkeys(BOSSES,0)
         self.boss_bag = []
         self.last_boss = None
@@ -1261,7 +1262,8 @@ class Game:
         self.used_names.append(self.pname)
         self.W = 1900 + 160 * min(L, 10)
         self.H = 2700 + 240 * min(L, 10)
-        self.seed = r.randint(1, 10 ** 6)
+        self.seed = self.next_seed
+        self.next_seed = r.randint(1,10**6)
         self.hpm = (1 + 0.2 * (L - 1)) * {0: 0.85, 1: 1.0, 2: 1.2}[self.diff]
         self.spm = 1 + 0.02 * min(L - 1, 10)
         self.weather = Weather(self.theme,self.seed)
@@ -1657,6 +1659,7 @@ class Game:
             self.tick_fx(dt)
             return
         if self.phase == "upgrade":
+            self.upgrade_time += dt
             self.tick_fx(dt)
             return
         if self.phase == "gameover":
@@ -2657,6 +2660,8 @@ class Game:
                 choices.insert(self.rng.randrange(3),offer)
             self.up_choices.append(choices)
         self.up_done = [False] * len(self.players)
+        self.up_selected = [None] * len(self.players)
+        self.upgrade_time = 0.
         self.phase = "upgrade"
         prio = ["damage", "health", "plating", "anchors", "rate", "armor", "speed", "ammo", "cache", "nades", "regen", "luck", "scanner", "reinf"]
         for i, p in enumerate(self.players):
@@ -2668,6 +2673,7 @@ class Game:
         if self.phase != "upgrade" or i >= len(self.players) or self.up_done[i]:
             return
         k = self.up_choices[i][idx]
+        self.up_selected[i] = idx
         p = self.players[i]
         p.up[k] = p.up.get(k, 0) + 1
         if k == "health":
