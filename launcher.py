@@ -1125,7 +1125,40 @@ def single_instance():
         return True
 
 
+def supervise():
+    """Run the launcher as a child process. If it dies from a native crash (segfault), start it again, so the
+    arcade never drops to the desktop. A normal exit (Exit to desktop, restart, shut down) is passed through."""
+    env = dict(os.environ, ARCADE_CHILD="1")
+    crashes = []
+    while True:
+        rc = subprocess.call([sys.executable, str(ROOT / "launcher.py")] + sys.argv[1:], env=env)
+        if rc >= 0 and rc != 139 and rc != 134:
+            return rc
+        now = time.time()
+        crashes = [t for t in crashes if now - t < 120] + [now]
+        try:
+            LOG_DIR.mkdir(exist_ok=True)
+            with open(LOG_DIR / "launcher_crash.log", "a") as f:
+                f.write("%s  launcher crashed (exit code %s) - restarting (%d in the last 2 min)\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), rc, len(crashes)))
+        except OSError:
+            pass
+        if len(crashes) >= 6:                         # crashing in a loop: stop, rather than flicker forever
+            return rc
+        time.sleep(1.5)
+
+
 if __name__ == "__main__":
+    if "--shot" not in sys.argv and not os.environ.get("ARCADE_CHILD") and not os.environ.get("ARCADE_NO_SUPERVISE"):
+        sys.exit(supervise() or 0)
+    try:                                              # a native crash prints the Python stack here, so it can be traced
+        import faulthandler
+        LOG_DIR.mkdir(exist_ok=True)
+        _crash_log = open(LOG_DIR / "launcher_crash.log", "a")
+        _crash_log.write("--- launcher started %s\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
+        _crash_log.flush()
+        faulthandler.enable(file=_crash_log, all_threads=True)
+    except Exception:
+        pass
     _lock = single_instance()
     if _lock is None:
         sys.exit(0)
