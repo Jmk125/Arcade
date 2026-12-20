@@ -39,7 +39,7 @@ class SalvageTests(unittest.TestCase):
         g = self.g
         for level in range(1,14):
             self.assertEqual((g.W,g.H),(1900+160*min(level,10),2700+240*min(level,10)))
-            self.assertEqual(len(g.objs),min(8,2+level//2))
+            self.assertEqual(len(g.objs),min(8,2+level//2)+int(g.hive is not None))
             self.assertEqual(len(g.salvage.pods),2+min(level,10)//2)
             self.assertEqual(sum(k=="life" for x,y,k in g.salvage.pods),1)
             for x,y,k in g.salvage.pods:

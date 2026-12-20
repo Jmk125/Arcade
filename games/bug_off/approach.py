@@ -13,7 +13,7 @@ from weather import FORECAST
 GREEN = (108, 247, 164)
 CORAL = (255, 122, 82)
 VIOLET = (197, 149, 255)
-ACCENT = dict(anchors=ICE, visor=ICE, plating=CORAL, speed=GREEN, health=GREEN,
+ACCENT = dict(fins=ICE, anchors=ICE, visor=ICE, plating=CORAL, speed=GREEN, health=GREEN,
               damage=CORAL, rate=CORAL, ammo=GOLD, nades=CORAL, cache=GOLD,
               regen=GREEN, armor=VIOLET, luck=VIOLET, reinf=GREEN, scanner=ICE)
 
@@ -35,7 +35,14 @@ def badge(key):
         box(x-1,y-3,3,7,col)
         box(x-3,y-1,7,3,col)
 
-    if key in ("speed","anchors"):
+    if key=="fins":
+        for x in (2,11):
+            poly(accent,(x,2),(x+6,2),(x+4,16),(x+1,16))
+            box(x+2,4,1,6,WHITE)
+            box(x+1,12,4,4,low)
+            box(x+2,13,2,2,INK)
+        box(1,17,17,1,WHITE)
+    elif key in ("speed","anchors"):
         poly(accent,(7,3),(16,3),(13,12),(17,14),(17,16),(4,16))
         box(4,16,14,2,low)
         box(7,3,10,2,WHITE)
@@ -254,7 +261,7 @@ class Approach:
                 for k,line in enumerate(renderer.wrap(desc,17 if wide else 14)):
                     f(c,line,12 if wide else 9,WHITE if active else (194,212,236),
                       (center,y+132+k*16),"mc")
-                weather = key in ("anchors","visor","plating")
+                weather = key in ("anchors","visor","plating","fins")
                 owned = p.n(key)
                 tag = "WEATHER" if weather else "TEAM" if key in ("scanner","reinf") else "PERSONAL"
                 if owned and key!="reinf":

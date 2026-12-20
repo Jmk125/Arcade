@@ -117,6 +117,8 @@ class WeatherTests(unittest.TestCase):
             theme = g.forecast
             event = theme.get("weather")
             choice = FORECAST[event][1] if event else None
+            if choice=="fins" and g.players[0].n("fins"):
+                choice="speed"
             if choice=="visor" and g.players[0].n("visor"):
                 self.assertNotIn(choice,g.up_choices[0])
                 choice = "anchors" if event in ("snow","sand") else None

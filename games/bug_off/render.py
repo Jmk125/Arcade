@@ -54,7 +54,11 @@ PROMPT = {"rescue": "HOLD ACTION: FREE CAPTIVE", "upload": "PRESS ACTION: START 
 
 
 KIND_COL.update(drill_art.COLORS)
+import mission_art
+import operations
 KIND_COL.update(hunt_art.COLORS)
+KIND_COL.update({k:v[2] for k,v in operations.MISSIONS.items()})
+KIND_COL["hive"] = (255,72,125)
 KIND_COL["ancient"] = (238,130,255)
 PROMPT.update({kind:"ACTION: "+data[0] for kind,data in drills.CATALOG.items()})
 PROMPT["ancient"] = "ACTION: AWAKEN THE ABYSSAL"
@@ -448,7 +452,7 @@ class Renderer:
                 v = ((tx * 73856093) ^ (ty * 19349663) ^ g.seed) % (11 if n==8 else 37)
                 tile = self.tiles[v if v < n else (v * 3) % 5]
                 if self.pulses:
-                    frame = landscapes.hive_frame(g.t-.045*(tx+ty))
+                    frame = landscapes.hive_frame((g.hive.pulse_time() if g.hive else g.t)-.045*(tx+ty))
                     tile = self.pulses[frame][v%n]
                 elif self.sea:
                     tile = self.sea.get((ecology.ocean_cell(tx,ty,tide),wave),tile)
@@ -458,6 +462,8 @@ class Renderer:
         if shard:
             surf.set_clip(None)
             landscapes.cliff(surf,g,cx,cy,self.stars)
+        if g.hive:
+            mission_art.terrain(surf,g.hive,cx,cy)
         # splats
         for sx, sy, sr, col, st in g.splats:
             if -40 < sx - cx < width + 40 and -40 < sy - cy < height + 40:
@@ -544,12 +550,16 @@ class Renderer:
         for _, kind, o in ents:
             if kind == 0:
                 self.draw_enemy(surf, o, cx, cy, t)
+                if getattr(o,"specimen",False) or getattr(o,"hatchling",False):
+                    mission_art.mark(self,surf,o,cx,cy)
                 if o.frozen:
                     u,v,r = round(o.x-cx),round(o.y-cy),o.r+4
                     pygame.draw.polygon(surf,CYAN,[(u-r,v),(u-r//2,v-r),(u+r//2,v-r),
                         (u+r,v),(u+r//2,v+r),(u-r//2,v+r)],2)
                     pygame.draw.line(surf,WHITE,(u-r//2,v),(u,v-r//2),2)
             else:
+                if ecology.wading(g,o):
+                    mission_art.ripples(surf,o,cx,cy,t)
                 self.draw_player(surf, o, cx, cy, t)
                 self.draw_gear(surf, g, o, cx, cy)
         # grenades
@@ -566,7 +576,7 @@ class Renderer:
             if not (-10 < x < width + 10 and -10 < y < height + 10):
                 continue
             if b.enemy:
-                pygame.draw.circle(surf, (40, 90, 30), (x, y), 6)
+                pygame.draw.circle(surf, (91,8,42) if b.col==(255,37,79) else (40,90,30), (x,y), 6)
                 pygame.draw.circle(surf, b.col, (x, y), 4)
                 pygame.draw.circle(surf, (240, 255, 200), (x, y), 2)
             elif b.w == "laser":
@@ -601,6 +611,10 @@ class Renderer:
             if not mate.alive and not mate.respawn:
                 self.draw_beacon(surf, g, mate, cx, cy)
         hunt_art.warnings(surf,g,cx,cy)
+        if g.hive:
+            mission_art.hazards(surf,g.hive,cx,cy)
+        if p.alive and p.charge is not None:
+            mission_art.aim(surf,g,p,cx,cy,G.GRENADE_CHARGE)
         # Ground warnings must stay visible even if the attacking arm is off screen.
         for e in g.enemies:
             if e.kind=="tendril" and e.warning:
@@ -889,6 +903,11 @@ class Renderer:
             if st=="open":
                 pygame.draw.circle(surf,GREEN,(x,y),G.BOARD_RADIUS,2)
         for o in g.objs:
+            if isinstance(o,operations.Operation):
+                mission_art.operation(self,surf,o,cx,cy,t)
+                continue
+            if o.kind=="hive":
+                continue
             if o.kind=="ancient" and not o.done:
                 x,y = o.x-cx,o.y-cy
                 if o.phase in ("sealed","rumble","rising"):
@@ -979,7 +998,9 @@ class Renderer:
         surf.blit(self.shadow, (x - 20, y - 2), (0, 0, 40, 20))
         img = self.player_sprite(p.i, d, p.step if p.moving else 0, p.flash > 0, p.suit)
         surf.blit(img, (x - img.get_width() // 2, y - img.get_height() // 2 - 3))
-        if p.carry:
+        if p.carry and p.carry.kind=="recorder":
+            mission_art.box(surf,x,y-30,(255,148,44))
+        elif p.carry:
             ci = self.canister_sprite()
             surf.blit(ci, (x - ci.get_width() // 2, y - 38))
         if p.firing and p.cool > G.WEAPONS[p.weapon]["cd"] - 0.05:
@@ -1043,6 +1064,9 @@ class Renderer:
 
     def draw_enemy(self, surf, e, cx, cy, t):
         x, y = e.x - cx, e.y - cy
+        if e.kind in ("egg","root","organ","heart"):
+            mission_art.tissue(self,surf,e,x,y,t)
+            return
         if e.kind in G.HUNTS:
             hunt_art.draw(self,surf,e,x,y,t)
             return
@@ -1167,13 +1191,15 @@ class Renderer:
             pygame.draw.rect(v, (255, 0, 0, int(140 * p.flash / 0.2)), (0, 0, VW, CH), 10)
             surf.blit(v, (0, 0))
         if g.ex_state == "countdown":
-            f.text(surf, "%d" % max(0, int(g.ex_t + 0.99)), 32, RED, (VW // 2, 54), "tc")
+            f.text(surf, ("EVAC %ds"%math.ceil(g.hive.time_left) if g.hive and g.hive.done else "%d"%math.ceil(g.ex_t)), 24, RED, (VW // 2, 54), "tc")
         self.gear_status(surf,g,p,VW//2,109 if g.ex_state=="countdown" else 55)
         self.draw_interaction(surf,g,p,t)
 
     def draw_interaction(self,surf,g,p,t):
         f = self.fonts
-        if p.alive:
+        if p.alive and p.charge is not None:
+            self.prompt(surf,"MAX RANGE - RELEASE ACTION" if p.charge>=G.GRENADE_CHARGE else "RELEASE ACTION TO THROW")
+        elif p.alive:
             tgt = g.interact_target(p)
             sw = g.swap_target(p)
             if sw is not None and tgt is None and not p.hack:
@@ -1183,7 +1209,7 @@ class Renderer:
             elif tgt == "ex":
                 self.prompt(surf, PROMPT["ex"])
             elif tgt is not None:
-                self.prompt(surf, PROMPT[tgt.kind])
+                self.prompt(surf,tgt.prompt() if isinstance(tgt,operations.Operation) else PROMPT[tgt.kind])
             if p.hack:
                 if p.hack.freeze:
                     self.draw_mini(surf, p.hack, t)
@@ -1657,7 +1683,7 @@ class Renderer:
         f.text(c,lab,8,GREY if g.ex_state=="locked" else YELLOW,(obj_x+183,y+h-16),"tr")
         if g.ex_state=="countdown":
             self.hud_card(c,CW//2-88,10,176,29,RED)
-            f.text(c,"SHIP IN "+lab,12,WHITE,(CW//2,25),"mc")
+            f.text(c,("EVAC %ds"%math.ceil(g.hive.time_left) if g.hive and g.hive.done else "SHIP IN "+lab),12,WHITE,(CW//2,25),"mc")
         self.gear_status(c,g,p,CW//2,497)
         # Reuse normal terminal, prompt and reinforcement layouts at native scale.
         self.draw_interaction(c.subsurface(((CW-VW)//2,0,VW,CH)),g,p,t)

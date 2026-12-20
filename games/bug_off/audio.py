@@ -111,6 +111,8 @@ class Audio:
         d["success"] = self._seq(*[T(f, f, 0.09, "square", 0.28, 2) for f in (523, 659, 784, 1046)])
         d["weather"] = self._seq(*[T(f,f,.13,"square",.24,2) for f in (440,660,880,440)])
         d["gust"] = self._mix(N(1.5,.48,1.6,.12), T(205,83,1.4,"tri",.2,1.5))
+        d["heartbeat"] = self._seq(T(104,43,.17,"tri",.65,3), T(50,50,.11,"tri",0),
+                                   T(92,39,.19,"tri",.48,4))
         d["impact"] = self._mix(N(.55,.72,3,.17), T(102,24,.62,"tri",.55,3))
         d["alarm"] = self._seq(*[T(f, f, 0.14, "saw", 0.3, 1.5) for f in (700, 500, 700, 500)])
         d["hatch"] = self._mix(N(.4, .22, .6, .02), T(330, 65, .4, "saw", .14, .6, .02))

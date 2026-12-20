@@ -572,6 +572,8 @@ class App:
                 self.quit()
 
     def resume(self):
+        for p in self.g.players:
+            p.charge = None
         self.mode = "play"
         self.pad.block = True
 

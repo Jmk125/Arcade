@@ -60,3 +60,8 @@ def update_plants(g,dt):
             plant[2:] = ["closed",3.]
         else:
             plant[2:] = ["idle",0]
+
+
+def wading(g,p):
+    return (g.theme["name"]=="OCEANIC" and
+            ocean_cell(int(p.x)//TILE,int(p.y)//TILE,flood_active(g))=="water")

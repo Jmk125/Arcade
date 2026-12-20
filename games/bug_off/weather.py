@@ -11,7 +11,7 @@ FORECAST = {
     "fog": ("SPORE FOG", "visor", "LOW VISIBILITY"),
     "meteor": ("METEOR SHOWER", "plating", "LEAVE THE IMPACT RINGS"),
     "surge": ("POWER SURGE", "speed", "DODGE THE LIT LANES"),
-    "flood": ("HIGH TIDE", "speed", "USE THE BRIDGES"),
+    "flood": ("HIGH TIDE", "fins", "USE THE BRIDGES"),
 }
 WARNING = 5.0
 IMPACT_TIME = 1.65

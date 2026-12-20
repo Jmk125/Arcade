@@ -58,7 +58,7 @@ SUPPLIES = {
     "flame": "A short burst of fire burns through packed enemies. Aim across the front of a swarm.",
     "rocket": "Slow, powerful explosive rounds. Aim at clusters and mind friendly fire.",
     "health": "Walk over the white kit to restore up to 40 health to the trooper who collects it.",
-    "grenade": "Adds up to two grenades. Tap Action away from interactions to throw one in the direction you face.",
+    "grenade": "Adds up to two grenades. Hold Action to aim. Release to throw. A longer hold increases range.",
 }
 GROUPS = (tuple(PODS),tuple(SUPPLIES),tuple(G.UPGRADES))
 
@@ -80,7 +80,8 @@ def details(section, key):
                 "These supplies go to the collector. Leave them for a teammate who needs them more.",
                 "SUPPLY CRATES AND BUG DROPS")
     name, effect, icon = G.UPGRADES[key]
-    tip = {"scanner":"Gold diamonds reveal unclaimed crash pods for both players on every planet.",
+    tip = {"fins":"Wade at full speed on Oceanic, even at high tide. One pair lasts the run.",
+           "scanner":"Gold diamonds reveal unclaimed crash pods for both players on every planet.",
            "reinf":"Lives carry over. Finishing a planet gives no free life. The team cap is nine.",
            "visor":"Watch for enemy outlines in fog, blizzards and sandstorms. One visor is enough per trooper.",
            "plating":"The permanent Heat Shield reduces meteor damage. The temporary Bubble Shield blocks all damage.",

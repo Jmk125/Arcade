@@ -243,7 +243,7 @@ class Tests(unittest.TestCase):
             self.assertTrue(1<=sum(k in G.PUZZLES for k in kinds)<=n//2)
             self.assertTrue(all(G.OBJ_MIN[k]<=level for k in kinds))
             seen.update(kinds)
-        self.assertEqual(seen,set(G.OBJ_KINDS))
+        self.assertEqual(seen-{G.operations.LOCAL.get(g.theme["name"])},set(G.OBJ_KINDS))
 
     def test_boss_progression(self):
         g = G.Game(seed=6)

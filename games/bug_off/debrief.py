@@ -273,7 +273,7 @@ class Debrief:
         self.squad(renderer,c,g.crew_stats(g.run_stats),"FULL RUN")
         self.panel(c,544,279,382,169,red)
         for i,(label,value) in enumerate([("PLANETS CLEARED",g.planets),
-                                          ("BOSSES DEFEATED",sum(g.boss_wins.values())),
+                                          ("BOSSES DEFEATED",sum(g.boss_wins.values())+g.hive_wins),
                                           ("MISSION REACHED",g.level)]):
             y = 298+28*i
             f(c,label,12,WHITE,(565,y))

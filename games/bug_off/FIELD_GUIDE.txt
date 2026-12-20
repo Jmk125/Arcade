@@ -6,6 +6,11 @@ undoes your confirmation or returns to the title if you haven't confirmed.
 Both players can choose the same suit. P1 wears blue and P2 wears orange.
 The CPU picks randomly each run. All suits have identical stats.
 
+GRENADE RANGE
+Away from interactions, tap Action for a short toss. Hold to extend the
+arc and release to throw in your facing direction. Range tops out at
+1.1 seconds. You can keep holding at maximum range.
+
 REINFORCEMENTS
 Find the red cross on the map. Stand inside your teammate's ring and
 hold Action for 1.5 seconds. You can keep firing. Releasing Action or
@@ -127,15 +132,52 @@ when the dropship starts landing.
   Sludge     Spore fog hides distant bugs.
   Sundrift   Sandstorms sharply reduce visibility and push you around.
   The Shard  Craters and mineral veins mark an airless asteroid.
-  The Hive   Follow the double pulse through the living ground. The
-             moving veins are harmless.
+  The Hive   Destroy the marked organs and finish all other tasks.
+             Follow the bright veins to the exposed heart.
   Overgrowth Escape the red bite rings before the flytraps snap shut.
   Neon City  Get out of yellow lanes before a power surge strikes.
   Oceanic    Water slows you down. High tide floods the beaches.
-             Bridges stay dry and let you move at full speed.
+             Bridges stay dry. Surf Fins restore full speed in water.
   Caldera    Dodge the rings before volcanic meteors hit. Glowing ground
              cracks are scenery. Only marked impacts deal damage.
 
 Check the next planet forecast on the upgrade screen. Mag Boots cut wind
 push by 65% per stack. Echo Visor highlights enemies in snow, fog and sand.
 Heat Shield halves meteor damage per stack. Equipment lasts for the run.
+
+THE LIVING PLANET
+Each Hive victory in a run strengthens the next heart. Three organs
+defend the first one, four the next, then all five.
+  Lungs        Leave the green rings before toxic clouds fill them.
+  Stomach      Avoid lingering acid pools.
+  Brain        Alerts nearby packs and calls extra waves.
+  Brood sac    Hatches defenders when you approach.
+  Adrenal      Speeds up the swarm in bursts.
+Clear all other objectives and destroy the organs. Shoot the heart,
+dodge the blood volleys and leave the shrinking tendril warnings.
+Pass through gaps between green tips on the expanding shockwaves.
+The ship launches automatically on organ failure. Reach the pad within
+90 seconds. The last 30 are for boarding. Avoid collapsing ground.
+
+FIELD OPERATIONS
+  Rover        Start with Action. Stay nearby and protect it for 20s.
+  Drill        Activate with Action and defend for 20s. Restart if lost.
+  Pipeline     Hold Action at all three breaks.
+  Eggs         Shoot the eggs within 20s or hunt down the hatchlings.
+  Black box    Take it with Action and return to the extraction pad.
+  Cannon       Load both shells. Press Action at the gun on green.
+  Breaches     Hold Action to close each tunnel and stop its spawns.
+  Science      Recruit all three crew with Action. Lead them to the pad.
+  Bridge       Gather three beams. Hold Action at the crossing to build.
+  Capture      Shoot the marked brute to 30% health. Hold Action to trap.
+  Dishes       Tap Action to point both dishes at the central receiver.
+  Reactor      Start generators 1, 2 and 3 in order within 18s.
+
+LOCAL OPERATIONS
+  Overgrowth   Shoot the roots feeding the giant plant.
+  Neon City    Power up the three districts.
+  Oceanic      Start the three pumps within 24s to prevent high tide.
+  The Shard    Arm three charges and get clear before detonation.
+  Sundrift     Excavate three dig sites and claim the temple relic.
+  Frostbite    Restart heaters to thaw the stranded crew.
+  Caldera      Dodge eruptions and cap all three vents.

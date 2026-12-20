@@ -5,6 +5,8 @@ from functools import partial
 
 import drills
 import ecology
+import hive
+import operations
 from salvage import Salvage
 from weather import Weather, FORECAST
 
@@ -44,6 +46,10 @@ WEAPONS = {
 WEAPON_ORDER = ["spread", "laser", "flame", "rocket"]
 
 ENEMY = {
+    "heart": dict(hp=1850,spd=0,r=42,dmg=0,pts=6000),
+    "organ": dict(hp=340,spd=0,r=28,dmg=0,pts=1100),
+    "egg": dict(hp=48,spd=0,r=16,dmg=0,pts=90),
+    "root": dict(hp=104,spd=0,r=18,dmg=0,pts=190),
     "ironhorn": dict(hp=1350, spd=440, r=32, dmg=28, pts=3500),
     "prism": dict(hp=1600, spd=0, r=30, dmg=17, pts=3500),
     "splitter": dict(hp=700, spd=60, r=30, dmg=17, pts=600),
@@ -85,10 +91,15 @@ for key,(title,label,minimum,goal,tip) in drills.CATALOG.items():
 OBJ_LABEL["ancient"] = "ANCIENT"
 OBJ_HINT["ancient"] = "ACTIVATE THE ANCIENT TERMINAL"
 OBJ_MIN["ancient"] = 3
-OBJ_KINDS.extend([*drills.CATALOG,"ancient"])
+OBJ_KINDS.extend([*drills.CATALOG,"ancient",*operations.GENERAL])
+for key,(label,hint,color) in operations.MISSIONS.items():
+    OBJ_LABEL[key],OBJ_HINT[key],OBJ_MIN[key] = label,hint,1
+OBJ_LABEL["hive"] = "HIVE"
+OBJ_HINT["hive"] = "DESTROY THE HIVE ORGANS"
 
 # roguelike upgrades picked between planets (the visor only needs to be unlocked once): key -> (name, description, icon)
 UPGRADES = {
+    "fins": ("SURF FINS", "FULL SPEED IN WATER AND FLOODS", "FIN"),
     "anchors": ("MAG BOOTS", "65% LESS WIND PUSH PER STACK", "MAG"),
     "visor": ("ECHO VISOR", "MARK ENEMIES IN FOG, SNOW AND SAND", "EYE"),
     "plating": ("HEAT SHIELD", "HALVE METEOR DAMAGE PER STACK", "HT"),
@@ -105,6 +116,7 @@ UPGRADES = {
     "reinf": ("CALL BACKUP", "+1 TEAM REINFORCEMENT", "+1"),
     "scanner": ("SALVAGE SCAN", "SHOW CRASH PODS ON TEAM MAP", "POD"),
 }
+GRENADE_CHARGE = 1.1
 ZONE_R = 120
 BOARD_RADIUS = ZONE_R - 15
 BOARD_SECONDS = 30
@@ -175,6 +187,7 @@ class Player:
         self.respawn = 0.0
         self.revive = 0.0
         self.release_action = False
+        self.charge = None
         self.step = 0.0
         self.moving = False
         self.firing = False
@@ -1144,6 +1157,8 @@ OBJ_CLASS = {"slide": SlideObj, "math": MathObj, "memory": MemoryObj, "maze": Ma
 # ---------------------------------------------------------------------------------------------------------
 OBJ_CLASS.update({k:partial(DrillObj,kind=k) for k in drills.CATALOG})
 OBJ_CLASS["ancient"] = AncientObj
+for key in operations.MISSIONS:
+    OBJ_CLASS[key] = partial(operations.Operation,kind=key)
 for key in HUNTS:
     OBJ_CLASS[key] = partial(HuntObj,kind=key)
 
@@ -1213,6 +1228,8 @@ class Game:
         self.theme_rng.shuffle(self.theme_bag)
         self.next_seed = random.randint(1,10**6)
         self.boss_wins = dict.fromkeys(BOSSES,0)
+        self.hive_wins = 0
+        self.field_bag = []
         self.boss_bag = []
         self.last_boss = None
         self.puzzle_bag = puzzle_bag if puzzle_bag is not None else []
@@ -1308,9 +1325,12 @@ class Game:
         pts = self.place_points(min(8, 1 + (L + 2) // 2), 600)
         kinds = self.pick_kinds(len(pts))
         self.exclude = [(self.start[0], self.start[1], 260), (self.ex[0], self.ex[1], 220)] + [(x, y, 360) for x, y in pts]
+        self.hive = hive.Hive(self) if self.theme["name"]=="THE HIVE" else None
         self.make_rocks()
         for k, (x, y) in zip(kinds, pts):
             self.objs.append(OBJ_CLASS[k](self, x, y))
+        if self.hive:
+            self.objs.append(self.hive)
         self.plants = ecology.plants(self)
         self.make_wild_packs()
         self.make_crates()
@@ -1376,7 +1396,21 @@ class Game:
                 self.puzzle_bag.extend(PUZZLES)
                 self.rng.shuffle(self.puzzle_bag)
                 self.puzzle_bag.sort(key=lambda k: k in out)
-        out.extend(self.rng.sample(action,n-len(out)))
+        # Local jobs occupy an action slot, never a puzzle or scheduled boss.
+        local = operations.LOCAL.get(self.theme["name"])
+        if local and len(out)<n and self.rng.random()<.65:
+            out.append(local)
+        while len(out)<n:
+            if not self.field_bag:
+                self.field_bag = [k for k in OBJ_KINDS if k not in PUZZLES+BOSSES]
+                self.rng.shuffle(self.field_bag)
+            pick = next((k for k in self.field_bag if k in action and k not in out),None)
+            if pick is None:
+                # Leave locked and duplicate jobs for a later mission.
+                pick = self.rng.choice([k for k in action if k not in out])
+            else:
+                self.field_bag.remove(pick)
+            out.append(pick)
         self.rng.shuffle(out)
         return out
 
@@ -1515,7 +1549,7 @@ class Game:
         self.banner("OBJECTIVE COMPLETE: " + OBJ_LABEL[o.kind], 2.5)
         if o.kind == "rescue":
             self.popup("THANKS!", o.x, o.y - 30, (255, 255, 120))
-        if all(x.done for x in self.objs):
+        if o.kind!="hive" and all(x.done for x in self.objs):
             self.ex_state = "ready"
             self.msg_all_done = True
             self.banner("ALL DONE! GET TO EXTRACTION!", 3.5)
@@ -1552,8 +1586,12 @@ class Game:
             if e.kind != "nest":
                 self.sfx("boom", 1)
         self.snd("squish" if e.kind not in ("brute", "queen", "nest") else "boom", e.x, e.y)
-        if e.kind in ("queen","abyss"):
-            self.banner("BROOD MOTHER DOWN!" if e.kind=="queen" else "ABYSSAL DOWN!", 2.5)
+        if e.kind=="organ":
+            self.shake = [.35,.35]
+            self.banner(e.organ+" DESTROYED!",1.6)
+            self.sfx("boom",.9)
+        elif e.kind in ("queen","abyss","heart"):
+            self.banner({"queen":"BROOD MOTHER DOWN!","abyss":"ABYSSAL DOWN!","heart":"HEART DESTROYED!"}[e.kind],2.5)
             for _ in range(6):
                 self.drop(e.x + self.rng.uniform(-50, 50), e.y + self.rng.uniform(-50, 50), force=True)
         elif self.rng.random() < (0.07 if e.kind == "crawler" else 0.22) * (1 + 0.4 * max(p.n("luck") for p in self.players)):
@@ -1593,6 +1631,7 @@ class Game:
     def down(self, p):
         p.alive = False
         p.hp = 0
+        p.charge = None
         p.revive = 0.0
         if self.solo and self.reinf:
             self.call_pod(p)
@@ -1633,6 +1672,10 @@ class Game:
     def dmg_enemy(self, e, dmg, pi=-1, kb=None):
         if e.dead or (e.kind in ("tendril","abyss") and e.t < .6):
             return
+        if getattr(e,"specimen",False):
+            if e.hp<=e.mhp*.3:
+                return
+            dmg = min(dmg,max(0,e.hp-1))
         if e.kind=="prism" and 0<=pi<len(self.players):
             p = self.players[pi]
             if math.hypot(p.x-e.x,p.y-e.y)>=284:
@@ -1650,7 +1693,7 @@ class Game:
         e.hurt = 0.09
         if e.pack and not e.pack.trig:
             e.pack.trig = True
-        if kb:
+        if kb and e.kind not in ("heart","organ","egg","root"):
             d = math.hypot(kb[0], kb[1]) or 1.0
             m = 1.0 if e.kind in ("crawler", "spitter", "bomber") else 0.15
             e.kx += kb[0] / d * kb[2] * m
@@ -1791,10 +1834,12 @@ class Game:
             mx, my = mx / n, my / n
         fx, fy = inp.get("fx", 0), inp.get("fy", 0)
         spd = 168.0 * (1 + 0.08 * p.n("speed")) * (0.9 if (fx or fy) else 1.0) * (0.85 if p.carry else 1.0)
-        if self.theme["name"]=="OCEANIC":
-            high = ecology.flood_active(self)
-            if ecology.ocean_cell(int(p.x)//64,int(p.y)//64,high)=="water":
-                spd *= .60 if high else .82
+        if ecology.wading(self,p) and not p.n("fins"):
+            spd *= .42 if ecology.flood_active(self) else .55
+        for o in self.objs:
+            if o.kind=="bridge" and abs(p.x-o.x)<43 and abs(p.y-o.y)<85:
+                if not o.done or abs(p.y-o.y)>23:
+                    spd *= .45
         a = min(1.0, 14 * dt)
         wx,wy = self.weather.drift(p)
         p.vx += (mx * spd + wx - p.vx) * a
@@ -1837,6 +1882,12 @@ class Game:
             self.cycle(p)
         # interact / grenade
         held, pressed = inp.get("act", False), inp.get("actp", False)
+        if p.charge is not None:
+            if held:
+                p.charge = min(GRENADE_CHARGE,p.charge+dt)
+            else:
+                self.throw(p)
+            return
         tgt = self.interact_target(p)
         if p.release_action:
             p.release_action = held
@@ -1862,7 +1913,12 @@ class Game:
             if sw is not None:
                 self.swap(p, sw)
             elif p.grenades > 0:
-                self.throw(p)
+                if p.cpu:
+                    self.throw(p)
+                else:
+                    p.charge = 0.
+                    if not held:
+                        self.throw(p)
 
     def can_revive(self, mate):
         return not mate.alive and not mate.respawn and self.reinf > 0
@@ -1880,7 +1936,12 @@ class Game:
         for o in self.objs:
             if o.done or not o.usable():
                 continue
-            d = math.hypot(p.x - o.x, p.y - o.y)
+            if isinstance(o,operations.Operation):
+                if p.cpu:
+                    continue
+                d = min(math.dist((p.x,p.y),site) for site in o.targets())
+            else:
+                d = math.hypot(p.x - o.x,p.y - o.y)
             if d < o.use_r and d < bd:
                 best, bd = o, d
         return best
@@ -1943,13 +2004,18 @@ class Game:
                 self.popup("OUT OF AMMO", p.x, p.y - 24, (255, 120, 120))
                 self.promote(p)
 
-    def throw(self, p):
-        self.record_stat(p.i,"grenades")
-        p.grenades -= 1
-        d = 230.0
+    def grenade_target(self,p):
+        d = 230 if p.charge is None else 115+185*p.charge/GRENADE_CHARGE
         tx, ty = p.x + p.face[0] * d, p.y + p.face[1] * d
         tx = max(20, min(self.W - 20, tx))
         ty = max(20, min(self.H - 20, ty))
+        return tx,ty
+
+    def throw(self,p):
+        tx,ty = self.grenade_target(p)
+        p.charge = None
+        self.record_stat(p.i,"grenades")
+        p.grenades -= 1
         self.nades.append([p.x, p.y, tx, ty, 0.0, 0.7, p.i])
         self.sfx("throw", 0.8)
 
@@ -1978,7 +2044,8 @@ class Game:
             if not pk.members:
                 continue
             for p in self.players:
-                if p.alive and (p.x - pk.x) ** 2 + (p.y - pk.y) ** 2 < pk.tr ** 2:
+                reach = pk.tr*(1.35 if self.hive and self.hive.active("BRAIN") else 1)
+                if p.alive and (p.x - pk.x) ** 2 + (p.y - pk.y) ** 2 < reach ** 2:
                     pk.trig = True
                     self.snd("alert", pk.x, pk.y, 0.7)
                     break
@@ -2000,6 +2067,7 @@ class Game:
     def upd_enemies(self, dt, grid):
         act = [p for p in self.players if p.alive]
         spawned = []
+        defenses = [o for o in self.objs if o.kind in ("rover","drill") and o.active and not o.done]
         for e in self.enemies:
             if e.dead:
                 continue
@@ -2021,6 +2089,10 @@ class Game:
             else:
                 continue
             k = e.kind
+            if k in ("organ","heart","egg","root"):
+                continue
+            if getattr(e,"specimen",False) and e.hp<=e.mhp*.3:
+                continue
             if k in HUNTS:
                 self.upd_hunt(e,dt,grid)
                 continue
@@ -2049,6 +2121,12 @@ class Game:
                         dist = math.hypot(tx-e.x,ty-e.y)
                         lured = True
                         break
+            if not lured and k=="crawler":
+                for obj in defenses:
+                    distance = math.hypot(obj.x-e.x,obj.y-e.y)
+                    if distance<min(320,dist+80):
+                        lured,tx,ty,dist = True,obj.x,obj.y,distance
+                        break
             if not lured:
                 tx, ty = tp.x, tp.y
             dx, dy = tx - e.x, ty - e.y
@@ -2056,6 +2134,11 @@ class Game:
             ux, uy = dx / d, dy / d
             e.face = math.atan2(uy, ux)
             sp = e.spd
+            if self.hive and k in ("crawler","brute","spitter","bomber"):
+                if self.hive.frenzy:
+                    sp *= 1.18
+                if self.hive.active("BRAIN"):
+                    sp *= 1.06
             move = True
             if k == "crawler":
                 if d < e.r + 12:
@@ -2152,6 +2235,8 @@ class Game:
         # nearby enemies (awake)
         foes = []
         for e in self.enemies:
+            if getattr(e,"specimen",False) and e.hp<=.3*e.mhp:
+                continue
             if e.dead or abs(e.x - p.x) > 520 or abs(e.y - p.y) > 520:
                 continue
             if e.pack is not None and not e.pack.trig:
@@ -2682,12 +2767,14 @@ class Game:
         # Give each player one relevant countermeasure alongside two regular offers.
         event = self.forecast.get("weather")
         gear = FORECAST[event][1] if event else None
-        ordinary = [k for k in UPGRADES if k not in ("anchors","visor","plating")
+        ordinary = [k for k in UPGRADES if k not in ("anchors","visor","plating","fins")
                     and not (k=="scanner" and any(q.n("scanner") for q in self.players))
                     and not (k=="reinf" and self.reinf>=9)]
         self.up_choices = []
         for p in self.players:
             offer = gear
+            if gear=="fins" and p.n("fins"):
+                offer = "speed"
             if gear=="visor" and (p.n("visor") or p.cpu):
                 offer = "anchors" if event in ("snow","sand") else None
             choices = self.rng.sample([k for k in ordinary if k!=offer],2 if offer else 3)
@@ -2703,7 +2790,7 @@ class Game:
         self.up_selected = [None] * len(self.players)
         self.upgrade_time = 0.
         self.phase = "upgrade"
-        prio = ["damage", "health", "plating", "anchors", "rate", "armor", "speed", "ammo", "cache", "nades", "regen", "luck", "scanner", "reinf"]
+        prio = ["damage", "health", "fins", "plating", "anchors", "rate", "armor", "speed", "ammo", "cache", "nades", "regen", "luck", "scanner", "reinf"]
         for i, p in enumerate(self.players):
             if p.cpu:
                 ch = self.up_choices[i]
@@ -2744,12 +2831,12 @@ class Game:
             self.ex_wave -= dt
             if self.ex_wave <= 0:
                 self.ex_wave = max(3.2, 7.0 - 0.3 * L)
-                elapsed = 1 - self.ex_t / min(95, 48 + 5 * L)
+                elapsed = 1 - self.ex_t / (57 if self.hive and self.hive.done else min(95, 48 + 5 * L))
                 n = int(3 + 0.6 * L + elapsed * 4)
                 self.spawn_wave(self.ex[0], self.ex[1], n, 420, 560, True)
                 if L >= 2 and self.rng.random() < 0.35:
                     self.spawn_wave(self.ex[0], self.ex[1], 1, 420, 520)
-            if self.ex_t <= 0:
+            if self.ex_t <= 1e-9:
                 self.ex_state = "landing"
                 self.ex_clock = 0.0
                 self.banner("SHIP INBOUND!", 2.5)
@@ -2760,7 +2847,7 @@ class Game:
             if self.ex_wave <= 0:
                 self.ex_wave = 3.5
                 self.spawn_wave(self.ex[0], self.ex[1], 2 + L // 2, 420, 560)
-            if self.ex_clock >= 3.0:
+            if self.ex_clock >= 3.0-1e-9:
                 self.ex_state = "open"
                 self.ex_clock = 0.0
                 self.banner("GET INSIDE THE GREEN RING!", 2.5)
@@ -2830,6 +2917,8 @@ class Game:
         return out
 
     def hint(self):
+        if self.hive and not self.hive.done and self.hive.phase!="sealed":
+            return self.hive.hint()
         if self.ex_state == "ready":
             return "GO TO EXTRACTION AND HOLD ACTION"
         if self.ex_state == "countdown":
