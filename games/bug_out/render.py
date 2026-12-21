@@ -1,0 +1,369 @@
+"""Drawing for BUG OUT!: world, entities, HUD. Reads Game state, never changes it."""
+import math
+import os
+import random
+
+import pygame
+
+import art
+import bosses
+import enemies
+from defs import *
+
+INK = (10, 8, 20)
+WHITE = (255, 255, 255)
+YELLOW = (255, 230, 80)
+CYAN = (60, 230, 255)
+MAGENTA = (255, 60, 200)
+GREY = (150, 156, 180)
+RED = (255, 80, 80)
+GREEN = (110, 255, 130)
+PCOL = art.Player_COLORS
+CHUNK = 16
+
+
+class Fonts:
+    def __init__(self, path):
+        self.path = path if os.path.exists(path) else None
+        self.cache, self.txt = {}, {}
+
+    def get(self, size):
+        f = self.cache.get(size)
+        if f is None:
+            f = self.cache[size] = pygame.font.Font(self.path, size)
+        return f
+
+    def text(self, surf, s, size, color, pos, anchor="tl", shadow=True):
+        key = (s, size, color)
+        pair = self.txt.get(key)
+        if pair is None:
+            if len(self.txt) > 600:
+                self.txt.clear()
+            f = self.get(size)
+            pair = self.txt[key] = (f.render(s, False, color), f.render(s, False, (0, 0, 0)))
+        img, dark = pair
+        r = img.get_rect()
+        setattr(r, {"tl": "topleft", "tc": "midtop", "tr": "topright", "mc": "center", "ml": "midleft"}[anchor], pos)
+        if shadow:
+            surf.blit(dark, r.move(1, 1))
+        surf.blit(img, r)
+        return r
+
+
+class Renderer:
+    def __init__(self, font_path):
+        self.fonts = Fonts(font_path)
+        self.chunks = {}
+        self.chunk_key = None
+        self.liq = {}
+        self.vig = None
+
+    def reset_level(self):
+        self.chunks.clear()
+        self.liq.clear()
+
+    # ---- tile chunks ----
+    def build_chunk(self, g, ci):
+        lv = g.lv
+        biome = lv.biome
+        surf = pygame.Surface((CHUNK * TILE, LEVEL_H * TILE), pygame.SRCALPHA)
+        x0 = ci * CHUNK
+        for y in range(LEVEL_H):
+            row = lv.tiles[y]
+            for x in range(x0, min(lv.w, x0 + CHUNK)):
+                t = row[x]
+                if t == AIR or t == LIQUID:
+                    continue
+                if t == SOLID:
+                    top = lv.tile(x, y - 1) != SOLID
+                    left = lv.tile(x - 1, y) == SOLID
+                    right = lv.tile(x + 1, y) == SOLID
+                    key = ("rock", biome, top, (x * 7 + y * 13) % 5, left, right)
+                    img = art.cached(key, lambda: art.rock_tile(biome, top, (x * 7 + y * 13) % 5, left, right, True))
+                elif t in ONEWAYS:
+                    key = ("plat", biome, t)
+                    img = art.cached(key, lambda: art.platform_tile(biome, t, 0))
+                else:
+                    key = ("spike", biome)
+                    img = art.cached(key, lambda: art.spike_tile(biome))
+                surf.blit(img, ((x - x0) * TILE, y * TILE))
+        return surf
+
+    def get_chunk(self, g, ci):
+        s = self.chunks.get(ci)
+        if s is None:
+            if len(self.chunks) > 7:
+                far = max(self.chunks, key=lambda k: abs(k - ci))
+                del self.chunks[far]
+            s = self.chunks[ci] = self.build_chunk(g, ci)
+        return s
+
+    def liquid(self, biome, frame):
+        k = (biome, frame)
+        s = self.liq.get(k)
+        if s is None:
+            s = self.liq[k] = art.liquid_tile(biome, frame)
+        return s
+
+    # ---- world ----
+    def draw_world(self, surf, g):
+        cx, cy = int(g.cam_x), int(g.cam_y)
+        if g.shake > 0:
+            cx += random.randint(-4, 4)
+            cy += random.randint(-3, 3)
+        biome = g.lv.biome
+        surf.blit(art.sky(biome), (0, 0))
+        # parallax strips (anchored to the bottom of the world so they sit behind the ground)
+        for which, k in ((0, .12), (1, .3)):
+            lay = art.layer(biome, which)
+            w, h = lay.get_size()
+            oy = int(LEVEL_H * TILE - cy - h - (60 if which == 0 else 0) - (LEVEL_H * TILE - 520) * (.55 if which == 0 else .8))
+            if BIOMES[biome]["bg"] in ("cave",):
+                oy = -int(cy * .3)
+            ox = -int(cx * k) % w
+            for dx in (ox - w, ox):
+                surf.blit(lay, (dx, oy))
+        # tiles
+        c0, c1 = max(0, cx // (CHUNK * TILE)), min((g.lv.w - 1) // CHUNK, (cx + CW) // (CHUNK * TILE))
+        for ci in range(c0, c1 + 1):
+            if g.tile_dirty:
+                pass
+            surf.blit(self.get_chunk(g, ci), (ci * CHUNK * TILE - cx, -cy))
+        # liquid
+        frame = int(g.t * 4) % 4
+        lq = self.liquid(biome, frame)
+        lq2 = self.liquid(biome, (frame + 2) % 4)
+        for x in range(cx // TILE, (cx + CW) // TILE + 1):
+            if g.lv.tile(x, LIQUID_ROW) == LIQUID:
+                surf.blit(lq, (x * TILE - cx, LIQUID_ROW * TILE - cy))
+                surf.blit(lq2, (x * TILE - cx, (LIQUID_ROW + 1) * TILE - cy))
+        # lifts
+        for L in g.lifts:
+            x, y = int(L.x - cx), int(L.y - cy)
+            if -200 < x < CW:
+                pc = BIOMES[biome]["plat"]
+                pygame.draw.rect(surf, INK, (x - 1, y - 1, L.w + 2, 16))
+                pygame.draw.rect(surf, art.sh(pc, 1.1), (x, y, L.w, 8))
+                pygame.draw.rect(surf, art.sh(pc, 1.5), (x, y, L.w, 2))
+                pygame.draw.rect(surf, art.sh(pc, .6), (x, y + 8, L.w, 5))
+                pygame.draw.rect(surf, BIOMES[biome]["glow"], (x + 6, y + 10, 8, 3))
+                pygame.draw.rect(surf, BIOMES[biome]["glow"], (x + L.w - 14, y + 10, 8, 3))
+
+    def draw_entities(self, surf, g):
+        cx, cy = int(g.cam_x), int(g.cam_y)
+        if g.shake > 0:
+            cx += random.randint(-3, 3)
+        t = g.t
+        for it in g.items:
+            img = art.capsule(it.kind, t)
+            bob = int(math.sin(it.t * 6) * 2)
+            surf.blit(img, (it.x - cx - 11, it.y - cy - 8 + bob))
+            if it.life < 3 and int(t * 10) % 2:
+                pass
+        for e in g.enemies:
+            if not e.awake and e.kind not in enemies.FLYING:
+                continue
+            x, y = e.x - cx, e.y - cy
+            if x < -80 or x > CW + 80:
+                continue
+            self.draw_enemy(surf, e, x, y, t)
+        if g.boss:
+            g.boss.draw(surf, cx, cy, t)
+        for p in g.players:
+            if p.alive:
+                self.draw_player(surf, p, cx, cy, t)
+        # bullets
+        for b in g.bullets:
+            self.draw_bullet(surf, b, cx, cy)
+        for b in g.ebullets:
+            x, y = int(b.x - cx), int(b.y - cy)
+            if b.kind == "spit":
+                pygame.draw.circle(surf, INK, (x, y), b.r + 2)
+                pygame.draw.circle(surf, (160, 255, 90), (x, y), b.r)
+                pygame.draw.circle(surf, (230, 255, 190), (x - 1, y - 2), 2)
+            elif b.kind == "needle":
+                ang = math.atan2(b.vy, b.vx) if (b.vx or b.vy) else 0
+                pygame.draw.line(surf, INK, (x, y), (x - math.cos(ang) * 14, y - math.sin(ang) * 14), 5)
+                pygame.draw.line(surf, (255, 255, 160), (x, y), (x - math.cos(ang) * 12, y - math.sin(ang) * 12), 2)
+            elif b.kind == "rock":
+                pygame.draw.circle(surf, INK, (x, y), b.r + 2)
+                pygame.draw.circle(surf, (190, 90, 60), (x, y), b.r)
+            elif b.kind == "orb":
+                pygame.draw.circle(surf, INK, (x, y), b.r + 2)
+                pygame.draw.circle(surf, (120, 240, 255), (x, y), b.r)
+                pygame.draw.circle(surf, WHITE, (x - 2, y - 2), 2)
+            else:
+                pygame.draw.circle(surf, INK, (x, y), b.r + 2)
+                pygame.draw.circle(surf, (255, 130, 70), (x, y), b.r)
+                pygame.draw.circle(surf, (255, 240, 180), (x, y), max(1, b.r - 3))
+        for pt in g.parts:
+            x, y = int(pt.x - cx), int(pt.y - cy)
+            if pt.kind == "ring":
+                u = 1 - pt.life / pt.max
+                pygame.draw.circle(surf, pt.col, (x, y), int(pt.size * (.4 + u)), 2)
+            else:
+                k = max(1, int(pt.size * pt.life / pt.max + .5))
+                surf.fill(pt.col, (x - k // 2, y - k // 2, k, k))
+        for f in g.floaters:
+            self.fonts.text(surf, f[2], 8, f[3], (int(f[0] - cx), int(f[1] - cy)), "tc")
+
+    def draw_enemy(self, surf, e, x, y, t):
+        k = e.kind
+        fr = int(t * 8 + e.t) % 2
+        hurt = e.hurt > 0
+        if k == "turret":
+            img = art.enemy("turret", 0, 1, hurt)
+            surf.blit(img, (x - img.get_width() // 2, y - img.get_height()))
+            gx, gy = x + math.cos(e.aim) * 22, y - 18 + math.sin(e.aim) * 22
+            pygame.draw.line(surf, INK, (x, y - 18), (gx, gy), 8)
+            pygame.draw.line(surf, (160, 110, 190), (x, y - 18), (gx, gy), 4)
+        elif k == "sniper":
+            img = art.enemy("sniper", 0, 1 if e.face > 0 else -1, hurt)
+            surf.blit(img, (x - img.get_width() // 2, y - img.get_height()))
+            if e.state == 1 and int(t * 18) % 2:
+                pygame.draw.line(surf, (255, 70, 70), (x, y - 22), (x + math.cos(e.aim) * 700, y - 22 + math.sin(e.aim) * 700), 1)
+        elif k == "pillbox":
+            img = art.enemy("pillbox", 0, 1, hurt, 1 if e.state else 0)
+            surf.blit(img, (x - img.get_width() // 2, y - img.get_height()))
+        elif k == "spitter":
+            img = art.enemy("spitter", 0, 1, hurt, e.state)
+            surf.blit(img, (x - img.get_width() // 2, y - img.get_height()))
+        elif k in ("flyer", "gnat", "carrier"):
+            img = art.enemy(k, int(t * 14) % 2, 1 if e.face > 0 else -1, hurt)
+            surf.blit(img, (x - img.get_width() // 2, y - img.get_height() // 2 - (2 if k != "gnat" else 0)))
+            if k == "carrier":
+                c = art.capsule(e.drop or "S", t)
+                surf.blit(c, (x - 11, y + 4))
+        elif k == "brute":
+            fl = hurt or (e.state == 1 and int(t * 16) % 2)
+            img = art.enemy("brute", int(t * 6) % 2 if e.vx else 0, 1 if e.face > 0 else -1, fl)
+            surf.blit(img, (x - img.get_width() // 2, y - img.get_height()))
+        else:
+            img = art.enemy(k, fr if (e.vx or k == "hopper") else 0, 1 if e.face > 0 else -1, hurt)
+            surf.blit(img, (x - img.get_width() // 2, y - img.get_height()))
+        if k in ("brute", "nest") and e.hp < e.mhp:
+            w = int(e.w)
+            pygame.draw.rect(surf, INK, (x - w // 2 - 1, y - e.h - 9, w + 2, 6))
+            pygame.draw.rect(surf, RED, (x - w // 2, y - e.h - 8, int(w * max(0, e.hp) / e.mhp), 4))
+
+    def draw_player(self, surf, p, cx, cy, t):
+        if p.inv > 0 and p.barrier <= 0 and int(t * 16) % 2 and p.flash <= 0:
+            return
+        aim = art.quant(*p.aim)
+        if p.prone:
+            st = "prone"
+        elif not p.ground:
+            st = "jump" if p.rolling else "stand"
+        elif abs(p.vx) > 5:
+            st = "run"
+        else:
+            st = "stand"
+        fr = int(p.step) % 4 if st == "run" else int(t * 18) % 4
+        img = art.hero(p.i, fr, aim if st not in ("jump", "prone") else (0, 0), p.face, st, p.flash > 0)
+        x, y = p.x - cx, p.y - cy
+        if st == "prone":
+            img2 = img if p.face > 0 else pygame.transform.flip(img, True, False)
+            surf.blit(img2, (x - img2.get_width() // 2, y - img2.get_height() + 2))
+        elif st == "jump":
+            surf.blit(img, (x - img.get_width() // 2, y - 17 - img.get_height() // 2))
+        else:
+            surf.blit(img, (x - img.get_width() // 2, y - img.get_height() + 2))
+        if p.barrier > 0 and (p.barrier > 2 or int(t * 12) % 2):
+            r = 26 + int(math.sin(t * 8) * 2)
+            pygame.draw.circle(surf, (130, 220, 255), (x, y - 18), r, 2)
+            pygame.draw.circle(surf, (210, 245, 255), (x, y - 18), r - 3, 1)
+        if p.fire_anim > .08:
+            mx, my = p.x + p.aim[0] * (24 if not p.prone else 26), (p.y - 23 if not p.prone else p.y - 9) + p.aim[1] * 16
+            pygame.draw.circle(surf, WHITE, (int(mx - cx), int(my - cy)), 3)
+
+    def draw_bullet(self, surf, b, cx, cy):
+        x, y = int(b.x - cx), int(b.y - cy)
+        c = b.col
+        k = b.kind
+        if k == "laser":
+            ln = 26 * b.size
+            ex, ey = x - math.cos(b.ang) * ln, y - math.sin(b.ang) * ln
+            pygame.draw.line(surf, c, (x, y), (ex, ey), int(5 * b.size))
+            pygame.draw.line(surf, WHITE, (x, y), (ex, ey), 2)
+        elif k == "flame":
+            u = b.age / .45
+            r = int((4 + 7 * u) * b.size)
+            col = (255, int(200 - 120 * u), 40)
+            pygame.draw.circle(surf, col, (x, y), r)
+            pygame.draw.circle(surf, (255, 240, 160), (x, y), max(1, r // 2))
+        elif k == "missile":
+            ex, ey = x - math.cos(b.ang) * 10, y - math.sin(b.ang) * 10
+            pygame.draw.line(surf, INK, (x, y), (ex, ey), 6)
+            pygame.draw.line(surf, c, (x, y), (ex, ey), 3)
+            surf.fill((255, 160, 60), (int(ex) - 1, int(ey) - 1, 3, 3))
+        elif k == "orb":
+            pygame.draw.circle(surf, INK, (x, y), b.r + 2)
+            pygame.draw.circle(surf, c, (x, y), b.r)
+            pygame.draw.circle(surf, WHITE, (x - 1, y - 1), 2)
+        else:
+            ex, ey = x - math.cos(b.ang) * 7, y - math.sin(b.ang) * 7
+            pygame.draw.line(surf, INK, (x, y), (ex, ey), b.r * 2 + 2)
+            pygame.draw.line(surf, c, (x, y), (ex, ey), b.r * 2 - 1)
+            surf.fill(WHITE, (x - 1, y - 1, 2, 2))
+
+    # ---- HUD ----
+    def draw_hud(self, surf, g):
+        f = self.fonts
+        run = g.run
+        for i, p in enumerate(g.players):
+            left = i == 0
+            x = 14 if left else CW - 14
+            anc = "tl" if left else "tr"
+            if p.out and not p.alive:
+                if not left or run.n > 1:
+                    if i == 1 and run.n < 2:
+                        f.text(surf, "P2 PRESS FIRE TO JOIN", 8, GREY if int(g.t * 2) % 2 else (90, 94, 120), (x, 12), anc)
+                    else:
+                        f.text(surf, "P%d OUT" % (i + 1), 8, RED, (x, 12), anc)
+                continue
+            col = PCOL[i]
+            f.text(surf, "P%d" % (i + 1), 8, col, (x, 10), anc)
+            f.text(surf, "%07d" % p.score, 8, WHITE, (x + (28 if left else -28), 10), anc)
+            for k in range(p.maxarmor):
+                px = x + k * 14 if left else x - (k + 1) * 14 + 2
+                full = k < p.armor
+                pygame.draw.rect(surf, INK, (px - 1, 26, 12, 12))
+                pygame.draw.rect(surf, col if full else (50, 50, 70), (px, 27, 10, 10))
+            w = WEAPONS[p.weapon]
+            wx = x + (p.maxarmor * 14 + 6 if left else -(p.maxarmor * 14 + 6))
+            f.text(surf, "%s%s" % (p.weapon, "*" * p.wl), 8, w["cap"], (wx, 29), anc)
+            if p.barrier > 0:
+                f.text(surf, "BARRIER", 8, (130, 220, 255), (x, 44), anc)
+        f.text(surf, "LIVES %d" % run.lives, 8, YELLOW, (CW // 2, 10), "tc")
+        f.text(surf, "STAGE %d  %s" % (g.stage, BIOMES[g.biome]["name"]), 8, GREY, (CW // 2, 24), "tc")
+        # boss bar
+        b = g.boss
+        if b and g.state in ("boss", "clear"):
+            w = 420
+            x = CW // 2 - w // 2
+            pygame.draw.rect(surf, INK, (x - 3, CH - 36, w + 6, 18))
+            fr = b.frac() if b.state != "intro" else min(1, b.st / 1.6)
+            pygame.draw.rect(surf, (80, 20, 40), (x, CH - 34, w, 14))
+            pygame.draw.rect(surf, (255, 70, 110), (x, CH - 34, int(w * fr), 14))
+            f.text(surf, b.title, 8, WHITE, (CW // 2, CH - 52), "tc")
+        if g.state == "intro":
+            u = g.st_t
+            a = min(1, u / .4, (2.4 - u) / .4)
+            if a > 0:
+                band = pygame.Surface((CW, 110), pygame.SRCALPHA)
+                band.fill((0, 0, 0, int(170 * a)))
+                surf.blit(band, (0, 190))
+                f.text(surf, "STAGE %d" % g.stage, 24, YELLOW, (CW // 2, 205), "tc")
+                f.text(surf, BIOMES[g.biome]["name"], 16, WHITE, (CW // 2, 245), "tc")
+                f.text(surf, "BOSS: " + bosses.NAMES[g.boss_kind], 8, (255, 120, 160), (CW // 2, 276), "tc")
+        elif g.state == "warn":
+            if int(g.st_t * 5) % 2 == 0:
+                band = pygame.Surface((CW, 70), pygame.SRCALPHA)
+                band.fill((160, 0, 20, 140))
+                surf.blit(band, (0, 200))
+                f.text(surf, "WARNING", 32, WHITE, (CW // 2, 212), "tc")
+        elif g.state == "clear":
+            if g.st_t > 1.6:
+                f.text(surf, "STAGE CLEAR", 24, YELLOW, (CW // 2, 200), "tc")
+        if g.banner:
+            f.text(surf, g.banner[0], 24, YELLOW, (CW // 2, 100), "tc")
