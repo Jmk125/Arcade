@@ -1665,7 +1665,527 @@ class Dreadnought(Encounter):
             self.volley(g,self.x,self.y-24,5,186)
 
 
-NEW = dict(orchid=Orchid,echo=Echo,cryo=Cryo,furnace=Furnace,empress=Empress,
+class WildBoss(Encounter):
+    """A marked attack locks onto the nearest player's current position."""
+    def mark(self,g,delay):
+        p=g.nearest(self.x,self.y)
+        if p:
+            self.targets.append([p.x,p.cy,delay])
+
+    def strikes(self,g,dt):
+        for target in self.targets[:]:
+            x,y,left=target
+            target[2]-=dt
+            if left>0>=target[2]:
+                self.strike(g,x,y)
+            if target[2]<-.28:
+                self.targets.remove(target)
+
+    def force(self,p):
+        return 0
+
+    def remove_deck(self,g,deck):
+        if deck in g.lifts:
+            g.lifts.remove(deck)
+        for obj in g.players+g.items:
+            if getattr(obj,"rider",None) is deck:
+                obj.rider=None
+
+    def die(self,g):
+        for deck in getattr(self,"decks",[]):
+            self.remove_deck(g,deck)
+        self.targets.clear()
+        super().die(g)
+
+
+class Hollow(WildBoss):
+    title="HOLLOW KING"
+    hint="CUT GROWTHS"
+
+    def setup(self,g):
+        self.x,self.y=self.ax0+615,self.floor-173
+        self.walk=False
+        for i in range(4):
+            self.part(f"growth{i}",8)
+
+    def growths(self):
+        for i,(dx,dy) in enumerate(((-122,44),(119,55),(-85,-56),(74,-79))):
+            k=f"growth{i}"
+            if self.parts[k]>0:
+                yield k,self.x+dx,self.y+dy
+
+    def zones(self):
+        return [self.box(k,x,y,59,59) for k,x,y in self.growths()] or [
+            self.box("heart",self.x,self.y,96,102)]
+
+    def strike(self,g,x,y):
+        g.boom(x,self.floor,.7)
+        for p in g.alive_players():
+            if abs(p.x-x)<50 and p.y>self.floor-90:
+                if self.cycle%2:self.catch(g,p)
+                else:g.hurt_player(p)
+
+    def tick(self,g,dt):
+        self.walk=self.frac()<.45
+        if not self.standing("growth"):
+            self.hint="RUN AND FIRE" if self.walk else "HIT HEART"
+        if self.walk:
+            p=g.nearest(self.x,self.y)
+            if p:
+                self.x+=clamp(p.x-self.x,-88*dt,88*dt)
+                self.y=self.floor-165-18*abs(sin(self.t*6))
+                for hero in g.alive_players():
+                    if abs(hero.x-self.x)<72:g.hurt_player(hero)
+        if self.timer(dt,1.65 if self.walk else 2.65):
+            self.mark(g,1.)
+            self.volley(g,self.x,self.y,3,164)
+        self.strikes(g,dt)
+
+
+class Huntsman(WildBoss):
+    title="THE HUNTSMAN"
+    hint="SEVER LEGS"
+
+    def setup(self,g):
+        self.x,self.y=self.ax0+480,155
+        self.phase=0
+        self.web={}
+        self.sacs={}
+        for i in range(8):self.part(f"leg{i}",4)
+
+    def legs(self):
+        for i in range(8):
+            k=f"leg{i}"
+            side=1 if i>=4 else -1
+            if self.parts[k]>0:
+                yield k,self.x+side*(96+25*(i%4)),self.y-84+52*(i%4)+10*sin(self.t*7+i)
+
+    def zones(self):
+        z=[self.box(k,x,y,42,46) for k,x,y in self.legs()]
+        z.extend(self.box(k,x,y,46,55) for k,(x,y,_) in self.sacs.items())
+        return z+[self.box("pilot" if self.frac()<.4 else "body",self.x,self.y,112,111)]
+
+    def broken(self,g,tag):
+        if tag in self.sacs:self.sacs.pop(tag)
+        if tag.startswith("leg"):self.exposed=1.1
+
+    def strike(self,g,x,y):
+        for p in g.alive_players():
+            if abs(p.x-x)<53:self.web[p.i]=self.t+1.9
+
+    def control(self,g,p,inp,dt):
+        if self.web.get(p.i,0)>self.t:
+            return dict(inp,mx=inp["mx"]*.25,jumpp=False)
+        return inp
+
+    def tick(self,g,dt):
+        pilot=self.frac()<.4
+        self.phase+=dt*(.32+.08*len(self.standing("leg")))
+        self.x=self.ax0+480+320*sin(self.phase)
+        self.y=141+198*abs(sin(self.phase))**8
+        if pilot:self.hint="HIT THE PILOT"
+        if self.timer(dt,1.7 if pilot else 2.35):
+            self.mark(g,.9)
+            self.volley(g,self.x,self.y,5 if pilot else 2)
+            k=f"sac{self.cycle}"
+            self.part(k,3)
+            self.sacs[k]=[self.x,227,3.6]
+        for k,v in list(self.sacs.items()):
+            v[2]-=dt
+            if v[2]<=0:
+                self.sacs.pop(k)
+                self.parts.pop(k)
+                from enemies import Enemy
+                e=Enemy("hopper",v[0],v[1],None,g.scale)
+                e.awake=True
+                e.spiderling=True
+                g.enemies.append(e)
+        self.strikes(g,dt)
+
+
+class Stalker(WildBoss):
+    title="RAIN STALKER"
+    hint="WATCH THE RAIN"
+
+    def setup(self,g):
+        self.x,self.y=self.ax0+703,285
+        self.start=self.end=self.x
+        self.flash_until=0
+        self.pull={}
+        self.depth=1
+
+    def zones(self):
+        return [self.box("body",self.x,self.y,143*self.depth,105*self.depth)]
+
+    def hurt(self,g,tag,dmg,owner=None):
+        self.flash_until=self.t+.55
+        super().hurt(g,tag,dmg,owner)
+
+    def force(self,p):
+        if self.pull.get(p.i,0)>self.t:return clamp((self.x-p.x)*5,-425,425)
+        return 0
+
+    def strike(self,g,x,y):
+        for p in g.alive_players():
+            if abs(p.x-x)<45 and abs(p.cy-y)<65:self.pull[p.i]=self.t+.46
+
+    def tick(self,g,dt):
+        rage=self.frac()<.35
+        self.hint="DODGE LUNGE" if rage else "WATCH THE RAIN"
+        if self.state=="leap":
+            u=min(1,self.st/(.62 if rage else 1.1))
+            self.x=self.start+(self.end-self.start)*u
+            self.depth=1-.48*sin(pi*u)
+            self.y=285-161*sin(pi*u)
+            if u>=1:self.go("idle")
+        elif self.timer(dt,1.1 if rage else 2.1):
+            self.mark(g,.82)
+            self.volley(g,self.x,self.y,5 if rage else 2)
+        elif self.targets and self.targets[0][2]<-.23:
+            self.start=self.x
+            self.end=self.ax0+(173 if self.x>self.ax0+480 else 787)
+            self.go("leap")
+        for p in g.alive_players():
+            if self.pull.get(p.i,0)>self.t and abs(p.x-self.x)<87:g.hurt_player(p)
+        self.strikes(g,dt)
+
+
+class Roc(WildBoss):
+    title="THUNDER ROC"
+    hint="DODGE FEATHERS"
+
+    def setup(self,g):
+        self.x,self.y=self.ax0+480,146
+        self.rods=[]
+        self.wind=0
+        self.hot=None
+
+    def zones(self):
+        return [self.box("chest",self.x,self.y,128,110)]
+
+    def force(self,p):
+        return self.wind if not p.prone else 0
+
+    def strike(self,g,x,y):
+        self.rods.append([x,1.75])
+
+    def tick(self,g,dt):
+        rage=self.frac()<.38
+        if self.state=="dive":
+            u=min(1,self.st/(1.32 if rage else 1.8))
+            self.x=self.ax0+480+self.side*390*cos(pi*u)
+            self.y=148+263*sin(pi*u)
+            if u>=1:
+                self.side*=-1
+                if rage and not self.second:
+                    self.second=True
+                    self.go("dive")
+                else:self.go("idle")
+        else:
+            self.x+=clamp(self.ax0+480+355*sin(self.t)-self.x,-dt*255,dt*255)
+            if self.timer(dt,1.8):
+                if self.cycle%3==0:
+                    self.side=1 if self.x>self.ax0+480 else -1
+                    self.second=False
+                    self.go("dive")
+                else:
+                    self.mark(g,.85)
+                    self.volley(g,self.x,self.y,3)
+                    self.hot=(5 if self.cycle%2 else 20,self.t+1.25)
+        self.wind=0 if self.state=="dive" else 105*sin(self.t*4)
+        self.hint="DODGE DIVE" if self.state=="dive" else "DUCK FOR WIND"
+        self.strikes(g,dt)
+        for rod in self.rods[:]:
+            rod[1]-=dt
+            if rod[1]<-.32:self.rods.remove(rod)
+        for p in g.alive_players():
+            if any(left<0 and abs(p.x-x)<32 for x,left in self.rods):g.hurt_player(p)
+            if self.hot:
+                col,when=self.hot
+                if 0<self.t-when<1 and abs(p.y-self.floor+96)<4 and 0<p.x-self.ax0-col*32<160:
+                    g.hurt_player(p)
+
+    def contact_on(self):
+        return self.state=="dive" and not self.dead
+
+
+class SkyDeck:
+    def __init__(self,b,i):
+        self.b,self.i=b,i
+        self.w=104
+        self.dx=0
+        self.x,self.y=b.position(i)
+        self.py=self.y
+
+    def update(self,dt):
+        self.py=self.y
+        x,self.y=self.b.position(self.i)
+        self.dx=x-self.x
+        self.x=x
+
+
+class Skybreaker(WildBoss):
+    title="SKYBREAKER"
+    hint="BREAK CANNONS"
+
+    def setup(self,g):
+        self.decks=[SkyDeck(self,i) for i in range(6)]
+        self.charge={}
+        for deck in self.decks:self.part(f"gun{deck.i}",8)
+        self.x,self.y=self.position(6)
+        self.x+=45
+
+    def position(self,i):
+        return self.ax0+73+i*111+63*sin(self.t), self.floor-117+46*sin(self.t*2-i*.75)
+
+    def zones(self):
+        return [self.box("gun"+str(a.i),a.x+52,a.y+44,93,78) for a in self.decks
+                if a.i not in self.charge] or ([] if self.decks else [self.box("head",self.x,self.y,118,110)])
+
+    def broken(self,g,tag):
+        self.charge[int(tag[-1])]=self.t+1.3
+
+    def tick(self,g,dt):
+        if self.decks:
+            x,y=self.position(6)
+            self.x,self.y=x+45,y+25
+            for a in self.decks[:]:
+                if a not in g.lifts:
+                    a.update(dt)
+                    g.lifts.append(a)
+                if a.i in self.charge:
+                    left=self.charge[a.i]-self.t
+                    if left<.52:
+                        for p in g.alive_players():
+                            if p.rider is a:g.hurt_player(p)
+                    if left<=0:
+                        g.boom(a.x+52,a.y,1)
+                        self.remove_deck(g,a)
+                        self.decks.remove(a)
+            if self.decks and self.timer(dt,1.5):
+                for a in self.decks:
+                    if a.i not in self.charge and (a.i+self.cycle)%2:
+                        self.volley(g,a.x+52,a.y+43,1,154)
+        else:
+            self.hint="HIT THE HEAD"
+            self.x+=clamp(self.ax0+480+345*sin(self.t*2)-self.x,-310*dt,310*dt)
+            self.y+=clamp(235+104*cos(self.t*3)-self.y,-268*dt,268*dt)
+            if self.timer(dt,1.26):self.volley(g,self.x,self.y,5)
+
+    def vulnerable(self,tag):
+        return (tag in self.parts or (tag=="head" and not self.decks)) and super().vulnerable(tag)
+
+
+class Architect(WildBoss):
+    title="STORM ARCHITECT"
+    hint="SHATTER STONES"
+
+    def setup(self,g):
+        self.x,self.y=self.ax0+480,211
+        for i in range(6):self.part(f"rock{i}",5)
+        self.field=self.ax0+240
+        self.decks=[SkyDeck(self,i) for i in range(5)]
+        self.next_loss=0
+
+    def position(self,i):
+        return self.ax0+65+i*179+39*sin(self.t+i),self.floor-121+56*sin(self.t*1.4+i*2)
+
+    def rocks(self):
+        for i in range(6):
+            k=f"rock{i}"
+            if self.parts[k]>0:
+                a=i*pi/3+self.t
+                yield k,self.x+157*cos(a),self.y+111*sin(a)
+
+    def zones(self):
+        return [self.box(k,x,y,68,68) for k,x,y in self.rocks()] or [self.box("core",self.x,self.y,110,115)]
+
+    def force(self,p):
+        if self.frac()<.4:return clamp((self.x-p.x)*.47,-106,106)
+        return 0
+
+    def strike(self,g,x,y):
+        g.boom(x,y,.7)
+        for p in g.alive_players():
+            if abs(p.x-x)<53 and abs(p.cy-y)<74:g.hurt_player(p)
+
+    def tick(self,g,dt):
+        for a in self.decks:
+            if a not in g.lifts:
+                a.update(dt)
+                g.lifts.append(a)
+        self.field=self.ax0+480+304*sin(self.t*.72)
+        self.y=213+35*sin(self.t*2)
+        if not self.standing("rock"):self.hint="HIT CORE"
+        if self.frac()<.4:
+            self.hint="AVOID VORTEX"
+            if len(self.decks)>2 and self.t>=self.next_loss:
+                a=self.decks.pop(0 if len(self.decks)%2 else -1)
+                self.remove_deck(g,a)
+                g.boom(a.x+52,a.y,1.3)
+                self.next_loss=self.t+2.5
+            for p in g.alive_players():
+                if p.y>=self.floor-4 and abs(p.x-self.x)<153:g.hurt_player(p)
+        if self.timer(dt,1.55 if self.frac()<.4 else 2.44):
+            self.mark(g,1.18)
+            self.volley(g,self.x,self.y,3)
+        self.strikes(g,dt)
+
+
+class Excavator(WildBoss):
+    title="THE EXCAVATOR"
+    hint="BREAK TREADS"
+
+    def setup(self,g):
+        self.x,self.y=self.ax1-145,self.floor-94
+        self.face=-1
+        for i in (-1,1):self.part(str(i),13)
+
+    def zones(self):
+        return [self.box(str(i),self.x+62*i,self.y+48,105,68) for i in (-1,1)
+                if self.parts[str(i)]>0] or [self.box("motor",self.x,self.y,125,105)]
+
+    def contact_on(self):
+        return self.state=="bore" and not self.dead
+
+    def tick(self,g,dt):
+        if self.state=="bore":
+            self.hint="JUMP DRILL"
+            self.x+=self.face*dt*(396 if self.frac()<.5 else 314)
+            for p in g.alive_players():
+                if abs(p.x-self.x-135*self.face)<53 and p.y>self.floor-105:
+                    g.hurt_player(p)
+            if not self.ax0+65<self.x<self.ax1-65:
+                self.go("tunnel")
+                g.shake=.28
+                g.boom(self.x,self.y,1)
+        elif self.state=="tunnel":
+            self.x+=dt*460*self.face
+            if self.st>.72:
+                self.face*=-1
+                self.go("return")
+        elif self.state=="return":
+            self.x+=dt*415*self.face
+            if self.ax0+140<self.x<self.ax1-140:
+                self.go("idle")
+                self.exposed=1.25
+                self.cool=.2
+        else:
+            self.hint="BREAK TREADS" if self.standing("") else "HIT MOTOR"
+            if self.timer(dt,1.5):self.volley(g,self.x,self.y,3)
+            if self.st>2.5:self.go("bore")
+
+
+class Eater(WildBoss):
+    title="LIGHT EATER"
+    hint="OPEN SKYLIGHTS"
+
+    def setup(self,g):
+        self.x,self.y=self.ax0+480,208
+        self.dark={}
+        self.lit=False
+
+    def zones(self):
+        return [self.box("maw",self.x,self.y,139,132)]
+
+    def vulnerable(self,tag):
+        return self.lit and super().vulnerable(tag)
+
+    def tick(self,g,dt):
+        self.x=self.ax0+480+319*sin(self.t*1.13)**3
+        self.y=231+77*cos(self.t*2)
+        lights=getattr(g,"shafts",{}) or {self.ax0+480:True}
+        self.lit=any(opened and abs(self.x-x)<108 and self.dark.get(x,0)<=self.t
+                     for x,opened in lights.items())
+        self.hint="FIRE NOW" if self.lit else "OPEN SKYLIGHTS"
+        if self.timer(dt,2.5):
+            self.volley(g,self.x,self.y,5)
+            live=[x for x in lights if self.ax0<x<self.ax1 and lights[x] and self.dark.get(x,0)<=self.t]
+            if len(live)>1:
+                x=min(live,key=lambda x:abs(self.x-x))
+                self.dark[x]=self.t+4
+                g.spark(x,98,(172,96,245),16)
+
+
+class Sleeper(WildBoss):
+    title="THE SLEEPER"
+    hint="BREAK SEALS"
+
+    def setup(self,g):
+        self.x,self.y=self.ax0+480,225
+        for i in range(5):self.part(str(i),7)
+        self.waves=[]
+
+    def seals(self):
+        for i in range(5):
+            if self.parts[str(i)]>0:
+                yield str(i),self.x+145*(i-2),self.floor-57-33*(i%2)
+
+    def zones(self):
+        return [self.box(k,x,y,78,97) for k,x,y in self.seals()] or [
+            self.box("pupil",self.x,self.y,158,145)]
+
+    def tick(self,g,dt):
+        awake=not self.standing("")
+        if awake:
+            self.hint="JUMP SHOCKWAVE"
+            self.x=self.ax0+480+217*sin(self.st*1.1)
+            self.y=235+71*cos(self.t*2)
+        if self.timer(dt,1.9 if awake else 3.1):
+            self.mark(g,1)
+            self.volley(g,self.x,self.y,5 if awake else 2,159)
+        self.strikes(g,dt)
+        for wave in self.waves:
+            wave[0]+=wave[1]*dt
+            for p in g.alive_players():
+                if abs(p.x-wave[0])<28 and p.y>self.floor-38:g.hurt_player(p)
+        self.waves=[w for w in self.waves if self.ax0<w[0]<self.ax1]
+
+    def strike(self,g,x,y):
+        g.shake=.24
+        self.waves.extend([[x,-217],[x,217]])
+        g.boom(x,self.floor,1)
+
+
+class Curator(WildBoss):
+    title="THE LAST CURATOR"
+    hint="ERASE THE KEYS"
+
+    def setup(self,g):
+        self.x,self.y=self.ax0+480,243
+        self.ghosts=[]
+        for i in range(5):self.part(str(i),10)
+
+    def keys(self):
+        for i in range(5):
+            q=i*pi*.4+self.t
+            if self.parts[str(i)]>0:
+                yield str(i),self.x+256*cos(q),self.y+153*sin(q)
+
+    def zones(self):
+        return [self.box(k,x,y,70,74) for k,x,y in self.keys()] or [
+                self.box("memory",self.x,self.y,118,158)]
+
+    def tick(self,g,dt):
+        if not self.standing(""):
+            self.hint="DODGE ECHOES"
+            self.x=self.ax0+480+273*sin(self.t*1.5)
+        if self.timer(dt,2.2 if self.frac()>.45 else 1.4):
+            for p in g.alive_players():
+                self.ghosts.append([p.x,p.cy,1.15])
+            self.volley(g,self.x,self.y,4)
+        for z in self.ghosts[:]:
+            z[2]-=dt
+            if z[2]<=0:
+                self.ghosts.remove(z)
+                for i in range(8):
+                    q=i*pi/4
+                    g.ebullet(z[0],z[1],153*cos(q),153*sin(q))
+                g.spark(*z[:2],(255,188,70),18)
+
+
+WILD = dict(excavator=Excavator,eater=Eater,sleeper=Sleeper,curator=Curator,hollow=Hollow,huntsman=Huntsman,stalker=Stalker,roc=Roc,skybreaker=Skybreaker,architect=Architect)
+NEW = dict(**WILD,orchid=Orchid,echo=Echo,cryo=Cryo,furnace=Furnace,empress=Empress,
            assimilator=Assimilator,scarab=Scarab,horror=Horror,mimic=Mimic,dread=Dreadnought)
 
 BOSS_CLASSES = dict(**NEW, mandible=Mandible, spore=Spore, worm=Worm, moth=Moth, colossus=Colossus, tank=Tank, wall=Wall,

@@ -16,6 +16,7 @@ def drive(g, p):
     col = int(p.x // TILE)
     fr = int(p.y // TILE)
     # standing on a lift: wait, then hop off when the far floor is within a short jump
+    if getattr(p.rider,"walk_across",False):return inp
     if p.rider is not None:
         for d in range(1, 5):
             r = stand_row(lv, int((p.x + 32 * d) // TILE), fr - 1)

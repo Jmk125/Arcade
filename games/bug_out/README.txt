@@ -17,8 +17,19 @@ BOSS CUES
   During the Overmind sweep, cross the beam between its green markers.
 
 BOSS FIELD GUIDE
-  20 bosses have individual entrances and defeat animations. New encounters
+  30 ground bosses have individual entrances and defeat animations. New encounters
   join the same environment rotation on Run and Gauntlet stages.
+  BLACKRAIN FOREST
+  Hollow King       Destroy four growths. Tap Fire to break free of roots.
+  The Huntsman      Shoot leg joints to slow it and pop sacs before they hatch.
+  Rain Stalker      Follow rain splashes. Hits and lightning reveal its outline.
+
+  STORMBREAK ISLES
+  Thunder Roc       Duck against gusts. Leave charged platforms and feather lanes.
+  Skybreaker        Ride the back. Jump off flashing segments before they discharge.
+  Storm Architect   Smash orbiting rocks. Use the blue field for higher jumps.
+
+  OTHER ENCOUNTERS
   Orchid Queen      Cut four flowers, then shoot the heart before the ledges go.
   Echo Reaper       Shoot a crystal over the bat to restore light and stun it.
   Cryotitan         Break the ice plates. Jump its breath and watch your footing.
@@ -48,6 +59,60 @@ GUNS (dropped by flying carrier bugs, weapon pods, and sometimes by dead bugs)
 
   Switching weapons tosses your previous gun onto the map for 10 seconds.
   Walk back over it to recover its level. Teammates can pick it up too.
+
+EXPEDITION
+  After liftoff, Fire advances from the orbital report to upgrades. The report
+  covers this planet only. Damage includes boss parts. Accuracy counts each
+  projectile that hits a target once, including individual spread rounds.
+  Compare the destinations on the star chart with Left/Right. Fire commits
+  to the route. The distance is added when you arrive. Unidentified signals
+  can hide a boss signature. Stage 12 still leads to the Overmind.
+  From the second departure, ordinary routes have a 32% chance of offering
+  a playable discovery. If none is offered, the distress call chance is 36%.
+  Investigate for equipment, a rescue, an ambush or a space boss. Continue
+  skips that signal. Scheduled crossings still happen every 2 to 4 planets.
+  The title screen Expedition Log persists across runs. Use Up/Down to browse
+  discoveries. Equipment and upgrades belong to the current run.
+
+BEYOND THE CHART
+  The Hollow (K-719) has low gravity. Aim your lamp and shoot gold cracks in
+  the ceiling to open skylights. Light-sensitive bugs flee the beams.
+  Excavator      Break both treads, jump the drill, then destroy the engine.
+  Light Eater    Shoot while the creature is in sunlight. Open more shafts.
+  Sleeper        Break all five seals and jump the shockwaves.
+  Rogue Planet   Frozen enemies wake as you approach. Dodge thermal vents.
+  Shattered World   Cross shifting slabs during gravity surges.
+  Dyson Array    Seek overhead cover when a solar flare is announced.
+
+  Optional discoveries use the usual movement and shooting controls. Follow
+  REACH and FIRE prompts. Timeouts cost the reward, not the selected route.
+  Lives spent during detours stay spent. Observatory rewards add an extra
+  choice to a subsequent chart. A black hole can be avoided, probed or entered.
+  Irradiated planets award an extra 7500 points. Unknown routes award 5000.
+  The route into the Overmind's core always stays available every twelfth stage.
+
+  Check THE CHOIR in Expedition Log. Finish optional missions or defeat
+  previously undecoded bosses on the four outer worlds to recover five
+  permanent fragments. An extra destination then appears on eligible charts.
+  No rare sighting is required. The optional finale offers cash out or
+  continuation. The log also records sightings and successful discoveries.
+
+SPACE FLIGHT
+  Move in eight directions. Hold Fire for continuous shots, then release a
+  full gold meter to launch plasma. S grants spread, X doubles shot damage,
+  and + repairs hull. Destroy gold components before attacking the red core.
+  Each pilot starts each sortie with five hull points. Losing a fighter spends
+  one shared life to rebuild it. Without reserves, a surviving partner can
+  finish the flight. Losing the entire wing ends the run. Start/Esc pauses.
+  Standard crossings take around a minute. Ambushes are shorter. Boss fights
+  continue until the core breaks or your wing is lost.
+
+TERRAIN
+  Bright top edges mark the landing surface. Background supports do not block
+  bullets or movement. Jump from jungle mushrooms for lift. Shoot blue cavern
+  crystals for a temporary foothold. Thin ice breaks and basalt stones sink.
+  Watch for sparks on station catwalks. Living tissue pulses in the Hive and
+  forest branches bend visually under a trooper.
 
 ROUTES AND WEATHER
   Each environment cycles through its bosses before repeating. The game

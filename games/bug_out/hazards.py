@@ -6,6 +6,11 @@ import pygame as pg
 from defs import CW, CH
 
 EVENTS = {
+    "hollow":("IMPACT TREMORS","AVOID FALLING ROCKS"),
+    "rogue":("GEOTHERMAL VENTS","LEAVE THE MARKED VENTS"),
+    "fracture":("GRAVITY SURGE","WATCH THE DEBRIS"),
+    "array":("SOLAR FLARE","SHELTER UNDER A PLATFORM"),
+    "archive":("MEMORY STORM","EVADE ECHOES"),
     "rainforest": ("CANOPY STRIKES","DODGE THE LIGHTNING"),
     "isles": ("JET STREAM","CROUCH TO BRACE"),
     "jungle": ("THUNDERSTORM","DODGE THE LIGHTNING"),
@@ -22,6 +27,9 @@ COLUMN = ("rainforest","jungle","wreck")
 TINT = {"rainforest":(126,253,216),"isles":(253,198,255),"jungle":(119,218,255),"wreck":(233,151,255),"hive":(168,255,85),
         "magma":(255,130,49),"cavern":(245,193,117),"abyss":(86,239,237),
         "frozen":(198,229,255),"ruins":(255,206,123)}
+for key in ("hollow","rogue","fracture","array","archive"):
+    TINT[key]={"hollow":(236,196,146),"rogue":(88,255,189),"fracture":(255,146,65),
+               "array":(255,226,151),"archive":(188,134,255)}[key]
 WARNING = 4.
 LEAD = 1.6
 
@@ -80,8 +88,12 @@ class Weather:
             if left>0>=strike[2]:
                 for p in live:
                     hit = abs(p.x-x)<=32 if self.kind in COLUMN else math.hypot(p.x-x,p.cy-y)<=50
+                    if self.kind=="array":
+                        from deep import sheltered
+                        hit=not sheltered(g,p)
                     if hit:
                         g.hurt_player(p)
+                if self.kind=="hollow":g.shake=.42
                 g.spark(x,y,TINT[self.kind],14)
                 g.sfx("boom_s",.6)
             if strike[2]<-.32:
@@ -120,6 +132,13 @@ def draw(s,g):
     for x,y,left in w.strikes:
         x,y = round(x-g.cam_x),round(y-g.cam_y)
         u = max(0,left/LEAD)
+        if kind=="array":
+            if left<=0:s.blit(veil(kind),(0,0))
+            else:d.line(s,color,(0,round(540*(1-u))),(960,round(540*(1-u))),4)
+            continue
+        if kind=="rogue" and left<=0:
+            for j in range(13):
+                d.circle(s,color,(x+33*math.sin(j*3),y+33-j*11),9)
         if kind in COLUMN:
             for side in (-1,1):
                 a = x+side*32

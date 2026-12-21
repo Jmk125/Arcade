@@ -122,6 +122,10 @@ def fire(g, p):
             a = base + math.radians((k - (n - 1) / 2) * 16)
             add(a, 500, 1.3, 1.7, "orb", 5, bounce=3 + lv)
         snd = "sh_b"
+    if w=="L" and perks.get("nova"):
+        for offset in (-.18,.18):
+            add(base+offset,530,1.7,.83,"laser",6,pierce=2)
+    g.stats[p.i]['shots']+=len(out)
     g.bullets.extend(out)
     return snd
 

@@ -385,6 +385,13 @@ def platform_tile(biome, kind, var):
     P = BIOMES[biome]
     col = P["plat"]
     b = S(TILE, TILE)
+    if kind == ONEWAY and biome not in ("wreck","core"):
+        b.fill(INK,(0,0,32,8))
+        b.fill(col,(0,2,32,5))
+        b.fill(P["cap"],(0,0,32,3))
+        for x in (4,14,24):
+            b.fill(sh(col,.65),(x,4,6,2))
+        return b
     if kind == ONEWAY:
         b.fill(INK, (0, 0, TILE, 12))
         b.fill(col, (0, 1, TILE, 9))
@@ -455,8 +462,7 @@ def frond(s, x, y, dx, dy, col, light):
 
 
 def forest(which):
-    # Each strip is built once at half resolution. The closest trunks are
-    # translucent in the play area and opaque above the canopy line.
+    # Each strip is built once at half resolution. Foreground foliage is opaque.
     s = S(480,270)
     r = random.Random(711+which)
     d = pygame.draw
@@ -515,9 +521,6 @@ def forest(which):
             x = r.randrange(480)
             frond(s,x,272,r.randint(-55,55),r.randint(-65,-16),
                   mid if j<42 else dark,lit if j<42 else mid)
-        for y in range(270):
-            alpha = min(255,62+max(0,97-y)*5+max(0,y-211)*5)
-            s.fill((255,255,255,alpha),(0,y,480,1),special_flags=pygame.BLEND_RGBA_MULT)
     return up(s)
 
 

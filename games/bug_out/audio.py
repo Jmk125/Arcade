@@ -68,6 +68,8 @@ def to_sound(a):
 
 SCALES = {"minor": [0, 2, 3, 5, 7, 8, 10], "phryg": [0, 1, 3, 5, 7, 8, 10], "dorian": [0, 2, 3, 5, 7, 9, 10]}
 MUSIC = {  # root midi, scale, bpm, wave
+    "hollow": (34,"phryg",118), "rogue": (41,"minor",112), "array": (47,"dorian",162),
+    "fracture": (38,"minor",158), "archive": (40,"phryg",138),
     "rainforest": (38, "dorian", 126), "isles": (50, "minor", 158),
     "jungle": (45, "dorian", 150), "cavern": (40, "minor", 132), "frozen": (47, "dorian", 140), "magma": (38, "phryg", 160),
     "hive": (43, "phryg", 146), "wreck": (41, "minor", 154), "ruins": (44, "phryg", 138), "abyss": (36, "minor", 120),

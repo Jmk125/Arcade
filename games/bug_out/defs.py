@@ -17,12 +17,12 @@ BIOMES = {
     "rainforest": dict(name="BLACKRAIN FOREST", bg="rainforest", sky=((5,17,32),(39,107,108)),
         rock=((29,51,54),(47,78,73),(12,29,39)), cap=(97,223,126), plat=(106,143,95),
         liq=((40,142,149),(11,57,77)), glow=(130,255,186), far=(23,76,88), near=(9,39,49),
-        spike=(240,226,142), bosses=["orchid","echo","spore"],
+        spike=(240,226,142), bosses=["orchid","echo","spore","hollow","huntsman","stalker"],
         pool=dict(crawler=3,runner=2,flyer=5,hopper=4,spitter=4,nest=2,brute=1)),
     "isles": dict(name="STORMBREAK ISLES", bg="isles", sky=((47,37,100),(255,156,126)),
         rock=((73,54,100),(126,86,129),(39,34,72)), cap=(255,194,120), plat=(158,113,169),
         liq=((151,126,223),(77,69,168)), glow=(255,233,161), far=(167,97,147), near=(83,58,125),
-        spike=(120,247,255), bosses=["moth","dread","assimilator"],
+        spike=(120,247,255), bosses=["moth","dread","assimilator","roc","skybreaker","architect"],
         pool=dict(flyer=5,runner=4,crawler=2,hopper=3,sniper=2,turret=2,brute=1)),
     "jungle": dict(name="STEAMING JUNGLE", bg="jungle", sky=((20, 60, 70), (70, 140, 100)), rock=((78, 62, 48), (112, 92, 66), (44, 34, 30)),
                    cap=(70, 190, 70), plat=(150, 110, 70), liq=((40, 120, 70), (20, 70, 50)), glow=(190, 255, 120), far=(30, 90, 80), near=(20, 70, 50),
@@ -61,7 +61,21 @@ BIOMES = {
                  spike=(255, 160, 220), bosses=["overmind"],
                  pool=dict(crawler=3, runner=3, flyer=5, hopper=3, spitter=3, turret=3, sniper=2, brute=3, nest=3)),
 }
-ROUTE_BIOMES = [k for k in BIOMES if k != "core"]
+# Expedition worlds inherit the spawn weights of a related terrain type.
+def _expedition_worlds():
+    for key, source, name, sky, stone, edge, light, roster in (
+        ("hollow","cavern","THE HOLLOW", (8,8,22),(46,45,56),(179,163,132),(255,212,103),["excavator","eater","sleeper"]),
+        ("rogue","frozen","ROGUE PLANET",(4,6,26),(31,56,87),(127,217,247),(88,255,189),["cryo","moth","stalker"]),
+        ("fracture","magma","SHATTERED WORLD",(42,10,43),(80,44,62),(254,125,65),(255,205,93),["colossus","architect","furnace"]),
+        ("array","wreck","DYSON ARRAY",(97,28,31),(56,49,82),(247,192,95),(255,247,179),["wall","assimilator","dread"]),
+        ("archive","core","THE STILL ARCHIVE",(7,5,22),(54,34,82),(116,242,207),(254,180,79),["curator"])):
+        def tint(f):
+            return tuple(int(v*f) for v in stone)
+        BIOMES[key]=dict(BIOMES[source],name=name,bg=key,sky=(sky,stone),rock=(stone,tint(1.4),tint(.52)),
+            cap=edge,plat=tint(1.65),glow=light,far=tint(.86),near=tint(.58),bosses=roster)
+
+_expedition_worlds()
+ROUTE_BIOMES = [k for k in BIOMES if k not in ("core","archive")]
 
 # stage the enemy first appears; weights come from the biome pool
 ENEMY_MIN_STAGE = dict(crawler=1, runner=1, flyer=1, hopper=1, spitter=1, turret=2, sniper=2, brute=3, nest=4)

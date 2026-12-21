@@ -15,6 +15,7 @@ import pygame
 import art
 import cabinet
 import hangar
+import orbit, flight, beyond, survey
 import hazards
 import bosses
 import engine
@@ -65,6 +66,7 @@ def bind_label(b):
 class Store:
     def __init__(self):
         self.settings = json.loads(json.dumps(DEFAULTS))
+        self.log = {}
         self.scores = []
         self.boss_history = {}
         self.recent = []
@@ -76,6 +78,7 @@ class Store:
                 if k in DEFAULTS and type(v) is type(DEFAULTS[k]):
                     self.settings[k] = v
             self.best_stage = int(d.get("best_stage", 1))
+            self.log=d.get("expedition",{}) if isinstance(d.get("expedition"),dict) else {}
             history = d.get("boss_history",{})
             if isinstance(history,dict):
                 for biome,seen in history.items():
@@ -101,7 +104,7 @@ class Store:
         try:
             tmp = SAVE + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"boss_history": self.boss_history, "recent": self.recent, "settings": self.settings, "scores": self.scores, "best_stage": self.best_stage}, f)
+                json.dump({"expedition": self.log, "boss_history": self.boss_history, "recent": self.recent, "settings": self.settings, "scores": self.scores, "best_stage": self.best_stage}, f)
             os.replace(tmp, SAVE)
         except Exception:
             pass
@@ -234,7 +237,7 @@ PLAYER_LABEL = ["ONE PLAYER", "TWO PLAYERS"]
 
 
 class App:
-    TITLE_ITEMS = ["PLAY", "PLAYERS", "START GUN", "DIFFICULTY", "CONTROLS", "VOLUME", "HIGH SCORES", "EXIT"]
+    TITLE_ITEMS = ["PLAY", "PLAYERS", "START GUN", "DIFFICULTY", "CONTROLS", "VOLUME", "HIGH SCORES", "EXPEDITION LOG", "EXIT"]
     PAUSE_ITEMS = ["RESUME", "QUIT RUN", "EXIT TO ARCADE"]
     OVER_ITEMS = ["PLAY AGAIN", "MAIN MENU"]
     WIN_ITEMS = ["GO DEEPER", "CASH OUT"]
@@ -258,6 +261,7 @@ class App:
         self.pad = Pad(self.store)
         self.nav = Nav()
         self.clock = pygame.time.Clock()
+        self.resume_mode = 'run'
         self.mode = "title"
         self.suits = [0,1]
         self.i = 0
@@ -340,10 +344,19 @@ class App:
 
     def start_run(self):
         s = self.store.settings
+        self.visited_archive=False
+        self.anomaly=self.extra=None
+        self.bonus=self.radiation=self.charted=False
+        self.message=self.reward=""
+        self.detours=[]
+        self.distance=0
+        self.sectors,self.giants=[],[]
         self.run = engine.Run(s["players"], s["diff"], s["weapon"])
+        self.explore=random.Random(self.run.seed+3401)
+        self.flight_due=self.explore.choice((2,3,3))
         for p in self.run.players:
             p.suit=self.suits[p.i]
-        biome = "jungle"
+        biome = self.run.rng.choice(ROUTE_BIOMES)
         self.run.boss_history = self.store.boss_history
         self.run.recent = self.store.recent
         boss = self.run.boss_for(biome)
@@ -353,6 +366,9 @@ class App:
     def start_stage(self, biome, boss, mode="run"):
         self.last_biome = biome
         self.g = engine.Game(self.run, biome, boss, self.audio, mode)
+        orbit.record(self,"PLANETS",biome)
+        event=orbit.world(self.run,biome,self.run.stage)[2]
+        if event:orbit.record(self,"PHENOMENA",event)
         self.r.reset_level()
         self.audio.play_music(biome)
         self.goto("run")
@@ -369,6 +385,10 @@ class App:
         for p in run.players[:2]:
             if p.out and run.n >= (p.i + 1):
                 p.out = False
+        self.departure()
+
+    def after_report(self):
+        run=self.run
         if run.stage % 12 == 0:
             self.audio.stop_music()
             self.sfx("win")
@@ -383,7 +403,8 @@ class App:
         for i in range(2):
             if i < run.n:
                 p = run.players[i]
-                self.perk_state.append(dict(choices=run.perk_choices(p), cur=1, done=False, pick=None))
+                choices=run.perk_choices(p)
+                self.perk_state.append(dict(choices=choices, cur=int(len(choices)>1), done=not choices, pick=None))
             else:
                 self.perk_state.append(dict(choices=[], cur=0, done=True, pick=None))
         self.goto("perk")
@@ -399,12 +420,105 @@ class App:
     def begin_route(self):
         self.route = self.run.route_options(self.last_biome)
         self.route_i = 0
+        beyond.chart_setup(self)
         self.goto("route")
 
-    def next_stage(self):
-        biome, boss, mode = self.route[self.route_i]
-        self.run.stage += 1
-        self.start_stage(biome, boss, mode)
+    def departure(self):
+        run=self.run
+        orbit.record(self,"BOSSES",self.g.boss_kind)
+        self.message=""
+        if self.g.biome=="archive":
+            orbit.record(self,"THE CHOIR","RELEASE")
+            self.message=beyond.ENDING
+            self.reward="THE STILL ARCHIVE   /   +20000"
+            self.g.add_score(20000)
+        elif self.g.biome in ("hollow","rogue","fracture","array") and self.g.boss_kind not in self.store.log.get("decoded",[]):
+            orbit.record(self,"decoded",self.g.boss_kind)
+            self.message=beyond.note(self)
+            self.reward="FRAGMENT FILED   /   EXPEDITION LOG"
+        if self.bonus or self.radiation:
+            extra=7500 if self.radiation else 5000
+            self.g.add_score(extra)
+            self.toast=("HAZARD PAY +%d"%extra,3)
+        self.bonus=self.radiation=False
+        self.store.save()
+        self.audio.play_music("title")
+        self.goto("report")
+
+    def launch(self):
+        self.reward=""
+        self.signal_i=None
+        self.choice=0
+        rng=self.explore
+        self.bonus=self.route_i==3 and self.extra=="unknown"
+        self.radiation=self.anomaly=="SUPERNOVA" and self.route_i==0
+        if self.route_i==3 and self.extra=="rift":
+            self.goto("rift")
+            return
+        if self.route_i==3 and self.extra=="archive":
+            self.visited_archive=True
+            self.goto("travel")
+            return
+        if self.run.stage>=2 and rng.random()<.32:
+            if not self.detours:
+                self.detours=list(range(len(beyond.SITES)))
+                rng.shuffle(self.detours)
+            self.site_i=self.detours.pop()
+            self.goto("beacon")
+        elif self.run.stage>=2 and rng.random()<.36:
+            self.signal_i=rng.randrange(len(orbit.SIGNALS))
+            self.goto("signal")
+        else:
+            self.transit()
+
+    def transit(self,investigate=False):
+        event=self.signal_i if investigate else None
+        if event is not None:
+            orbit.record(self,"SIGNALS",orbit.SIGNALS[event])
+            self.reward=orbit.REWARDS[event]
+            if event==0:
+                gun=self.explore.choice("SLH")
+                for p in self.run.players[:self.run.n]:p.weapon,p.wl=gun,3
+                self.reward=WEAPONS[gun]["name"]+" LV3 SALVAGED"
+                orbit.record(self,"ARTIFACTS","NOVA CANNON")
+            if event in (1,4):
+                key="dmg" if event==1 else "ward"
+                for p in self.run.players[:self.run.n]:self.apply_perk(p,key)
+                orbit.record(self,"ARTIFACTS","STAR LENS" if event==1 else "AEGIS")
+            if event==2:
+                self.run.lives+=1
+                self.reward="SURVIVOR RECOVERED   +1 LIFE"
+            self.store.save()
+        if self.run.stage>=self.flight_due or event in (3,5):
+            self.flight_due=self.run.stage+self.explore.choice((2,3,3,4))
+            if not self.sectors:
+                self.sectors=list(range(7))
+                self.explore.shuffle(self.sectors)
+            if not self.giants:
+                self.giants=list(range(5))
+                self.explore.shuffle(self.giants)
+            giant=self.giants.pop() if event==5 or (event!=3 and self.explore.random()<.63) else None
+            self.flight=flight.Flight(self,self.sectors.pop(),giant,event==3)
+            self.audio.play_music("boss")
+            self.goto("flight")
+        else:self.goto("travel")
+
+    def arrive(self):
+        biome,boss,mode=self.route[self.route_i]
+        self.run.stage+=1
+        dist=orbit.world(self.run,biome,self.run.stage)[1]
+        self.distance+=dist
+        log=self.store.log
+        log["distance"]=log.get("distance",0)+dist
+        self.start_stage(biome,boss,mode)
+        self.g.irradiated=self.radiation
+        if self.bonus:self.g.scale*=1.15
+        if self.radiation:
+            self.toast=("IRRADIATED   /   FREQUENT HAZARDS",4)
+            self.g.scale*=1.2
+        self.store.save()
+
+
 
     def finish_run(self, win=False):
         run = self.run
@@ -425,8 +539,9 @@ class App:
         if ev.type in (pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED):
             self.pad.scan()
         m = self.mode
-        if m == "run":
+        if m in ("run","flight"):
             if (ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE) or (ev.type == pygame.JOYBUTTONDOWN and ev.button in (6, 7) and ev.button not in self.pad.bound_buttons()):
+                self.resume_mode=m
                 self.pause_i = 0
                 self.goto("pause")
             return
@@ -519,6 +634,9 @@ class App:
                 elif item == "DIFFICULTY" and d:
                     S["diff"] = (S["diff"] + d) % 3
                     self.sfx("menu")
+                elif item=="EXPEDITION LOG" and a=="ok":
+                    self.log_i=0
+                    self.goto("logbook")
                 elif item == "CONTROLS" and a == "ok":
                     self.ctrl_i = 0
                     self.goto("controls")
@@ -537,11 +655,11 @@ class App:
                 self.pause_i = (self.pause_i + (1 if a == "down" else -1)) % n
                 self.sfx("menu")
             elif a == "back":
-                self.goto("run")
+                self.goto(self.resume_mode)
             elif a == "ok":
                 it = self.PAUSE_ITEMS[self.pause_i]
                 if it == "RESUME":
-                    self.goto("run")
+                    self.goto(self.resume_mode)
                 elif it == "QUIT RUN":
                     self.finish_run()
                 else:
@@ -583,6 +701,34 @@ class App:
                     self.sfx("select")
                 else:
                     self.goto("controls")
+        elif m=="logbook":
+            if a in ("back","ok"):self.goto("title")
+            elif a in ("left","up","down","right"):
+                self.log_i=(self.log_i+(1 if a in ("right","down") else -1))%len(orbit.PAGES)
+        elif m=="report" and a=="ok" and self.t>.65:
+            if self.message:
+                self.story_title="THE CHOIR   /   "+("RELEASE" if self.g.biome=="archive" else "DECODED")
+                self.goto("story")
+            else:self.after_report()
+        elif m=="story" and a=="ok" and self.t>.32:
+            if self.g.biome=="archive":
+                self.win_i=0
+                self.sfx("win")
+                self.goto("win")
+            else:self.after_report()
+        elif m=="rift":beyond.rift_action(self,a)
+        elif m=="beacon":
+            if a in ("left","right","up","down"):self.choice=1-self.choice
+            elif a=="back":self.transit()
+            elif a=="ok" and self.t>.25:
+                if self.choice:self.transit()
+                else:survey.start(self,self.site_i)
+        elif m=="discovery" and a=="ok" and self.t>.4:self.transit()
+        elif m=="travel" and a=="ok" and self.t>.3:self.arrive()
+        elif m=="signal":
+            if a in ("up","down","left","right"):self.choice=1-self.choice
+            elif a=="back":self.transit()
+            elif a=="ok" and self.t>.25:self.transit(self.choice==0)
         elif m == "route":
             n = len(self.route)
             if a in ("left", "up"):
@@ -593,7 +739,7 @@ class App:
                 self.sfx("menu")
             elif a == "ok":
                 self.sfx("select")
-                self.next_stage()
+                self.launch()
         elif m == "win":
             if a in ("up", "down"):
                 self.win_i = 1 - self.win_i
@@ -644,6 +790,8 @@ class App:
             g = self.g
             entering = g.state=="warn"
             g.update(dt, self.pad.inputs())
+            for e in g.enemies:
+                if e.awake:orbit.record(self,"SPECIES",e.kind)
             if entering and g.state=="boss":
                 self.store.save()
             if g.state in ("warn", "boss"):
@@ -651,7 +799,12 @@ class App:
             if g.over:
                 self.finish_run()
             elif g.done:
-                self.stage_cleared()
+                if g.site:survey.finish(self)
+                else:self.stage_cleared()
+        elif m=="flight":
+            self.pad.poll(dt)
+            self.flight.update(dt,self.pad.inputs())
+        elif m=="travel" and self.t>=2.75:self.arrive()
         elif m=="hangar":
             self.pad.poll(dt)
             self.update_hangar()
@@ -701,10 +854,19 @@ class App:
         c = self.canvas
         m = self.mode
         f = self.r.fonts
-        if m in ("run", "pause") and self.g:
-            self.r.draw_world(c, self.g)
-            self.r.draw_entities(c, self.g)
-            self.r.draw_hud(c, self.g)
+        if m=="rift":beyond.draw_rift(self,c)
+        elif m in ("story","discovery"):beyond.draw_story(self,c)
+        elif m=="beacon":survey.offer(self,c)
+        elif m in ("report","travel","signal","logbook","route"):
+            getattr(orbit,"chart" if m=="route" else m)(self,c)
+        elif m in ("run", "pause","flight") and self.g:
+            if m=="flight" or (m=="pause" and self.resume_mode=="flight"):
+                self.flight.draw(c)
+            else:
+                self.r.draw_world(c, self.g)
+                self.r.draw_entities(c, self.g)
+                self.r.draw_hud(c, self.g)
+                if self.g.site:self.g.site.draw(c,self.g,f)
             if m == "pause":
                 ov = pygame.Surface((CW, CH), pygame.SRCALPHA)
                 ov.fill((0, 0, 0, 150))
@@ -720,7 +882,7 @@ class App:
         pygame.display.flip()
 
     def draw_backdrop(self,c):
-        if self.mode not in ("title","hangar"):
+        if self.mode not in ("title","hangar","perk"):
             cabinet.backdrop(self,c)
 
     def draw_title(self,c):
@@ -779,23 +941,28 @@ class App:
     def draw_perk(self, c):
         f = self.r.fonts
         run = self.run
-        f.text(c, "BOSS DOWN - CHOOSE YOUR UPGRADE", 16, render.YELLOW, (CW // 2, 24), "tc")
+        name,_ = orbit.orbit(self,c,self.last_biome)
+        f.text(c,"CHOOSE YOUR UPGRADE",20,cabinet.GOLD,(32,19))
+        f.text(c,"IN ORBIT  /  "+name+"  /  "+BIOMES[self.last_biome]["name"],10,cabinet.ICE,(33,52))
+        orbit.ship(c,842+26*math.sin(self.t*.52),43+5*math.sin(self.t*1.4),cabinet.ICE,self.t,1.95)
         n = run.n
         for i in range(2):
             if i >= n:
                 continue
             st = self.perk_state[i]
             w = 440 if n == 2 else 520
-            x = 30 + i * 460 if n == 2 else (CW - w) // 2
+            x = 30 + i * 460 if n == 2 else 30
             col = render.PCOL[i]
-            f.text(c, "PLAYER %d" % (i + 1), 16, col, (x + w // 2, 70), "tc")
+            c.fill(cabinet.INK,(x+w//2-77,77,154,25))
+            f.text(c, "PLAYER %d" % (i + 1), 16, col, (x + w // 2, 82), "tc")
             for k, key in enumerate(st["choices"]):
                 name, desc, mx = engine_perk(key)
                 y = 110 + k * 112
                 sel = k == st["cur"] and not st["done"]
                 picked = st["done"] and st["pick"] == key
                 accent = cabinet.GOLD if sel else render.GREEN if picked else col
-                cabinet.panel(c,(x,y,w,100),accent)
+                orbit.pane(c,x,y,w,100)
+                pygame.draw.rect(c,accent,(x,y,w,100),1)
                 if sel or picked:
                     c.fill(accent,(x+2,y+2,6,96))
                     pygame.draw.rect(c,accent,(x,y,w,100),2)
@@ -808,47 +975,14 @@ class App:
             if st["done"]:
                 f.text(c, "READY", 16, render.GREEN, (x + w // 2, 455), "tc")
             else:
-                f.text(c, "UP/DOWN THEN FIRE", 8, render.GREY, (x + w // 2, 455), "tc")
+                f.text(c, "UP/DOWN THEN FIRE", 10, cabinet.WHITE, (x + w // 2, 455), "tc")
 
-    def draw_route(self, c):
-        f = self.r.fonts
-        run = self.run
-        f.text(c, "STAGE %d COMPLETE" % run.stage, 24, render.YELLOW, (CW // 2, 30), "tc")
-        f.text(c, "CHOOSE YOUR NEXT DESTINATION", 16, render.WHITE, (CW // 2, 74), "tc")
-        n = len(self.route)
-        w = 280
-        gap = 20
-        x0 = (CW - (n * w + (n - 1) * gap)) // 2
-        for k, (biome, boss, mode) in enumerate(self.route):
-            x = x0 + k * (w + gap)
-            sel = k == self.route_i
-            P = BIOMES[biome]
-            cabinet.panel(c,(x,130,w,300),cabinet.GOLD if sel else cabinet.ICE)
-            pre = pygame.transform.scale(art.sky(biome), (w - 8, 150))
-            c.blit(pre, (x + 4, 134))
-            lay = pygame.transform.scale(art.layer(biome, 1), (w - 8, 90))
-            c.blit(lay, (x + 4, 194))
-            pygame.draw.rect(c, P["rock"][0], (x + 4, 270, w - 8, 14))
-            pygame.draw.rect(c, P["cap"], (x + 4, 270, w - 8, 4))
-            pygame.draw.rect(c, render.YELLOW if sel else (70, 74, 110), (x, 130, w, 300), 4 if sel else 2)
-            f.text(c, P["name"], 16, render.YELLOW if sel else render.WHITE, (x + w // 2, 300), "tc")
-            f.text(c, "BOSS", 8, render.GREY, (x + w // 2, 340), "tc")
-            f.text(c, bosses.NAMES[boss], 16, (255, 120, 160), (x + w // 2, 360), "tc")
-            creature = max(P["pool"], key=P["pool"].get)
-            c.blit(cabinet.large(creature,int(self.t*6)%2,2),(x+164,193))
-            if sel:
-                cabinet.stripe(c,x,108,114,cabinet.GOLD)
-                f.text(c,"TARGET",10,cabinet.INK,(x+29,118),shadow=False)
-            hint = "FINAL BOSS" if boss == "overmind" else hazards.EVENTS[biome][0]
-            f.text(c, "GAUNTLET" if mode=="gauntlet" else "RUN", 10,
-                   render.CYAN, (x+w//2, 147), "tc")
-            f.text(c, hint, 10, render.YELLOW, (x + w // 2, 400), "tc")
-        f.text(c, "LEFT/RIGHT THEN FIRE", 8, render.GREY, (CW // 2, 470), "tc")
+
 
     def draw_win(self, c):
         f = self.r.fonts
         c.blit(art.cached("word",cabinet.logo),(212,38))
-        f.text(c, "THE OVERMIND IS DOWN!", 24, render.YELLOW, (CW // 2, 170), "tc")
+        f.text(c, "THE CHOIR IS FREE" if self.last_biome=="archive" else "THE OVERMIND IS DOWN!", 24, render.YELLOW, (CW // 2, 170), "tc")
         f.text(c, "SCORE %07d   STAGE %d" % (self.run.score, self.run.stage), 16, render.WHITE, (CW // 2, 215), "tc")
         self.menu_list(c, self.WIN_ITEMS, self.win_i, 290)
         f.text(c, "GO DEEPER KEEPS YOUR UPGRADES - THE HIVE HITS HARDER", 8, render.GREY, (CW // 2, 400), "tc")

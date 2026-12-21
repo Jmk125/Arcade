@@ -11,6 +11,8 @@ import bosses
 import encounter
 import spectacle
 import hazards
+import deep
+import landforms
 import enemies
 from defs import *
 
@@ -88,6 +90,7 @@ class Renderer:
                     key = ("rock", biome, top, var, left, right)
                     img = art.cached(key, lambda: art.rock_tile(biome, top, var, left, right, True))
                 elif t in ONEWAYS:
+                    if biome=='magma' and t==CRUMBLE:continue
                     key = ("plat", biome, t)
                     img = art.cached(key, lambda: art.platform_tile(biome, t, 0))
                 else:
@@ -119,21 +122,26 @@ class Renderer:
             cx += random.randint(-4, 4)
             cy += random.randint(-3, 3)
         biome = g.lv.biome
-        surf.blit(art.sky(biome), (0, 0))
-        # parallax strips (anchored to the bottom of the world so they sit behind the ground)
-        for which, k in ((0, .12), (1, .3)):
-            lay = art.layer(biome, which)
-            w, h = lay.get_size()
-            oy = int(LEVEL_H * TILE - cy - h - (60 if which == 0 else 0) - (LEVEL_H * TILE - 520) * (.55 if which == 0 else .8))
-            if biome == "rainforest":
-                oy = 0
-            elif BIOMES[biome]["bg"] == "cave":
-                oy = -int(cy * .3)
-            if oy+h<CH:
-                surf.fill(BIOMES[biome]["near" if which else "far"],(0,oy+h,CW,CH-oy-h))
-            ox = -int((cx+getattr(g.boss,"scroll",0))*k) % w
-            for dx in (ox - w, ox):
-                surf.blit(lay, (dx, oy))
+        if biome in deep.WORLDS:
+            deep.background(surf,g,cx,cy)
+        else:
+            surf.blit(art.sky(biome), (0, 0))
+            # parallax strips (anchored to the bottom of the world so they sit behind the ground)
+            for which, k in ((0, .12), (1, .3)):
+                lay = art.layer(biome, which)
+                w, h = lay.get_size()
+                oy = int(LEVEL_H * TILE - cy - h - (60 if which == 0 else 0) - (LEVEL_H * TILE - 520) * (.55 if which == 0 else .8))
+                if biome == "rainforest":
+                    oy = 0
+                elif BIOMES[biome]["bg"] == "cave":
+                    oy = -int(cy * .3)
+                if oy+h<CH:
+                    surf.fill(BIOMES[biome]["near" if which else "far"],(0,oy+h,CW,CH-oy-h))
+                ox = -int((cx+getattr(g.boss,"scroll",0))*k) % w
+                for dx in (ox - w, ox):
+                    surf.blit(lay, (dx, oy))
+        if g.site:g.site.scenery(surf,g)
+        landforms.draw(surf,g,cx,cy)
         # tiles
         if g.tile_dirty:                                  # a bridge fell / a stone regrew / a door shut
             for tx, ty in g.tile_dirty:
@@ -159,6 +167,8 @@ class Renderer:
             x, y = int(L.x - cx), int(L.y - cy)
             if -200 < x < CW:
                 pc = BIOMES[biome]["plat"]
+                if isinstance(L,deep.Raft):
+                    surf.blit(landforms.span("fracture",L.w//TILE,ONEWAY),(x,y+6))
                 pygame.draw.rect(surf, INK, (x - 1, y - 1, L.w + 2, 16))
                 pygame.draw.rect(surf, art.sh(pc, 1.1), (x, y, L.w, 8))
                 pygame.draw.rect(surf, art.sh(pc, 1.5), (x, y, L.w, 2))
@@ -186,6 +196,8 @@ class Renderer:
             if x < -80 or x > CW + 80:
                 continue
             self.draw_enemy(surf, e, x, y, t)
+            if getattr(e,"frozen",False):
+                pygame.draw.polygon(surf,CYAN,[(x-27,y),(x-24,y-42),(x+5,y-57),(x+26,y-32),(x+23,y)],4)
         if g.boss:
             if g.boss.state=="intro" or g.boss.dead:
                 spectacle.draw(surf,g,cx,cy,t)
@@ -193,7 +205,7 @@ class Renderer:
                 g.boss.draw(surf,cx,cy,t)
                 encounter.draw(surf,g.boss,cx,cy,t)
         for p in g.players:
-            if p.alive and p.i not in getattr(g.boss,"trapped",{}):
+            if p.alive and not (g.state=='clear' and g.st_t>3.54) and p.i not in getattr(g.boss,"trapped",{}):
                 self.draw_player(surf, p, cx, cy, t)
         # bullets
         for b in g.bullets:
@@ -249,11 +261,23 @@ class Renderer:
                     r = int(g.t*26+i*7)%11
                     if r<5:
                         pygame.draw.arc(surf,(138,218,203),(x-r,y-2,2*r+2,4),3.2,6.2)
+        if g.biome=="hollow":deep.lighting(surf,g,cx,cy)
         hazards.draw(surf,g)
+        if g.state=='clear' and g.st_t>2.52:
+            import orbit
+            orbit.lift_off(surf,g,cx,cy)
         for f in g.floaters:
             self.fonts.text(surf, f[2], 8, f[3], (int(f[0] - cx), int(f[1] - cy)), "tc")
 
     def draw_enemy(self, surf, e, x, y, t):
+        if getattr(e,"spiderling",False):
+            for side in (-1,1):
+                for i in range(4):
+                    u=x+side*(12+i*4)
+                    pygame.draw.lines(surf,INK,False,[(x,y-16),(u,y-31+i*3),(u+side*4,y-4)],4)
+            pygame.draw.circle(surf,(103,46,95),(x,y-16),16)
+            for i in (-1,1):pygame.draw.circle(surf,YELLOW,(x+6*i,y-17),4)
+            return
         k = e.kind
         fr = int(t * 8 + e.t) % 2
         hurt = e.hurt > 0
@@ -383,6 +407,7 @@ class Renderer:
             else:
                 for k in range(3):
                     surf.fill(YELLOW if k<p.wl else (58,69,97),(x+193+k*10,40,7,9))
+        if g.site:return
         cabinet.panel(surf,(343,9,274,47),cabinet.GOLD)
         f.text(surf,f"STAGE {g.stage:02}   LIVES {run.lives}",12,cabinet.GOLD,(480,23),"mc")
         f.text(surf,BIOMES[g.biome]["name"]+(" / GAUNTLET" if g.mode=="gauntlet" else ""),10,WHITE,(480,42),"mc")
@@ -418,5 +443,8 @@ class Renderer:
         elif g.state == "clear":
             if g.st_t > 2.8:
                 f.text(surf, "STAGE CLEAR", 24, YELLOW, (CW // 2, 200), "tc")
+        if g.biome=="hollow" and g.state=="play" and 2.4<g.t<7.5:
+            surf.fill(INK,(260,67,440,28))
+            f.text(surf,"SHOOT GOLD CRACKS TO OPEN SKYLIGHTS",11,YELLOW,(480,76),"tc")
         if g.banner:
             f.text(surf, g.banner[0], 24, YELLOW, (CW // 2, 100), "tc")

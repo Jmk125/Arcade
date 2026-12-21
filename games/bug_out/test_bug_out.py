@@ -548,10 +548,80 @@ class BossMechanicsTests(unittest.TestCase):
         self.assertGreater(b.exposed,0)
 
 
+class WildBossTests(unittest.TestCase):
+    def arena(self,kind):
+        biome = "rainforest" if kind in ("hollow","huntsman","stalker") else "isles"
+        g = make_game(biome,kind,n=1)
+        g.cam_x,g.state = g.max_cam,"boss"
+        g.boss = b = bosses.make(kind,g)
+        b.go("idle")
+        p = g.players[0]
+        p.x,p.y = b.ax0+250,b.floor
+        return g,b,p
+
+    def test_ride_and_detach(self):
+        g,b,p = self.arena("skybreaker")
+        b.tick(g,0)
+        lift = b.decks[2]
+        p.x,p.y = lift.x+52,lift.y-1
+        p.vy = 100
+        g.phys_move(p,1/60,engine.PW,engine.PH)
+        for j in range(390):
+            for a in b.decks:
+                a.update(1/60)
+            p.vy = 34
+            g.phys_move(p,1/60,engine.PW,engine.PH)
+            self.assertIs(p.rider,lift)
+            self.assertAlmostEqual(p.x,lift.x+52)
+            b.update(g,1/60)
+        b.hurt(g,"gun2",999)
+        self.assertIn(lift,g.lifts)
+        b.update(g,1.4)
+        self.assertNotIn(lift,g.lifts)
+        self.assertIsNone(p.rider)
+
+    def test_root_and_web(self):
+        g,b,p = self.arena("hollow")
+        p.inv=0
+        b.cycle=1
+        b.strike(g,p.x,p.cy)
+        self.assertIn(p.i,b.trapped)
+        g,b,p = self.arena("huntsman")
+        b.strike(g,p.x,p.cy)
+        self.assertLess(b.control(g,p,dict(mx=1),.01)["mx"],1)
+        b.cool=4  # Isolate expiry from a second web attack.
+        b.update(g,2)
+        self.assertEqual(b.control(g,p,dict(mx=1),.01)["mx"],1)
+
+    def test_pull_and_dive(self):
+        g,b,p = self.arena("stalker")
+        b.strike(g,p.x,p.cy)
+        self.assertGreater(b.force(p),0)
+        b.hurt(g,"body",1)
+        self.assertGreater(b.flash_until,b.t)
+        g,b,p = self.arena("roc")
+        b.hp=b.mhp*.2
+        b.cycle=2
+        b.cool=0
+        b.tick(g,.1)
+        for second in (True,False):
+            b.update(g,1.4)
+            self.assertEqual(b.contact_on(),second)
+
+    def test_vortex_cleanup(self):
+        g,b,p = self.arena("architect")
+        b.hp=b.mhp*.2
+        b.tick(g,.1)
+        self.assertEqual(len(b.decks),4)
+        self.assertGreater(b.force(p),0)
+        b.die(g)
+        self.assertTrue(all(a not in g.lifts for a in b.decks))
+
+
 class BossTests(unittest.TestCase):
     def test_expansion_rifle_damage_paths(self):
         """Script positioning and aim, but exercise real muzzle, bullet and hit logic."""
-        self.assertEqual(len(bosses.BOSS_CLASSES),20)
+        self.assertEqual(len(bosses.BOSS_CLASSES),30)
         for k in bosses.NEW:
             biome=next(key for key,p in BIOMES.items() if k in p["bosses"])
             g=make_game(biome,k,n=1)
@@ -707,6 +777,10 @@ class RunFlowTests(unittest.TestCase):
             app.draw()
         app.g.done = True
         app.update(1 / 60)
+        self.assertEqual(app.mode,"report")
+        app.t=3
+        app.draw()
+        app.menu_action("ok")
         self.assertEqual(app.mode, "perk")
         for i in range(2):
             app.pad.pressed[i] = {a: a == "fire" for a in main.ACTIONS}
@@ -717,6 +791,8 @@ class RunFlowTests(unittest.TestCase):
         self.assertTrue(all(st["done"] for st in app.perk_state))
         first = app.route[0][:2]
         app.menu_action("ok")
+        self.assertEqual(app.mode,"travel")
+        app.update(2.8)
         self.assertEqual(app.mode, "run")
         self.assertEqual(app.g.stage, 2)
         self.assertEqual((app.g.biome, app.g.boss_kind), first)
@@ -846,12 +922,315 @@ class HorizontalRoutes(unittest.TestCase):
             app.mode = "route"
             app.draw()
             app.menu_action("ok")
+            if app.mode in ("signal","beacon"):app.menu_action("back")
+            if app.mode=="flight":app.goto("travel")
+            app.update(2.8)
             self.assertFalse(app.g.vertical)
             self.assertEqual(app.g.mode, app.route[i][2])
             app.draw()
             app.g.state="boss"
             app.g.boss=bosses.make(app.g.boss_kind,app.g)
             app.draw()
+
+
+class ExpeditionTests(unittest.TestCase):
+    def setUp(self):
+        import flight,orbit
+        self.a=a=main.App(windowed=True)
+        a.store.save=lambda:None
+        a.store.log={}
+        a.store.settings["players"]=2
+        a.start_run()
+        a.begin_route()
+        self.flight=flight
+        self.orbit=orbit
+
+    def test_distress_choices(self):
+        a=self.a
+        a.flight_due=99
+        for i in range(6):
+            a.signal_i=i
+            a.choice=0
+            a.goto("signal")
+            a.t=1
+            a.draw()
+            a.menu_action("ok")
+            self.assertEqual(a.mode,"flight" if i in (3,5) else "travel")
+        self.assertEqual(len(a.store.log["SIGNALS"]),6)
+        self.assertEqual(len(a.store.log["ARTIFACTS"]),3)
+        self.assertEqual(a.run.lives,4)
+        self.assertIsNotNone(a.flight.boss)
+        for p in a.run.players:
+            self.assertEqual(p.perks["ward"],1)
+            self.assertEqual(p.perks["dmg"],1)
+            self.assertEqual(p.wl,3)
+
+    def test_sectors_and_pause(self):
+        a=self.a
+        for k in range(7):
+            a.goto("flight")
+            f=a.flight=self.flight.Flight(a,k)
+            a.handle(pygame.event.Event(pygame.KEYDOWN,key=pygame.K_ESCAPE))
+            self.assertEqual(a.mode,"pause")
+            a.menu_action("back")
+            self.assertEqual(a.mode,"flight")
+            for j in range(1990):
+                for p in f.pilots:p.inv=5
+                f.update(1/30,[dict(mx=0,my=0,fire=True)]*2)
+                if j==222:a.draw()
+                if a.mode!="flight":break
+            self.assertEqual(a.mode,"travel")
+        self.assertEqual(a.store.log["survived"],7)
+        self.assertEqual(len(a.store.log["CROSSINGS"]),7)
+        a.update(3)
+        self.assertEqual(a.run.stage,2)
+        self.assertGreater(a.distance,0)
+
+    def test_space_boss_damage_paths(self):
+        a=self.a
+        for k in range(5):
+            a.goto("flight")
+            f=a.flight=self.flight.Flight(a,k,k)
+            f.t=46.98
+            for j in range(3600):
+                controls=[]
+                for p in f.pilots:
+                    p.inv=2
+                    target=next((v for v in f.parts[1:] if v.hp>0),f.parts[0] if f.parts else None)
+                    y=target.y if target else p.y
+                    controls.append(dict(mx=int(p.x<528),my=int(y>p.y+4)-int(y<p.y-4),fire=j%78!=77))
+                f.update(1/60,controls)
+                if j==120:a.draw()
+                if f.end:break
+            self.assertGreater(f.end,0,k)
+            f.update(2.1,controls)
+            self.assertIn(self.orbit.GIANTS[k],a.store.log["BOSSES"])
+
+    def test_coop_loss_and_charge(self):
+        a=self.a
+        f=self.flight.Flight(a,1)
+        p,q=f.pilots
+        f.pilot(p,dict(mx=0,my=0,fire=True),1.2)
+        f.pilot(p,dict(mx=0,my=0,fire=False),.01)
+        self.assertEqual(f.shots[-1].dmg,11)
+        a.run.lives=0
+        p.hp=q.hp=1
+        p.inv=q.inv=0
+        f.damage(p)
+        self.assertFalse(f.end)
+        f.damage(q)
+        self.assertLess(f.end,0)
+
+    def test_log_roundtrip(self):
+        import tempfile
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder,patch.object(main,"SAVE",os.path.join(folder,"log.json")):
+            store=main.Store()
+            store.log={"distance":42,"ARTIFACTS":["AEGIS"]}
+            store.save()
+            self.assertEqual(store.log,main.Store().log)
+
+    def test_starfield_wrap(self):
+        for seed in range(len(self.orbit.SECTORS)):
+            sky=self.orbit.stars(seed)
+            w,h=sky.get_size()
+            # Sparse bright stars may differ. A step across the dust band
+            # would affect a large fraction of the rows.
+            jumps=sum(abs(sky.get_at((0,y)).b-sky.get_at((w-1,y)).b)>10 for y in range(h))
+            self.assertLess(jumps,h*.06,seed)
+
+    def test_all_landing_surfaces_render(self):
+        import landforms
+        for biome in BIOMES:
+            for kind in ONEWAYS:
+                for n in (1,5,20):
+                    self.assertEqual(landforms.span(biome,n,kind).get_width(),n*TILE)
+
+    def test_magma_stone_carries_player(self):
+        g=make_game("magma","tank",stage=4)
+        p=g.players[0]
+        p.x,p.y,p.vx,p.vy=176,320,0,0
+        g.lv.set(5,10,CRUMBLE)
+        for _ in range(30):
+            p.vy=34
+            g.phys_move(p,1/60,8,34)
+            g.update_tiles(1/60)
+        self.assertGreater(p.y,330)
+        self.assertTrue(p.ground)
+        g.update_tiles(.5)
+        self.assertEqual(g.lv.tile(5,10),AIR)
+
+
+class BeyondTests(unittest.TestCase):
+    def setUp(self):
+        import beyond,survey
+        from unittest.mock import patch
+        self.patch=patch
+        self.b=beyond
+        self.s=survey
+        a=self.a=main.App(windowed=True)
+        a.store.save=lambda:None
+        a.store.log={}
+        a.store.settings["players"]=1
+        a.start_run()
+        a.run.stage=3
+        a.signal_i=None
+        a.flight_due=99
+        a.explore.seed(299)
+
+    def chart(self,key):
+        with self.patch.object(self.b,"roll",return_value=key):
+            self.a.begin_route()
+            self.a.draw()
+
+    def test_rare_draw_intervals(self):
+        from collections import Counter
+        class Ticket:
+            def randrange(self,n):return self.value
+        r=Ticket()
+        counts=Counter()
+        for r.value in range(10000):counts[self.b.roll(r)]+=1
+        for key,weight in self.b.CHANCES:
+            self.assertEqual(counts[key],weight)
+        self.assertEqual(counts["FUTURE ECHO"],15)
+
+    def test_solar_cover_and_ice(self):
+        import deep
+        g=make_game("array","wall")
+        p=g.players[0]
+        p.x,p.y=80,480
+        self.assertFalse(deep.sheltered(g,p))
+        g.lv.set(2,10,ONEWAY)
+        self.assertTrue(deep.sheltered(g,p))
+        g=make_game("rogue","cryo",n=1)
+        e=enemies.Enemy("crawler",700,480,None,1)
+        g.enemies=[e]
+        g.update_enemies(.02)
+        self.assertTrue(e.frozen)
+        g.players[0].x=510
+        g.update_enemies(.02)
+        self.assertTrue(e.thawed)
+
+    def test_sightings(self):
+        a=self.a
+        for key,_ in self.b.CHANCES:
+            a.store.log={}
+            self.chart(key)
+            self.assertEqual(a.anomaly,key)
+            self.assertIn(key,a.store.log["SIGHTINGS"])
+            if key=="THE OBSERVER":
+                for _ in range(4):self.chart(None)
+                self.assertIn("OBSERVERS REPLY",a.store.log["SIGHTINGS"])
+            if key in ("FOURTH PLANET","BLACK HOLE"):
+                a.route_i=3
+                a.draw()
+                a.menu_action("ok")
+                if key=="BLACK HOLE":
+                    a.draw()
+                    self.assertEqual(a.mode,"rift")
+                    a.menu_action("back")
+                    self.assertEqual(a.mode,"route")
+                    a.route_i=3
+                    a.menu_action("ok")
+                    a.menu_action("up")
+                    a.menu_action("ok")
+                    self.assertEqual(a.mode,"travel")
+        a.run.stage=11
+        self.chart("FOURTH PLANET")
+        self.assertEqual(a.route,[("core","overmind","run")])
+
+    def test_site_paths(self):
+        from types import SimpleNamespace
+        a=self.a
+        for i,key in enumerate(self.b.SITES):
+            a.choice=0
+            a.site_i=i
+            a.goto("beacon")
+            a.t=1
+            a.draw()
+            a.menu_action("ok")
+            self.assertEqual(a.mode,"run")
+            g=a.g
+            p=g.players[0]
+            site=g.site
+            for j in range(1100):
+                p.inv=5
+                a.update(.05)
+                if a.mode!="run":break
+                if site.target:
+                    x,y,_=site.target
+                    if i in (1,3):site.hit(g,SimpleNamespace(x=x,y=y,dmg=10))
+                    else:p.x,p.y=x,y+17
+                if i==7 and g.enemies:g.kill_enemy(g.enemies[0],p)
+                if j==36:a.draw()
+            self.assertEqual(a.mode,"discovery",key)
+            self.assertIn(key,a.store.log["DISCOVERIES"])
+            self.assertEqual(a.run.stage,3)
+            a.draw()
+            a.t=1
+            a.menu_action("ok")
+            self.assertEqual(a.mode,"travel")
+        self.assertEqual(len(a.store.log["THE CHOIR"]),5)
+
+    def test_failed_detour(self):
+        a=self.a
+        self.s.start(a,1)
+        a.g.site.left=.01
+        a.update(.02)
+        self.assertEqual(a.mode,"discovery")
+        self.assertNotIn("THE CHOIR",a.store.log)
+        self.assertNotIn("DISCOVERIES",a.store.log)
+
+    def test_archive_unlock_and_ending(self):
+        a=self.a
+        for i in range(5):
+            self.chart(None)
+            self.assertEqual(len(a.route),3)
+            self.b.note(a)
+        a.start_run()
+        self.chart(None)
+        self.assertEqual(a.route[3],("archive","curator","run"))
+        a.route_i=3
+        a.menu_action("ok")
+        a.update(3)
+        self.assertEqual(a.g.boss_kind,"curator")
+        a.g.done=True
+        a.update(.02)
+        a.t=1
+        a.menu_action("ok")
+        self.assertEqual(a.mode,"story")
+        a.draw()
+        a.t=1
+        a.menu_action("ok")
+        self.assertEqual(a.mode,"win")
+        a.draw()
+        self.assertIn("RELEASE",a.store.log["THE CHOIR"])
+
+    def test_shafts(self):
+        import deep
+        from types import SimpleNamespace
+        g=make_game("hollow","eater")
+        g.cam_x=g.max_cam
+        x=g.max_cam+160
+        self.assertFalse(g.shafts[x])
+        self.assertTrue(deep.shoot(g,SimpleNamespace(x=x,y=g.cam_y+81,vy=-300)))
+        self.assertTrue(deep.lit(g,x))
+        g.state="play"
+        g.t=18
+        self.assertFalse(deep.lit(g,x))
+
+    def test_render_orbits_and_log(self):
+        a=self.a
+        for i in range(len(main.orbit.PAGES)):
+            a.log_i=i
+            a.goto("logbook")
+            a.draw()
+        for b in ("rogue","array","archive","fracture","hollow"):
+            a.start_stage(b,BIOMES[b]["bosses"][0])
+            a.draw()
+            a.goto("report")
+            a.t=2
+            a.draw()
 
 
 if __name__ == "__main__":

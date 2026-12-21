@@ -123,12 +123,12 @@ def title(a,c):
     values={'PLAYERS':('SOLO','2P CO-OP')[cfg['players']-1],
             'START GUN':WEAPONS[gun]['name'],'DIFFICULTY':DIFFS[cfg['diff']],'VOLUME':str(cfg['volume'])}
     for i,item in enumerate(a.TITLE_ITEMS):
-        y=185+i*35
+        y=185+i*31
         selected=i==a.i
         if selected:
             stripe(c,32,y,518,GOLD)
         else:
-            c.fill((17,28,52) if i%2 else (22,36,64),(32,y,518,31))
+            c.fill((17,28,52) if i%2 else (22,36,64),(32,y,518,29))
         f(c,item,16,INK if selected else WHITE,(68,y+15),'ml',False)
         if item in values:
             val=values[item]

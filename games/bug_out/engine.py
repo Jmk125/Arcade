@@ -5,6 +5,8 @@ import random
 import bosses
 import hazards
 import enemies
+import landforms
+import deep
 import levelgen
 import weapons
 from defs import *
@@ -173,6 +175,7 @@ class Game:
         self.t = 0.0
         self.shake = 0.0
         self.state, self.st_t = "intro", 0.0
+        self.site = None
         self.boss = None
         self.cam_x = 0.0
         self.cam_y = 0.0
@@ -181,6 +184,14 @@ class Game:
         self.over = False
         self.done = False
         self.kills = 0
+        self.stats = [dict(kills=0,damage=0,taken=0,shots=0,hits=0,boss=0,pickups=0,deaths=0,start=p.score) for p in self.players]
+        self.crystals = {}
+        if biome=="cavern":
+            for x in range(17,self.lv.arena_x0-6,21):
+                row=self.lv.floor_row(x)
+                if row and row>6 and all(self.lv.tile(i,row-3)==AIR for i in range(x+1,x+5)):
+                    self.crystals[x,row-3]=(x*TILE+16,row*TILE-24,0)
+        deep.setup(self)
         self.banner = None
         sx, sy = self.lv.start
         for i, p in enumerate(self.players):
@@ -267,6 +278,9 @@ class Game:
         return self.cam_x - m < x < self.cam_x + CW + m and self.cam_y - m < y < self.cam_y + CH + m
 
     # ---- physics shared by players, ground enemies and items ----
+    def sink_depth(self,x,y):
+        return min(24,self.timers.get((x,y),(None,0))[1]*28)
+
     def phys_move(self, o, dt, hw, h, drop=False):
         lv = self.lv
         if o.rider is not None:
@@ -299,15 +313,22 @@ class Game:
         if o.vy >= 0:
             landed = False
             for r in range(int(y0 // TILE), int(ny // TILE) + 1):
-                top = r * TILE
-                if top < y0 - .01 or top > ny + .001:
-                    continue
-                for tx in range(x0, x1 + 1):
-                    t = lv.tile(tx, r)
-                    if t == SOLID or (t in ONEWAYS and not drop):
-                        ny, landed = top, True
-                        if t in (BRIDGE, CRUMBLE) and (tx, r) not in self.timers:
-                            self.timers[(tx, r)] = [t, 0.0]
+                for tx in range(x0,x1+1):
+                    t=lv.tile(tx,r)
+                    top=r*TILE
+                    sinking=self.biome=="magma" and t==CRUMBLE
+                    if sinking:
+                        top+=self.sink_depth(tx,r)
+                    # A sinking slab may have moved down since the last tick.
+                    if top<y0-.01 or top>ny+(.01 if not sinking else 2):
+                        continue
+                    if t==SOLID or (t in ONEWAYS and not drop):
+                        ny,landed=top,True
+                        if t in (BRIDGE,CRUMBLE) and (tx,r) not in self.timers:
+                            self.timers[tx,r]=[t,0.]
+                            if sinking:
+                                for adj in (tx-1,tx+1):
+                                    if lv.tile(adj,r)==CRUMBLE:self.timers.setdefault((adj,r),[t,0.])
                         break
                 if landed:
                     break
@@ -352,6 +373,7 @@ class Game:
         if killer is not None:
             killer.score += pts
             killer.kills += 1
+            self.stats[killer.i]['kills']+=1
             killer.kill_ctr += 1
             self.add_score(pts)
             if killer.perks.get("medic") and killer.kill_ctr >= 30:
@@ -382,6 +404,7 @@ class Game:
     def damage_enemy(self, e, dmg, owner=None):
         if e.invuln or e.dead:
             return False
+        if owner in (0,1):self.stats[owner]['damage']+=min(max(0,e.hp),dmg)
         e.hp -= dmg
         e.hurt = .07
         if e.hp <= 0:
@@ -395,6 +418,7 @@ class Game:
         if not p.alive or (not pit and (p.inv > 0 or p.barrier > 0)):
             return
         if not pit:
+            self.stats[p.i]['taken']+=1
             p.armor -= 1
         if pit or p.armor <= 0:
             self.kill_player(p)
@@ -407,6 +431,7 @@ class Game:
             self.shake = .15
 
     def kill_player(self, p):
+        self.stats[p.i]['deaths']+=1
         if isinstance(self.boss,bosses.Encounter):
             self.boss.trapped.pop(p.i,None)
         p.alive = False
@@ -454,6 +479,7 @@ class Game:
         return False
 
     def give_item(self, p, it):
+        self.stats[p.i]['pickups']+=1
         k = it.kind
         if k in WEAPONS:
             if p.weapon == k:
@@ -553,7 +579,7 @@ class Game:
             p.rolling = False
         if p.jbuf > 0 and not p.prone:
             if p.coyote > 0:
-                p.vy = JUMP_V
+                p.vy = JUMP_V * (1.13 if self.biome=='jungle' and self.on_oneway(p) else 1)
                 p.ground = False
                 p.rider = None
                 p.coyote = p.jbuf = 0
@@ -568,13 +594,30 @@ class Game:
                 self.sfx("jump", .5)
         if not inp["jump"] and p.vy < -260 and p.rolling:
             p.vy = -260
-        p.vy = min(900, p.vy + GRAV * dt)
+        gravity = GRAV
+        if self.biome=="hollow":gravity*=.83
+        if self.biome=="fracture" and self.weather.phase=="active":gravity*=.76+.2*math.sin(self.t*3)
         wind = self.weather.push(p,lock)
+        if self.state=="boss" and isinstance(self.boss,bosses.WildBoss) and self.boss.state!="intro" and not self.boss.dead:
+            wind += self.boss.force(p)
+            if isinstance(self.boss,bosses.Architect) and abs(p.x-self.boss.field)<92:
+                gravity *= .62
+        p.vy = min(900, p.vy + gravity * dt)
         p.vx += wind
         self.phys_move(p, dt, PW, 18 if p.prone else PH, p.drop > 0)
         p.vx -= wind
         if p.ground:
             p.rolling = False
+        if p.ground and self.biome in ("wreck","frozen"):
+            col,row=int(p.x//TILE),int(p.y//TILE)
+            if self.lv.tile(col,row)==ONEWAY:
+                if self.biome=="wreck":
+                    while col>0 and self.lv.tile(col-1,row)==ONEWAY:col-=1
+                    if landforms.live(self,col,row) and (self.t+col*.4+row)%9>8.65:self.hurt_player(p)
+                elif self.state=="play" and col<self.lv.arena_x0:
+                    self.lv.set(col,row,CRUMBLE)
+                    self.tile_dirty.add((col,row))
+                    self.timers[col,row]=[CRUMBLE,0]
         p.step += abs(p.vx) * dt / 22
         # keep inside the scrolling screen
         if p.x < self.cam_x + 12:
@@ -645,10 +688,17 @@ class Game:
 
     # ---- tiles that change ----
     def update_tiles(self, dt):
+        for key,(x,y,until) in list(self.crystals.items()):
+            if until and self.t>=until:
+                self.crystals[key]=(x,y,0)
+                for col in range(key[0]+1,key[0]+5):
+                    self.lv.set(col,key[1],AIR)
+                    self.tile_dirty.add((col,key[1]))
         for key in list(self.timers):
             kind, t = self.timers[key]
             t += dt
             lim = .55 if kind == CRUMBLE else .3
+            if self.biome=="magma" and kind==CRUMBLE:lim=.85
             if t >= lim and kind != "gone":
                 tx, ty = key
                 self.lv.set(tx, ty, AIR)
@@ -691,7 +741,9 @@ class Game:
         self.update_camera(dt)
         if self.state == "play":
             self.spawn_due()
-            if self.cam_x >= self.max_cam - 1:
+            if self.site:
+                self.site.update(self,dt)
+            elif self.cam_x >= self.max_cam - 1:
                 al = self.alive_players()
                 if al and min(p.x for p in al) > self.lv.arena_x0 * TILE - 10:
                     self.state, self.st_t = "warn", 0
@@ -702,7 +754,10 @@ class Game:
                 self.boss = bosses.make(self.boss_kind, self)
                 self.boss_start = True
                 self.run.encounter(self.biome,self.boss_kind)
+        if getattr(self,"irradiated",False) and self.state=="play":
+            self.weather.left=min(6,self.weather.left)
         self.weather.update(self,dt)
+        if self.bridges:deep.shift(self)
         self.update_tiles(dt)
         self.update_enemies(dt)
         if self.boss:
@@ -736,7 +791,7 @@ class Game:
             self.shake=.25
         if self.state == "clear" and self.st_t > 4.2:
             self.done = True
-        if all(p.out for p in self.players) and not self.done:
+        if all(p.out for p in self.players) and (self.site is not None or not self.done):
             self.over = True
 
     def update_enemies(self, dt):
@@ -750,12 +805,28 @@ class Game:
                     e.awake = True
                 else:
                     continue
+            if self.biome=="rogue" and e.kind in ("crawler","runner","hopper") and not getattr(e,"thawed",False):
+                if not any(abs(p.x-e.x)<255 for p in self.alive_players()):
+                    e.frozen=True
+                    continue
+                e.frozen=False
+                e.thawed=True
+                self.spark(e.x,e.cy,(117,218,250),13)
             enemies.THINK[e.kind](self, e, dt)
+            if self.shafts and e.kind in ("crawler","runner","hopper","flyer") and deep.lit(self,e.x):
+                x=min((u for u in self.shafts if self.shafts[u]),key=lambda u:abs(e.x-u))
+                e.vx=math.copysign(151,e.x-x)
+                e.x+=e.vx*dt
             if e.y > (self.lv.liquid_row * TILE + 40) or e.x < self.cam_x - 260:
                 e.dead = True
                 if hasattr(e, "parent"):
                     e.parent.kids = max(0, e.parent.kids - 1)
         self.enemies = [e for e in self.enemies if not e.dead]
+
+    def credit_hit(self,b):
+        if b.owner in (0,1) and "scored" not in b.hit:
+            self.stats[b.owner]["hits"]+=1
+            b.hit["scored"]=True
 
     def update_bullets(self, dt):
         keep = []
@@ -764,7 +835,16 @@ class Game:
         for b in self.bullets:
             if not weapons.step_bullet(self, b, dt):
                 continue
+            if self.site and self.site.hit(self,b):continue
+            if self.shafts and deep.shoot(self,b):continue
             dead = False
+            for key,(x,y,until) in self.crystals.items():
+                if not until and abs(x-b.x)<20 and abs(y-b.y)<23:
+                    self.crystals[key]=(x,y,self.t+5)
+                    for col in range(key[0]+1,key[0]+5):
+                        self.lv.set(col,key[1],ONEWAY)
+                        self.tile_dirty.add((col,key[1]))
+                    self.spark(x,y,(99,241,255),10)
             for e in self.enemies:
                 if e.dead or not e.awake:
                     continue
@@ -783,6 +863,7 @@ class Game:
                     if self.t < nxt:
                         continue
                     b.hit[id(e)] = self.t + (.12 if b.kind == "flame" else 99)
+                    self.credit_hit(b)
                     self.damage_enemy(e, b.dmg, b.owner)
                     if b.splash:
                         self.splash(b.x, b.y, b.splash, b.dmg * .5, b.owner, e)
@@ -807,7 +888,15 @@ class Game:
                             continue
                         b.hit[key] = self.t + (.12 if b.kind == "flame" else 99)
                         if boss.vulnerable(tag):
+                            before=boss.frac()*boss.mhp
+                            parts=getattr(boss,"parts",{})
+                            part=max(0,parts.get(tag,0))
                             boss.hurt(self, tag, b.dmg, b.owner)
+                            amount=max(0,before-boss.frac()*boss.mhp)+max(0,part-max(0,parts.get(tag,0)))
+                            self.credit_hit(b)
+                            if b.owner in (0,1):
+                                self.stats[b.owner]["boss"]+=amount
+                                self.stats[b.owner]["damage"]+=amount
                         else:
                             self.spark(b.x, b.y, (200, 200, 220), 3)
                         if b.splash:

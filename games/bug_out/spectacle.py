@@ -73,7 +73,47 @@ def draw(s,g,cx,cy,t):
                 s.blit(im,(box.x+i+force*v*cos(a),box.y+j+v*(force*sin(a)+950*v-135)),(i,j,26,26))
     if not death:
         v=(1-u)**2
-        if k=="mandible":
+        if k=="excavator":
+            pose(480*v,7*sin(t*55)*v)
+            spray(s,910,floor-90,u,GOLD,53,321)
+        elif k=="eater":
+            ring(s,x,y,491*v,CYAN)
+            pose(w=u,h=u,angle=360*v)
+        elif k=="sleeper":
+            pose(dy=v*480)
+            spray(s,x,floor,u,PURPLE,74,494)
+        elif k=="curator":
+            bands(9,lambda i:(v*520*cos(i),v*320*sin(i)))
+            ring(s,x,y,490*v,GOLD)
+        elif k=="hollow":
+            pose(dy=box.h*v/2,h=1-v)
+            for side in (-1,1):
+                a=x+side*38
+                d.ellipse(s,LIME,(a-15,y-88,31,max(1,round(25*sin(pi*u)))))
+            spray(s,x,floor,u,LIME,42,284)
+        elif k=="huntsman":
+            drop=-(1-u)*365+abs(sin(3*pi*u))*65*(1-u)
+            d.line(s,WHITE,(x,0),(x,y+drop),3)
+            pose(dy=drop)
+        elif k=="stalker":
+            if u>.6 or int(u*16)%3==0:
+                pose(-275*v,-197*sin(pi*u))
+            for i in range(44):
+                a=x-275*v+160*sin(i*7)
+                h=y-197*sin(pi*u)+64*cos(i*7)
+                d.line(s,CYAN,(a,h),(a+3,h-11),2)
+        elif k=="roc":
+            pose(570*v,158*sin(2*pi*u)*v,1-.94*v,1-.94*v,28*v)
+            for j in range(3):ring(s,x,y,356*v+j*39,CYAN)
+        elif k=="skybreaker":
+            pose(dx=-1000*v,dy=-80*sin(pi*u))
+            spray(s,box.right-1000*v,y,u,GOLD,34,193)
+        elif k=="architect":
+            pose(w=u,h=u,angle=360*v)
+            for i in range(6):
+                a=i*pi/3+t
+                ring(s,x+520*v*cos(a),y+330*v*sin(a),36*(1-u),PURPLE)
+        elif k=="mandible":
             pose(450*v,-85*abs(sin(u*pi*2))*v)
             spray(s,x+450*v+68,floor,u,GOLD,22,108)
         elif k=="spore":
@@ -161,7 +201,52 @@ def draw(s,g,cx,cy,t):
 
     # The second impact lands at 1.12 seconds, just before the final break.
     v=clamp((u-.42)/.58)
-    if k=="mandible":
+    if k=="excavator":
+        shards(u,195)
+        spray(s,x,y,u,FIRE,70,407)
+    elif k=="eater":
+        pose(w=(1-u)**3,h=(1-u)**3,angle=620*u)
+        for i in range(12):
+            d.line(s,CYAN,(x,y),(x+920*v*cos(i*pi/6),y+920*v*sin(i*pi/6)),max(1,int(8*(1-u))))
+    elif k=="sleeper":
+        bands(28,lambda i:(54*sin(i)*u,740*u*u))
+        spray(s,x,y,u,PURPLE,82,430)
+    elif k=="curator":
+        split(614*v,-270*v)
+        for j in range(5):ring(s,x,y,816*u-j*108,GOLD)
+    elif k=="hollow":
+        split(420*u*u,600*u*u)
+        if u<.86:
+            a=x+172*sin(u*7)
+            h=y-265*sin(pi*u)
+            for i in range(7):
+                d.line(s,LIME,(a,h),(a+52*sin(i*5+t),h+61*cos(i*5+t)),5)
+            d.circle(s,RED,(a,h),26)
+        spray(s,x,y,u,LIME,47,341)
+    elif k=="huntsman":
+        if not v:d.line(s,WHITE,(x,0),(x,y),3)
+        pose(dy=860*v*v,w=1-.6*min(1,u*3),angle=-135*v)
+        spray(s,x,y,u,WHITE,31,162)
+    elif k=="stalker":
+        if v or int(t*15)%2:pose(dx=-320*u,dy=630*u*u,angle=264*u)
+        for i in range(3):spray(s,x-91*i,y+i*92,clamp(2*u-.38*i),LIME,27,258)
+    elif k=="roc":
+        pose(dx=223*sin(10*u),dy=698*u*u,w=1-u*.75,h=1-u*.75,angle=-740*u)
+        if u<.42:
+            d.lines(s,CYAN,False,[(x+223*sin(10*u)+j,y+23*sin(t*83+j)) for j in range(-200,201,20)],5)
+        spray(s,x,y,u,FIRE,55,407)
+    elif k=="skybreaker":
+        bands(24,lambda i:(v*67*sin(i),780*v*v+v*i*36))
+        for j in range(7):
+            spray(s,x+48*sin(j),box.bottom-36*j,clamp(2*u-j*.16),FIRE,22,172)
+    elif k=="architect":
+        pose(w=(1-u)**3,h=(1-u)**3,angle=520*u)
+        for i in range(70):
+            a=i+t*4
+            r=(1-v)*(80+7*i)
+            d.circle(s,PURPLE,(x+r*cos(a),y+r*sin(a)),6)
+        if v:ring(s,x,y,970*v,WHITE)
+    elif k=="mandible":
         pose(-235*u,780*u*u-442*u,angle=-490*u)
         spray(s,x,y,u,GOLD)
     elif k=="spore":

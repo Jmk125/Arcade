@@ -368,7 +368,339 @@ def veil(color,alpha):
     return s
 
 
-ART={fn.__name__:fn for fn in (orchid,echo,cryo,furnace,empress,assimilator,scarab,horror,mimic,dreadnought)}
+def hollow(s,b,cx,cy,t):
+    x,y=b.x-cx,b.y-cy
+    bark=(110,65,52)
+    a=Rig(245,240,122,137)
+    for side in (-1,1):
+        def pt(u,v):return 122+side*u,v
+        for i in range(4):
+            a.limb(bark,[pt(9,87),pt(31+i*10,54),pt(51+i*16,23+i*7)],10)
+            for j in range(6):
+                a.joint((22,85+9*j,68),*pt(36+i*17+12*sin(j),23+i*6+9*cos(j)),14)
+        step=side*11*sin(t*6) if b.walk else 0
+        a.limb(bark,[pt(15,155),pt(39+step,187),pt(42+step,219),pt(67+step,223)],22)
+        a.limb(bark,[pt(21,116),pt(81,109+8*sin(t)),pt(91,157+12*cos(t*3))],23)
+        for j in range(3):
+            a.plate(BONE,pt(81+j*9,152+12*cos(t*3)),pt(89+j*9,157+12*cos(t*3)),pt(80+j*8,182+12*cos(t*3)))
+    for j in range(7):
+        u=74+j*14
+        a.plate(bark,(u,65),(u+15,54+j%2*17),(u+19,165),(u-4,197-j%3*8))
+        d.line(a.s,INK,(u+8,122),(u+5,174),2)
+    for side in (-1,1):
+        a.eye(LIME,122+side*19,93,11)
+        a.plate(GREEN,(122,90),(122+side*48,68),(122+side*26,89))
+    a.joint((61,24,44),122,137,28)
+    if b.standing("growth"):
+        for i in range(5):
+            a.plate(bark,(98+i*10,114),(109+i*10,113),(104+i*10,165))
+    else:a.eye(RED,122,137,20+int(3*sin(t*9)))
+    a.show(s,x,y,hit=b.flash())
+    for k,u,v in b.growths():
+        for j in range(7):jewel(s,u-cx+22*cos(j),v-cy+22*sin(j),10,VIOLET)
+        jewel(s,u-cx,v-cy,23,LIME)
+    for u,_,left in b.targets:
+        if left>0:lane(s,u-cx,b.floor-cy,50,left)
+        elif b.cycle%2:
+            for j in range(5):
+                v=u-cx-45+j*19
+                d.polygon(s,GREEN,[(v,b.floor-cy),(v+16,b.floor-cy),(v+9,b.floor-cy-103+j*6)])
+        else:
+            d.line(s,INK,(x,y),(u-cx,b.floor-cy-23),53)
+            d.line(s,bark,(x,y),(u-cx,b.floor-cy-23),43)
+            jewel(s,u-cx,b.floor-cy-34,44,bark)
+
+
+def huntsman(s,b,cx,cy,t):
+    x,y=b.x-cx,b.y-cy
+    if not b.dead:d.line(s,BONE,(x,0),(x,y),3)
+    for k,u,v in b.legs():
+        u,v=u-cx,v-cy
+        pts=[(x,y),((x+u)/2,y-68+(v-y)*.67),(u,v),(u+(u-x)*.23,v+62)]
+        for w,c in ((21,INK),(14,(82,52,86)),(5,PINK)):d.lines(s,c,False,pts,w)
+        jewel(s,u,v,16,GOLD)
+        for j in range(7):
+            a=j/7
+            px=x+(pts[1][0]-x)*a
+            py=y+(pts[1][1]-y)*a
+            d.line(s,INK,(px,py),(px+7,py-19),3)
+    a=Rig(110,110,55,55)
+    a.joint((98,50,99),55,41,34)
+    for i in range(3):
+        a.plate(RED,(30,21+i*8),(55,31+i*8),(80,21+i*8),(55,41+i*8))
+    a.joint((50,28,64),55,67,25)
+    for side in (-1,1):
+        for j in range(3):a.eye(GOLD,55+side*(7+6*j),66-j*5,7-j)
+        a.plate(BONE,(55+side*18,77),(55+side*10,99),(55+side*6,81))
+    if b.frac()<.4:
+        for j in range(8):
+            a.limb(LIME,[(55,44),(55+22*cos(j),44+22*sin(j)),(55+33*cos(j+t),44+33*sin(j+t))],4)
+        a.eye(LIME,55,44,16)
+    a.show(s,x,y,hit=b.flash())
+    for u,v,_ in b.sacs.values():
+        d.line(s,WHITE,(u-cx,0),(u-cx,v-cy),2)
+        jewel(s,u-cx,v-cy,23,BONE)
+        for j in range(3):jewel(s,u-cx-9+j*9,v-cy,6,RED)
+    for u,v,left in b.targets:
+        lane(s,u-cx,b.floor-cy,53,max(0,left))
+        d.line(s,WHITE,(x,y),(u-cx,v-cy-max(0,left)*110),3)
+    for p in b.players:
+        if b.web.get(p.i,0)>b.t:
+            for j in range(9):
+                d.line(s,WHITE,(p.x-cx,p.cy-cy),(p.x-cx+43*cos(j*2.1),p.cy-cy+37*sin(j*2.1)),2)
+
+
+def stalker(s,b,cx,cy,t):
+    x,y=b.x-cx,b.y-cy
+    rage=b.frac()<.35
+    flash=b.t%4.3<.22 and not b.dead and b.state!="intro"
+    if flash:s.blit(veil((185,231,255),68),(0,0))
+    hidden=not (rage or flash or b.t<b.flash_until or b.dead or b.state=="intro")
+    a=Rig(184,104,92,52)
+    c=RED if rage else GREEN
+    a.limb(c,[(79,55),(43,65),(16,47),(21,21),(36,19),(39,34)],9)
+    for i in (62,108):
+        a.limb(c,[(i,51),(i-15,79),(i+12,89)],12)
+        for j in range(3):a.plate(BONE,(i+6,85),(i+12,92),(i+22,81+j*5))
+    a.joint(c,85,52,30)
+    for j in range(7):
+        u=54+j*9
+        a.plate(GOLD if rage else TEAL,(u,32),(u-6,11+j%2*6),(u+13,28),(u+8,58))
+    a.plate(c,(97,52),(119,21),(157,35),(166,53),(145,68),(111,66))
+    a.eye(GOLD,128,39,11)
+    for i in range(6):
+        u=118+i*7
+        a.plate(BONE,(u,54),(u+7,53),(u+4,62))
+    if x>480:a.s=pg.transform.flip(a.s,True,False)
+    if hidden:a.s.set_alpha(64)
+    img=pg.transform.scale(a.s,(int(368*b.depth),int(208*b.depth)))
+    rect=img.get_rect(center=(x,y))
+    s.blit(img,rect)
+    if hidden:
+        for i in range(39):
+            u=int((i*71+t*53)%img.get_width())
+            for v in range(0,img.get_height(),4):
+                if img.get_at((u,v)).a:
+                    h=int((t*64+i*19)%10)
+                    d.line(s,CYAN,(rect.x+u,rect.y+v),(rect.x+u+2,rect.y+v-13),2)
+                    d.lines(s,WHITE,False,[(rect.x+u-h,rect.y+v-h),(rect.x+u,rect.y+v),(rect.x+u+h,rect.y+v-h)],2)
+                    break
+    for u,v,left in b.targets:
+        if left>0:d.circle(s,PINK,(u-cx,v-cy),46,3)
+        else:d.line(s,PINK,(x+(100 if x<480 else -100),y+12),(u-cx,v-cy),11)
+    if not b.dead:
+        for p in b.players:
+            if b.force(p):
+                d.line(s,PINK,(x+(100 if x<480 else -100),y+12),(p.x-cx,p.cy-cy),11)
+
+
+def roc(s,b,cx,cy,t):
+    a=Rig(280,155,140,80)
+    c=FIRE if b.frac()<.38 else CYAN
+    for side in (-1,1):
+        def pt(u,v):return 140+side*u,v
+        flap=31*sin(t*6)
+        for i in range(11):
+            u=132-9*i
+            v=44+flap+i*5
+            a.plate(c,pt(15,74),pt(u,v-15),pt(u+5,v+12),pt(39,98))
+            if b.frac()<.38:
+                a.plate(GOLD,pt(u-8,v),pt(u+4,v-22-6*cos(t*17+i)),pt(u+3,v+8))
+            a.plate((62,68,146),pt(13,70),pt(u-9,v-8),pt(u-13,v+4),pt(27,96))
+        for i in range(6):
+            u=24+i*12
+            v=59+flap*i/6
+            a.plate(VIOLET,pt(u,v-11),pt(u+22,v-16),pt(u+18,v+9),pt(u+6,v+17))
+            a.joint(GOLD, *pt(u+9,v-3),3)
+        a.limb(GOLD,[pt(8,88),pt(22,112),pt(32,119),pt(28,131)],6)
+    a.joint(VIOLET,140,77,32)
+    for side in (-1,1):
+        a.plate(c,(140,70),(140+side*44,33),(140+side*28,67))
+        a.eye(GOLD,140+side*12,69,9)
+    a.plate(GOLD,(126,76),(151,76),(140,105))
+    a.joint(c,140,104,7)
+    a.show(s,b.x-cx,b.y-cy,hit=b.flash())
+    if b.dead:return
+    if b.hot:
+        col,when=b.hot
+        if b.t<when+1:
+            x=b.ax0+col*32-cx
+            d.line(s,GOLD if b.t<when else CYAN,(x,b.floor-cy-97),(x+160,b.floor-cy-97),7)
+    for x,y,left in b.targets:
+        lane(s,x-cx,b.floor-cy,32,max(0,left))
+        if left>0:
+            u=x-cx
+            v=b.floor-cy-left*460
+            d.polygon(s,GOLD,[(u-18,v-52),(u+12,v-38),(u,v)])
+    for x,left in b.rods:
+        x-=cx
+        d.polygon(s,CYAN,[(x,b.floor-cy),(x-20,b.floor-cy-86),(x+14,b.floor-cy-63)])
+        lane(s,x,b.floor-cy,32,max(0,left)/1.75)
+        if left<0:
+            d.lines(s,WHITE,False,[(x+13*sin(j+t*97),j) for j in range(0,485,22)],9)
+
+
+def skybreaker(s,b,cx,cy,t):
+    x,y=b.x-cx,b.y-cy
+    for deck in b.decks:
+        u,v=deck.x+52-cx,deck.y-cy
+        c=STEEL
+        if deck.i in b.charge:c=RED if b.charge[deck.i]-b.t<.52 else GOLD
+        a=Rig(60,64,30,0)
+        for i in (9,47):a.limb(STEEL,[(i,26),(i-6,44),(i+6,58)],5)
+        a.plate(c,(2,1),(57,1),(54,33),(31,45),(6,35))
+        for i in range(3):d.line(a.s,INK,(7,8+i*5),(53,8+i*5),2)
+        a.joint(c,30,23,15)
+        a.joint(INK,30,23,11)
+        a.joint(CYAN if c==STEEL else FIRE,30,23,7)
+        for i in (9,49):
+            a.joint(GOLD,i,27,4)
+        d.line(a.s,CYAN if c==STEEL else c,(3,1),(55,1),3)
+        a.show(s,u,v)
+    if b.decks:
+        for deck in b.decks:
+            if deck.i in b.charge:
+                d.lines(s,WHITE,False,[(deck.x-cx+5*j,deck.y-cy-8+sin(j+t*79)*8) for j in range(21)],3)
+    if not b.decks:
+        for j in range(10,0,-1):
+            jewel(s,x+sin(t*5+j*.42)*j*11,y+j*15,25-j,STEEL)
+    a=Rig(94,96,47,47)
+    for side in (-1,1):
+        a.limb(GOLD,[(47,40),(47+side*32,21),(47+side*37,3)],4)
+        a.plate(STEEL,(47,13),(47+side*38,31),(47+side*26,73),(47,78))
+        a.eye(RED,47+side*15,39,11)
+        a.plate(BONE,(47+side*28,56),(47+side*11,85),(47+side*8,61))
+    a.joint(CYAN,47,52,8)
+    a.show(s,x,y,hit=b.flash())
+
+
+def architect(s,b,cx,cy,t):
+    x,y=b.x-cx,b.y-cy
+    if not b.dead and b.state!="intro":
+        u=b.field-cx
+        for i in range(38):
+            v=(i*71-t*152)%478
+            d.line(s,CYAN,(u+83*sin(i*13),v),(u+83*sin(i*13),v+8),2)
+        if b.frac()<.4:
+            for i in range(72):
+                r=160-i*2
+                d.circle(s,PINK,(x+r*cos(i+t*5),b.floor-cy+r*.44*sin(i+t*5)),5)
+    a=Rig(116,120,58,60)
+    for i in range(8):
+        theta=i*pi/4+t
+        def pt(r,q):return 58+r*cos(theta+q),60+r*sin(theta+q)
+        a.plate(VIOLET,pt(16,-.4),pt(49,-.31),pt(56,0),pt(18,.32))
+        a.joint(GOLD,*pt(42,0),4)
+    a.eye(CYAN,58,60,23)
+    a.show(s,x,y,hit=b.flash())
+    for _,u,v in b.rocks():
+        u,v=u-cx,v-cy
+        d.polygon(s,INK,[(u-39,v),(u-24,v-35),(u+23,v-35),(u+39,v+9),(u,v+38)])
+        jewel(s,u,v,30,STEEL)
+        d.polygon(s,GOLD,[(u,v-19),(u+10,v),(u,v+18),(u-10,v)])
+    for u,v,left in b.targets:
+        d.circle(s,GOLD,(u-cx,v-cy),51,3)
+        if left>0:
+            r=left/1.18
+            jewel(s,x*r+(u-cx)*(1-r),y*r+(v-cy)*(1-r),31,VIOLET)
+
+
+def excavator(s,b,cx,cy,t):
+    x,y=b.x-cx,b.y-cy
+    a=Rig(235,119,117,65)
+    for side in (-1,1):
+        if b.parts[str(side*b.face)]>0:
+            u=117+31*side
+            for j in range(6):
+                v=u-23+j*9
+                a.joint(STEEL,v,90,13)
+                a.joint(GOLD,v,90,5)
+            for j in range(7):
+                v=int(u-30+j*9+t*52%9)
+                a.s.fill(INK,(v,101,7,5))
+    a.plate((194,88,37),(57,63),(76,24),(138,24),(169,52),(178,79),(59,79))
+    for j in range(5):
+        u=71+j*19
+        a.plate(GOLD,(u,53),(u+17,53),(u+9,75),(u-8,75))
+    a.plate(STEEL,(85,39),(92,9),(137,9),(152,40))
+    for j in range(4):a.s.fill(INK,(97+10*j,15,7,15))
+    a.eye(RED,117,54,19)
+    for j in range(7):
+        u=163+j*10
+        h=29-j*4
+        a.plate(STEEL,(u,57-h),(u+14,64-h),(u+14,65+h),(u,68+h))
+        d.line(a.s,WHITE,(u,64+h*sin(j+t*29)),(u+9,64+h*sin(j+1+t*29)),2)
+    a.show(s,x,y,b.face,b.flash())
+    if b.state in ("tunnel","return","bore"):
+        for j in range(18):
+            d.circle(s,FIRE,(x+145*b.face+42*sin(j*9+t*22),y+29+44*cos(t*7+j)),3)
+
+
+def eater(s,b,cx,cy,t):
+    a=Rig(164,137,82,68)
+    for i in range(11):
+        q=2*pi*i/11+t*.55
+        pts=[(82+(28+8*j)*cos(q+.44*sin(t*5+j)),68+(21+7*j)*sin(q+.44*sin(t*5+j))) for j in range(6)]
+        a.limb(VIOLET,pts,5)
+        a.joint(CYAN,*pts[-1],3)
+    a.joint((67,40,120),82,68,38)
+    a.joint(INK,82,68,31)
+    for i in range(18):
+        q=pi*i/9-t
+        def pt(r,z):return 82+r*cos(q+z),68+r*sin(q+z)
+        a.plate(BONE,pt(29,-.16),pt(16+3*sin(t*5),0),pt(29,.16))
+    a.eye(GOLD if b.lit else CYAN,82,68,12)
+    if not b.lit and not b.dead:a.s.set_alpha(147)
+    a.show(s,b.x-cx,b.y-cy,hit=b.flash())
+
+
+def sleeper(s,b,cx,cy,t):
+    a=Rig(296,171,148,78)
+    for side in (-1,1):
+        for i in range(6):
+            u=148+side*(49+12*i)
+            a.limb((79,61,96),[(148,89),(u,42+i*11),(u+side*25,108+i*4+14*sin(i+t))],13)
+            a.plate(BONE,(u-12,65),(u+side*17,10+14*i),(u+11,62))
+    a.joint((85,63,106),148,78,61)
+    a.eye(PINK,148,78,39)
+    for sign in (-1,1):
+        v=77 if b.standing("") else 45+5*sin(t*4)
+        a.plate(STEEL,(89,78),(115,78-sign*49),(165,78-sign*62),(208,78),(148,78+sign*(v-78)))
+    a.show(s,b.x-cx,b.y-cy,hit=b.flash())
+    for _,u,v in b.seals():
+        x,y=u-cx,v-cy
+        d.polygon(s,INK,[(x-43,y+49),(x-32,y-38),(x,y-66),(x+33,y-37),(x+43,y+49)])
+        jewel(s,x,y,29,GOLD)
+        d.line(s,INK,(x,y-17),(x,y+17),8)
+    for x,y,left in b.targets:lane(s,x-cx,b.floor-cy,44,max(0,left))
+    for x,v in b.waves:
+        for j in range(5):
+            u=x-cx-j*v*.04
+            d.polygon(s,FIRE,[(u-9,b.floor-cy),(u,b.floor-cy-45+7*j),(u+9,b.floor-cy)])
+
+
+def curator(s,b,cx,cy,t):
+    a=Rig(162,184,81,92)
+    for i in range(12):
+        q=pi*i/6+t*.46
+        def pt(r,z=0):return 81+r*cos(q+z),92+r*sin(q+z)
+        a.plate(TEAL,pt(56,-.2),pt(79),pt(56,.2))
+        a.joint(GOLD,*pt(65),3)
+    for sign in (-1,1):
+        a.plate(STEEL,(81,12),(81+sign*37,54),(81+sign*24,127),(81,171))
+        for i in range(3):
+            a.limb(GOLD,[(81,114),(81+sign*(33+i*6),121),(81+sign*(50+i*7),162-i*8)],3)
+    a.eye(CYAN,81,87,26)
+    a.show(s,b.x-cx,b.y-cy,hit=b.flash())
+    for _,x,y in b.keys():
+        jewel(s,x-cx,y-cy,34,GOLD)
+        d.polygon(s,INK,[(x-cx,y-cy-23),(x-cx-14,y-cy+12),(x-cx+14,y-cy+12)])
+    for x,y,left in b.ghosts:
+        d.circle(s,RED,(x-cx,y-cy),int(38*left),3)
+        for i in range(8):d.line(s,PINK,(x-cx,y-cy),(x-cx+65*cos(i*pi/4),y-cy+65*sin(i*pi/4)),2)
+
+
+ART={fn.__name__:fn for fn in (excavator,eater,sleeper,curator,hollow,huntsman,stalker,roc,skybreaker,architect,orchid,echo,cryo,furnace,empress,assimilator,scarab,horror,mimic,dreadnought)}
 
 
 def draw(s,b,cx,cy,t):
@@ -376,7 +708,11 @@ def draw(s,b,cx,cy,t):
     for i,(_,count) in b.trapped.items():
         p=b.players[i]
         x,y=p.x-cx,p.cy-cy
-        if b.title=="CRYOTITAN":
+        if b.title=="HOLLOW KING":
+            s.blit(art.up(art.hero(i,0,(1,0),1,"stand",suit=p.suit)),(x-26,y-37))
+            for side in (-1,1):
+                d.lines(s,GREEN,False,[(x+side*27,y+34),(x-side*19,y+5),(x+side*15,y-19)],9)
+        elif b.title=="CRYOTITAN":
             d.polygon(s,CYAN,[(x-22,y+23),(x-21,y-28),(x+4,y-35),(x+22,y-19),(x+23,y+22)],5)
             s.blit(art.hero(i,0,(1,0),1,"stand",suit=p.suit),(x-26,y-20))
         else:
