@@ -6,7 +6,9 @@ import random
 import pygame
 
 import art
+import cabinet
 import bosses
+import encounter
 import enemies
 from defs import *
 
@@ -53,6 +55,7 @@ class Fonts:
 class Renderer:
     def __init__(self, font_path):
         self.fonts = Fonts(font_path)
+        self.cache = {}
         self.chunks = {}
         self.chunk_key = None
         self.liq = {}
@@ -79,8 +82,9 @@ class Renderer:
                     top = lv.tile(x, y - 1) != SOLID
                     left = lv.tile(x - 1, y) == SOLID
                     right = lv.tile(x + 1, y) == SOLID
-                    key = ("rock", biome, top, (x * 7 + y * 13) % 5, left, right)
-                    img = art.cached(key, lambda: art.rock_tile(biome, top, (x * 7 + y * 13) % 5, left, right, True))
+                    var = ((x*73856093) ^ (y*19349663)) % 19
+                    key = ("rock", biome, top, var, left, right)
+                    img = art.cached(key, lambda: art.rock_tile(biome, top, var, left, right, True))
                 elif t in ONEWAYS:
                     key = ("plat", biome, t)
                     img = art.cached(key, lambda: art.platform_tile(biome, t, 0))
@@ -123,6 +127,8 @@ class Renderer:
                 oy = int(CH - h + 40 + (g.max_cam_y - cy) * (.12 if which == 0 else .25))
             elif BIOMES[biome]["bg"] in ("cave",):
                 oy = -int(cy * .3)
+            if oy+h<CH:
+                surf.fill(BIOMES[biome]["near" if which else "far"],(0,oy+h,CW,CH-oy-h))
             ox = -int(cx * k) % w
             for dx in (ox - w, ox):
                 surf.blit(lay, (dx, oy))
@@ -186,6 +192,7 @@ class Renderer:
             self.draw_enemy(surf, e, x, y, t)
         if g.boss:
             g.boss.draw(surf, cx, cy, t)
+            encounter.draw(surf,g.boss,cx,cy,t)
         for p in g.players:
             if p.alive:
                 self.draw_player(surf, p, cx, cy, t)
@@ -276,7 +283,7 @@ class Renderer:
         else:
             st = "stand"
         fr = int(p.step) % 4 if st == "run" else int(t * 18) % 4
-        img = art.hero(p.i, fr, aim if st not in ("jump", "prone") else (0, 0), p.face, st, p.flash > 0)
+        img = art.hero(p.i, fr, aim if st not in ("jump", "prone") else (0, 0), p.face, st, p.flash > 0,p.suit)
         x, y = p.x - cx, p.y - cy
         if st == "prone":
             img2 = img if p.face > 0 else pygame.transform.flip(img, True, False)
@@ -291,7 +298,11 @@ class Renderer:
             pygame.draw.circle(surf, (210, 245, 255), (x, y - 18), r - 3, 1)
         if p.fire_anim > .08:
             mx, my = p.x + p.aim[0] * (24 if not p.prone else 26), (p.y - 23 if not p.prone else p.y - 9) + p.aim[1] * 16
-            pygame.draw.circle(surf, WHITE, (int(mx - cx), int(my - cy)), 3)
+            u,v=int(mx-cx),int(my-cy)
+            color=WEAPONS[p.weapon]["col"]
+            pygame.draw.polygon(surf,color,[(u-8,v),(u-2,v-2),(u,v-7),(u+2,v-2),
+                                             (u+8,v),(u+2,v+2),(u,v+7),(u-2,v+2)])
+            surf.fill(WHITE,(u-2,v-2,5,5))
 
     def draw_bullet(self, surf, b, cx, cy):
         x, y = int(b.x - cx), int(b.y - cy)
@@ -327,42 +338,44 @@ class Renderer:
     def draw_hud(self, surf, g):
         f = self.fonts
         run = g.run
-        for i, p in enumerate(g.players):
-            left = i == 0
-            x = 14 if left else CW - 14
-            anc = "tl" if left else "tr"
+        for i,p in enumerate(g.players):
+            x=10 if not i else CW-243
+            col=PCOL[i]
             if p.out and not p.alive:
-                if not left or run.n > 1:
-                    if i == 1 and run.n < 2:
-                        f.text(surf, "P2 PRESS FIRE TO JOIN", 8, GREY if int(g.t * 2) % 2 else (90, 94, 120), (x, 12), anc)
-                    else:
-                        f.text(surf, "P%d OUT" % (i + 1), 8, RED, (x, 12), anc)
+                msg="P2 PRESS FIRE TO JOIN" if i and run.n<2 else f"P{i+1} OUT"
+                cabinet.panel(surf,(x,9,233,30),col)
+                f.text(surf,msg,10,WHITE,(x+116,24),"mc")
                 continue
-            col = PCOL[i]
-            f.text(surf, "P%d" % (i + 1), 8, col, (x, 10), anc)
-            f.text(surf, "%07d" % p.score, 8, WHITE, (x + (28 if left else -28), 10), anc)
+            cabinet.panel(surf,(x,9,233,52),col)
+            portrait=art.hero(i,0,(1,0),1,"stand",suit=p.suit)
+            surf.blit(portrait,(x+7,15))
+            f.text(surf,f"P{i+1}",12,col,(x+57,17))
+            f.text(surf,f"{p.score:07}",12,WHITE,(x+222,17),"tr")
             for k in range(p.maxarmor):
-                px = x + k * 14 if left else x - (k + 1) * 14 + 2
-                full = k < p.armor
-                pygame.draw.rect(surf, INK, (px - 1, 26, 12, 12))
-                pygame.draw.rect(surf, col if full else (50, 50, 70), (px, 27, 10, 10))
-            w = WEAPONS[p.weapon]
-            wx = x + (p.maxarmor * 14 + 6 if left else -(p.maxarmor * 14 + 6))
-            f.text(surf, "%s%s" % (p.weapon, "*" * p.wl), 8, w["cap"], (wx, 29), anc)
-            if p.barrier > 0:
-                f.text(surf, "BARRIER", 8, (130, 220, 255), (x, 44), anc)
-        f.text(surf, "LIVES %d" % run.lives, 8, YELLOW, (CW // 2, 10), "tc")
-        f.text(surf, "STAGE %d  %s%s" % (g.stage, BIOMES[g.biome]["name"], "  - CLIMB" if g.vertical else ""), 8, GREY, (CW // 2, 24), "tc")
-        # boss bar
-        b = g.boss
-        if b and g.state in ("boss", "clear"):
-            w = 420
-            x = CW // 2 - w // 2
-            pygame.draw.rect(surf, INK, (x - 3, CH - 36, w + 6, 18))
-            fr = b.frac() if b.state != "intro" else min(1, b.st / 1.6)
-            pygame.draw.rect(surf, (80, 20, 40), (x, CH - 34, w, 14))
-            pygame.draw.rect(surf, (255, 70, 110), (x, CH - 34, int(w * fr), 14))
-            f.text(surf, b.title, 8, WHITE, (CW // 2, CH - 52), "tc")
+                u=x+91+k*6
+                surf.fill(col if k<p.armor else (58,69,97),(u,17,4,11))
+            f.text(surf,WEAPONS[p.weapon]["name"],10,WEAPONS[p.weapon]["cap"],(x+57,40))
+            if p.barrier>0:
+                f.text(surf,"SHIELD",8,CYAN,(x+221,40),"tr")
+            else:
+                for k in range(3):
+                    surf.fill(YELLOW if k<p.wl else (58,69,97),(x+193+k*10,40,7,9))
+        cabinet.panel(surf,(343,9,274,47),cabinet.GOLD)
+        f.text(surf,f"STAGE {g.stage:02}   LIVES {run.lives}",12,cabinet.GOLD,(480,23),"mc")
+        f.text(surf,BIOMES[g.biome]["name"]+(" / CLIMB" if g.vertical else ""),10,WHITE,(480,42),"mc")
+        b=g.boss
+        if b and g.state in ("boss","clear"):
+            cabinet.panel(surf,(250,CH-59,460,49),RED)
+            fr=max(0,min(1,b.frac() if b.state!="intro" else b.st/1.6))
+            f.text(surf,b.title,12,WHITE,(264,CH-45),"ml")
+            color = CYAN if b.exposed>0 else YELLOW
+            f.text(surf,encounter.cue(b),10,color,(696,CH-50),"tr")
+            surf.fill((74,24,49),(264,CH-32,432,12))
+            surf.fill(CYAN if b.exposed>0 else (255,59,98),(264,CH-32,int(432*fr),12))
+            surf.fill((255,151,159),(264,CH-32,int(432*fr),3))
+            for j in range(1,12):
+                surf.fill(INK,(264+j*36,CH-32,2,12))
+
         if g.state == "intro":
             u = g.st_t
             a = min(1, u / .4, (2.4 - u) / .4)

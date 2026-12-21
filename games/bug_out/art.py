@@ -49,58 +49,82 @@ def quant(ax, ay):
     return qx, qy
 
 
-def hero(pi, frame, aim, face, state, flash=False):
-    """Low-res art drawn at 16x19 then doubled. state: run / stand / jump / prone. aim: (qx, qy)."""
-    key = ("hero", pi, frame, aim, face, state, flash)
-    s = _cache.get(key)
-    if s is not None:
-        return s
-    team = Player_COLORS[pi]
-    dark = sh(team, .5)
-    skin, boot, armor, visor = (240, 200, 160), (40, 46, 70), (96, 108, 140), (141, 255, 255)
-    if state == "prone":
-        b = S(20, 7)
-        b.fill(boot, (0, 3, 3, 3))
-        b.fill(team, (3, 2, 10, 4))
-        b.fill(dark, (3, 5, 10, 1))
-        b.fill(team, (13, 1, 4, 4))
-        b.fill(visor, (15, 2, 2, 2))
-        b.fill(armor, (16, 4, 4, 1))
-        b.fill((255, 220, 120), (19, 4, 1, 1))
-    elif state == "jump":
-        b = S(13, 13)
-        pygame.draw.circle(b, team, (6, 6), 5)
-        pygame.draw.circle(b, dark, (6, 6), 3)
-        ang = frame * math.pi / 2
-        b.fill(visor, (6 + int(math.cos(ang) * 4), 6 + int(math.sin(ang) * 4), 2, 2))
-        pygame.draw.circle(b, armor, (6, 6), 1)
-    else:
-        b = S(16, 19)
-        run = state == "run"
-        lift = [0, 1, 0, 2][frame % 4]
-        for lx, o in ((4, lift), (9, 2 - lift if run else 0)):
-            b.fill(boot, (lx, 12, 3, 7 - (o if run else 0)))
-            b.fill(armor, (lx, 12, 3, 3))
-        b.fill(team, (4, 6, 8, 7))
-        b.fill(dark, (4, 11, 8, 2))
-        b.fill(armor, (4, 10, 8, 1))
-        b.fill(sh(team, 1.4), (5, 7, 2, 2))
-        b.fill(team, (5, 0, 6, 6))
-        b.fill(dark, (5, 5, 6, 1))
-        b.fill(visor, (8 if face > 0 else 5, 2, 3, 2))
-        ax, ay = aim
-        ln = math.hypot(ax, ay) or 1
-        sx, sy = 8, 8
-        ex, ey = sx + ax / ln * 7, sy + ay / ln * 7
-        pygame.draw.line(b, armor, (sx, sy), (ex, ey), 2)
-        b.fill(skin, (sx - 1, sy - 1, 2, 2))
-        b.fill((255, 220, 120), (int(ex), int(ey), 1, 1))
-    out = up(outline(b), 2)
-    if flash:
-        out.fill((150, 150, 150, 0), special_flags=pygame.BLEND_RGB_ADD)
-    _cache[key] = out
-    return out
+def hero(pi, frame, aim, face, state, flash=False, suit=0):
+    key = ("hero",pi,frame,aim,face,state,flash,suit)
+    if key in _cache:
+        return _cache[key]
+    team = Player_COLORS[pi] if pi<2 else (138,165,191)
+    pal = dict(k=INK,t=team,d=sh(team,.53),h=sh(team,1.4),w=(236,249,255),
+               m=(62,78,106),s=(150,176,194),v=(68,235,246),g=(255,194,48))
+    b = S(24,19)
+    def stamp(x,y,rows):
+        for j,row in enumerate(rows.split()):
+            for i,k in enumerate(row):
+                if k!='.':
+                    b.set_at((x+i,y+j),pal[k])
+    pal.update(r=(255,59,85),l=(166,243,86),e=(46,154,99),a=(255,142,26))
+    helmet=(
+        '..hhhhh.. .httwttt. ttttktttt dttkkkkkk dtkvwvvvv ddkmkkkkk .mswwwws. ..kmdmk..',
+        '...mmm... ..msmmm.. .mkmmkkk. mmkkrrrrr mkkkkrkkk ddtmmkkmk .kkdkmsk. ..kkkkk..',
+        '.sssssss. smmwwmmms mtttttttm mkkkkkkkk smkgggggg mmkkmmkkm .smmksksm ..mmmmmm.',
+        'g......g. .gggggg.. .gaakgggg kggkkkkkk .gkvvvkvv .akkmmkkk ..kgggkm. ...kmkk..',
+        '..wwwww.. .wwrwwww. wwrrrwwww swkrkkkkk sskvvvvvv smkkkkkkk .mwrrwws. ..krrkk..',
+        '.l....l.. .ll..ell. .elllllle elkklllll elkgkkgkg eekkkllkk .meellle. ..keekk..'
+    )[suit]
 
+    if state=="prone":
+        b = S(26,9)
+        stamp(0,2,'......mmsssss mm...mktttttd mskmmkkdddddd kkdttwtkkmttt .kkddkkmskkdd')
+        stamp(12,0,helmet)
+        stamp(7,1,("sst ttd","kkk ddk","ssm ggm","ggk vvk","wrw rrr","lle ele")[suit])
+        stamp(16,6,'ksssssssmm mkkmmmmkkg .kkk..kk..')
+    else:
+        run = state=='run'
+        bob = int(run and frame%2)
+        for side in (-1,1):
+            shift = (3,0,-3,0)[frame]*side if run else 0
+            lift = 2 if state=='jump' or (run and frame==(1 if side<0 else 3)) else 0
+            x = 10+side*2+shift
+            pygame.draw.line(b,pal['m'],(11+side*2,12),(x+1,16-lift),3)
+            stamp(x,14-lift,'sst ddt kmk mmms kkkk')
+        stamp(4,6+bob,'msm.tttttt. wmkttwwwwts gmkttddddtd mmkssttttts mdkddwddwdm kkkmkkkkkkk ...sgmmgmd.')
+        pack=("msm wmk gmk mmk ddk","..r ..k mkk mdk kdd","sssm mgsm mggm mddm mmkm",
+              "ggg ksk kvk kvk .v.","www wrw rrr wrw sss","llk lek .le .ke ..l")[suit]
+        stamp(3,4+bob,pack)
+        if suit==1:
+            stamp(1,10+bob,"...kmm ..kmmd .kmmdk kmmdk. kkk...")
+        if suit==5:
+            stamp(0,10+bob,"l....k el..ke .ellee ..kee.")
+        stamp(7,0+bob,helmet)
+        ax,ay=aim
+        ax=abs(ax)
+        if not ax and not ay: ax=1
+        length=math.hypot(ax,ay)
+        u,v=ax/length,ay/length
+        end=(round(12+10*u) if ax else 17,round(9+9*v))
+        for width,color in [(5,INK),(3,pal['m'])]:
+            pygame.draw.line(b,color,(11,10),end,width)
+        pygame.draw.line(b,pal['s'],(12,9),(end[0],max(0,end[1]-1)),1)
+        b.fill(pal['g'],(end[0],end[1],2,2))
+        stamp(7,7+bob,'khhhk htttt tddtd kdkkk .mmss')
+        if suit==2:
+            stamp(6,7+bob,"kssssk smggms smmmms kttttk")
+        elif suit==3:
+            stamp(7,8+bob,"gggt gakt")
+        elif suit==4:
+            stamp(7,8+bob,"wrw rrr wrw")
+        elif suit==5:
+            stamp(7,8+bob,"lle ell")
+        b.fill(pal['w'],(int(12+4*u),int(9+4*v),2,2))
+        if state=='jump':
+            b = pygame.transform.rotate(b,-90*frame)
+        if face<0:
+            b = pygame.transform.flip(b,True,False)
+    out = up(outline(b))
+    if flash:
+        out.fill((150,150,150,0),special_flags=pygame.BLEND_RGB_ADD)
+    _cache[key]=out
+    return out
 
 # ---- enemies ----------------------------------------------------------------------------------------------
 ECOL = {
@@ -116,133 +140,97 @@ def enemy(kind, frame, face, hurt, extra=0):
     s = _cache.get(key)
     if s is not None:
         return s
-    col, dk = ECOL[kind]
-    if hurt:
-        col, dk = (255, 255, 255), (220, 220, 230)
-    eye = (255, 255, 120)
-    if kind == "crawler":
-        b = S(15, 10)
-        pygame.draw.ellipse(b, col, (1, 2, 13, 7))
-        pygame.draw.ellipse(b, dk, (4, 4, 7, 4))
-        for k in range(3):
-            o = 1 if (k + frame) % 2 else 0
-            b.fill(dk, (2 + k * 4, 8 + o - 1, 1, 2))
-        b.fill(eye, (11, 3, 2, 2))
-        b.fill((255, 235, 200), (13, 1, 1, 2))
-        b = up(outline(b), 2)
-    elif kind == "runner":
-        b = S(12, 17)
-        for lx in (3, 7):
-            b.fill(dk, (lx + (frame if lx == 3 else -frame) * 1, 11, 2, 5))
-        b.fill(col, (3, 5, 6, 7))
-        b.fill(dk, (3, 9, 6, 2))
-        pygame.draw.ellipse(b, col, (3, 0, 6, 6))
-        b.fill(eye, (7, 2, 2, 2))
-        b.fill((255, 235, 200), (3, 0, 1, 2))
-        b.fill(INK, (9, 7, 4, 2))
-        b = up(outline(b), 2)
-    elif kind == "hopper":
-        b = S(14, 12)
-        pygame.draw.ellipse(b, col, (1, 2, 12, 9))
-        pygame.draw.ellipse(b, dk, (3, 6, 8, 4))
-        b.fill(eye, (9, 3, 2, 2))
-        b.fill(eye, (4, 3, 2, 2))
-        leg = 2 if frame else 0
-        b.fill(dk, (0, 9 + leg // 2, 3, 2))
-        b.fill(dk, (11, 9 + leg // 2, 3, 2))
-        b = up(outline(b), 2)
-    elif kind == "flyer":
-        b = S(16, 12)
-        wing = (6, 1) if frame else (6, 4)
-        pygame.draw.ellipse(b, (200, 240, 255), (3, wing[1] - 1, 10, 4))
-        pygame.draw.ellipse(b, col, (3, 4, 10, 6))
-        b.fill(dk, (5, 5, 1, 4))
-        b.fill(dk, (8, 5, 1, 4))
-        b.fill(eye, (11, 5, 2, 2))
-        b.fill(INK, (2, 6, 2, 1))
-        b = up(outline(b), 2)
-    elif kind == "gnat":
-        b = S(8, 8)
-        pygame.draw.circle(b, col, (4, 5), 2)
-        b.fill((200, 240, 255), (1 if frame else 2, 1, 3, 2))
-        b.fill((200, 240, 255), (5 if frame else 4, 1, 3, 2))
-        b.fill(eye, (4, 4, 1, 1))
-        b = up(outline(b), 2)
-    elif kind == "spitter":
-        sw = 1 + extra * .3
-        b = S(16, 15)
-        pygame.draw.ellipse(b, dk, (1, 7, 14, 8))
-        pygame.draw.ellipse(b, col, (2, 2, 12, 11))
-        pygame.draw.circle(b, (160, 255, 90), (8, 8), int(2 * sw + .5))
-        b.fill(eye, (4, 4, 2, 2))
-        b.fill(eye, (10, 4, 2, 2))
-        b = up(outline(b), 2)
-    elif kind == "turret":
-        b = S(16, 14)
-        pygame.draw.ellipse(b, dk, (0, 6, 16, 8))
-        pygame.draw.ellipse(b, col, (2, 1, 12, 11))
-        b.fill((255, 90, 90), (6, 4, 4, 4))
-        b = up(outline(b), 2)
-    elif kind == "sniper":
-        b = S(12, 17)
-        b.fill(dk, (3, 11, 2, 5))
-        b.fill(dk, (7, 11, 2, 5))
-        b.fill(col, (2, 5, 8, 7))
-        pygame.draw.ellipse(b, col, (2, 0, 8, 7))
-        b.fill((255, 90, 90), (6 if face > 0 else 3, 2, 3, 2))
-        b.fill(INK, (10 if face > 0 else 0, 7, 2, 3))
-        b = up(outline(b), 2)
-    elif kind == "brute":
-        b = S(24, 20)
-        for k in range(4):
-            o = 1 if (k + frame) % 2 else 0
-            b.fill(dk, (3 + k * 5, 14 + o, 3, 5))
-        pygame.draw.ellipse(b, col, (1, 2, 22, 15))
-        pygame.draw.ellipse(b, dk, (4, 5, 16, 8))
-        for k in range(4):
-            b.fill(sh(col, 1.3), (4 + k * 5, 2, 2, 3))
-        pygame.draw.ellipse(b, sh(col, 1.1), (14, 1, 9, 8))
-        b.fill(eye, (19, 3, 2, 2))
-        b.fill((255, 235, 200), (22, 8, 2, 3))
-        b = up(outline(b), 2)
-    elif kind == "nest":
-        b = S(24, 18)
-        pygame.draw.ellipse(b, dk, (0, 5, 24, 13))
-        pygame.draw.ellipse(b, col, (2, 1, 20, 15))
-        for k in range(4):
-            hx = 5 + k * 5
-            b.fill(INK, (hx, 5 + (k % 2) * 4, 3, 3))
-            b.fill((200, 255, 120), (hx + 1, 6 + (k % 2) * 4, 1, 1))
-        b = up(outline(b), 2)
-    elif kind == "pillbox":
-        o = extra
-        b = S(16, 14)
-        b.fill(dk, (0, 5, 16, 9))
-        b.fill(col, (1, 6, 14, 7))
-        b.fill(sh(col, 1.3), (1, 6, 14, 1))
-        if o:
-            b.fill(INK, (3, 1, 10, 5))
-            b.fill((255, 255, 160), (5, 2, 6, 3))
+    col,dk = ECOL[kind]
+    hi = tuple(int(v*.57+110) for v in col)
+    bone,acid,eye = (255,225,175),(175,255,57),(255,244,91)
+    d = pygame.draw
+    w,h = {"crawler":(17,11),"runner":(15,17),"hopper":(16,13),"brute":(25,22),
+           "flyer":(19,13),"gnat":(10,9),"carrier":(21,14),"spitter":(17,16),
+           "sniper":(15,18),"turret":(17,15),"pillbox":(18,15),"nest":(25,19)}[kind]
+    b = S(w,h)
+    def shell(x,y,r):
+        d.circle(b,INK,(x,y),r+1)
+        d.circle(b,dk,(x,y),r)
+        d.circle(b,col,(x,y-1),max(1,r-1))
+        b.fill(hi,(x-r//2,y-r+1,max(1,r),1))
+    def lens(x,y,c=eye):
+        b.fill(INK,(x-2,y-1,5,4))
+        b.fill(c,(x-1,y,3,2))
+        b.set_at((x,y),(255,255,250))
+    if kind in ("flyer","carrier","gnat"):
+        y=h-5
+        for j in (-1,1):
+            x=w//2+j*(w//2-2)
+            tip=(x,3*frame)
+            d.polygon(b,(101,180,221),[(w//2,y),tip,(x+j,tip[1]+4),(w//2,y+1)])
+            d.line(b,(221,255,255),tip,(w//2,y))
+        d.line(b,bone,(0,y+3),(w//2,y),2)
+        for x in range(4,w-4,3):
+            shell(x,y,3 if kind!="gnat" else 2)
+        lens(w-4,y-1,acid if kind=="carrier" else eye)
+    elif kind in ("turret","pillbox"):
+        b.fill(dk,(0,6,w,9))
+        b.fill(col,(1,7,w-2,6))
+        for x in (1,w-4):
+            b.fill(hi,(x,6,3,6))
+            b.fill(INK,(x,8,3,2))
+        if kind=="turret":
+            shell(8,6,6)
+            lens(8,5,(255,62,86))
         else:
-            b.fill(dk, (2, 3, 12, 3))
-            b.fill(col, (3, 4, 10, 1))
-        b = up(outline(b), 2)
-    else:  # carrier
-        b = S(18, 12)
-        wing = 1 if frame else 4
-        pygame.draw.ellipse(b, (220, 255, 255), (4, wing - 1, 10, 4))
-        pygame.draw.ellipse(b, col, (2, 3, 14, 8))
-        b.fill(eye, (13, 5, 2, 2))
-        b = up(outline(b), 2)
-    if face > 0 and kind in ("crawler", "runner", "hopper", "flyer", "brute", "carrier") or False:
-        pass
-    if face > 0:
-        b = pygame.transform.flip(b, True, False) if kind in ("crawler", "hopper", "brute", "flyer") else b
-    elif kind in ("runner", "sniper", "carrier"):
-        b = pygame.transform.flip(b, True, False)
-    _cache[key] = b
-    return b
+            b.fill(INK,(3,2,12,8))
+            b.fill(hi,(3,1,12,2))
+            b.fill(eye if extra else dk,(4,4,10,4))
+            for x in (5,9,13):
+                b.fill(col,(x,10,1,3))
+    elif kind in ("nest","spitter"):
+        for j in range(5):
+            x=2+j*(w-5)//4
+            d.line(b,bone,(x,h-2),(x,3+abs(j-2)*2),2)
+            shell(x,h-5,4)
+        shell(w//2,h//2,w//2-2)
+        if kind=="nest":
+            for x,y in [(8,7),(16,7),(12,13),(4,14),(20,14)]:
+                d.circle(b,INK,(x,y),3)
+                d.circle(b,acid,(x,y),1+frame)
+        else:
+            for x in (4,12): lens(x,4)
+            d.circle(b,INK,(8,10),5)
+            d.circle(b,acid,(8,10),4 if extra else 2)
+            b.fill(bone,(7,8,2,2))
+    else:
+        r=h//3 if kind not in ("runner","sniper") else 4
+        y=5 if kind in ("runner","sniper") else h-r-3
+        for j in range(3):
+            x=3+j*(w-6)//3
+            off=2 if (j+frame)%2 else -2
+            d.lines(b,dk,False,[(w//2,y),(x,y+3),(x+off,h-1)],3)
+            b.fill(bone,(x+off,h-2,2,1))
+        if kind=="hopper":
+            d.lines(b,hi,False,[(0,12),(3,2+frame),(8,9)],2)
+        if kind in ("runner","sniper"):
+            shell(6,10,3)
 
+        for j in range(3):
+            x=r+j*(w-2*r-3)//2
+            d.polygon(b,bone,[(x-r,y-r-3),(x+2,y),(x-2,y)])
+            shell(x,y+j%2,r)
+        x=w-r-3
+        lens(x+1,y-1,(255,49,65) if kind=="sniper" else eye)
+        d.lines(b,bone,False,[(x,y+3),(w-2,y+3),(w-1,y+1)],2)
+        if kind in ("runner","sniper"):
+            b.fill(INK,(8,9,7,3))
+            b.fill(hi,(9,9,6,1))
+            b.fill(eye,(14,10,1,2))
+        if kind=="brute":
+            d.polygon(b,bone,[(17,6),(24,0),(21,8)])
+            shell(7,14,5)
+    if face<0:
+        b = pygame.transform.flip(b,True,False)
+    if hurt:
+        b.fill((195,195,195,0),special_flags=pygame.BLEND_RGB_ADD)
+    _cache[key] = up(outline(b))
+    return _cache[key]
 
 def capsule(letter, t):
     key = ("cap", letter, int(t * 8) % 2)
@@ -250,12 +238,16 @@ def capsule(letter, t):
     if s is None:
         col = WEAPONS[letter]["cap"] if letter in WEAPONS else {"+": (255, 120, 150), "W": (130, 220, 255), "U": (255, 240, 120)}[letter]
         b = S(22, 16)
-        pygame.draw.ellipse(b, INK, (0, 0, 22, 16))
-        pygame.draw.ellipse(b, col, (1, 1, 20, 14))
-        pygame.draw.ellipse(b, sh(col, 1.4), (3, 2, 14, 4))
+        b.fill(INK,(0,3,22,10))
+        b.fill(INK,(3,0,16,16))
+        b.fill(col,(4,1,14,14))
+        b.fill(sh(col,.6),(4,13,14,2))
+        b.fill(sh(col,1.4),(5,1,12,2))
+        for x in (1,19):
+            b.fill(col if key[-1] else (235,249,255),(x,5,2,6))
         _cache[key] = s = b
         f = pygame.font.Font(None, 18)
-        t = f.render(letter, True, INK)
+        t = f.render(letter, False, INK)
         b.blit(t, (11 - t.get_width() // 2, 8 - t.get_height() // 2))
     return s
 
@@ -266,13 +258,31 @@ def rock_tile(biome, top, var, left, right, below_solid):
     base, light, dark = P["rock"]
     cap = P["cap"]
     b = pygame.Surface((TILE, TILE))
-    b.fill(base)
-    rng = random.Random(var * 131 + (7 if top else 3))
-    for _ in range(7):
-        x, y, w, h = rng.randrange(0, 28), rng.randrange(0, 28), rng.randrange(3, 9), rng.randrange(2, 5)
-        b.fill(rng.choice((light, dark, sh(base, 1.12), sh(base, .88))), (x, y, w, h))
-    for _ in range(3):
-        b.fill(dark, (rng.randrange(0, 30), rng.randrange(4, 30), 2, 2))
+    rng = random.Random(var*131+int(top))
+    b.fill(sh(dark,.8))
+    for j in range(2):
+        for i in range(2):
+            x,y=i*16,j*16
+            color=mix(dark,base,rng.uniform(.26,.9))
+            a,bend=rng.randrange(2,8),rng.randrange(2,8)
+            pts=[(x,y+a),(x+bend,y),(x+15,y),(x+15,y+16-a),(x+16-bend,y+15),(x,y+15)]
+            pygame.draw.polygon(b,color,pts)
+            pygame.draw.lines(b,mix(color,light,.24),False,pts[:3],2)
+            b.fill(dark,(x+rng.randrange(3,11),y+6,4,2))
+    if biome=='wreck':
+        b.fill(base,(1,1,30,30))
+        b.fill(light,(1,1,30,2))
+        for j in range(3):
+            b.fill(dark,(6,10+j*5,20,3))
+    elif biome in ('hive','core','magma'):
+        pygame.draw.lines(b,sh(cap,.53),False,[(16,0),(8+var%8,12),(20,24),(16,32)],3)
+        pygame.draw.circle(b,dark,(12,12),5)
+        pygame.draw.circle(b,cap,(12,12),2)
+    elif biome in ('frozen','cavern','abyss') and var%5==2:
+        pygame.draw.polygon(b,sh(cap,.75),[(4,26),(8,6),(14,17),(26,10),(18,26)])
+    elif biome=='ruins':
+        pygame.draw.rect(b,base,(2,2,28,28),4)
+
     if top:
         b.fill(sh(cap, .55), (0, 0, TILE, 9))
         b.fill(cap, (0, 0, TILE, 7))
@@ -280,7 +290,14 @@ def rock_tile(biome, top, var, left, right, below_solid):
         for x in range(0, TILE, 4):
             h = 7 + (rng.randrange(0, 4))
             b.fill(sh(cap, .7), (x, 7, 3, h - 7))
-        b.fill(INK, (0, 0, TILE, 1))
+        if biome=="jungle":
+            for i in range(0,32,4):
+                length=rng.randrange(3,17)
+                b.fill(sh(cap,.54),(i,6,4,length))
+                b.fill(sh(cap,.8),(i,5,2,length-2))
+                b.fill(sh(cap,1.45),(i,1,2,3))
+        else:
+            b.fill(INK,(0,0,TILE,1))
     if not left:
         b.fill(INK, (0, 0, 1, TILE))
     if not right:
@@ -297,8 +314,12 @@ def platform_tile(biome, kind, var):
         b.fill(col, (0, 1, TILE, 9))
         b.fill(sh(col, 1.3), (0, 1, TILE, 2))
         b.fill(sh(col, .6), (0, 8, TILE, 2))
-        for x in range(4, TILE, 8):
-            b.fill(sh(col, .7), (x, 3, 2, 5))
+        b.fill(sh(P["cap"],1.25),(0,1,TILE,2))
+        b.fill(INK,(2,4,28,5))
+        for x in (4,24):
+            b.fill(col,(x,4,4,6))
+            b.fill(P["glow"],(x,5,3,2))
+        b.fill(sh(col,.85),(11,5,10,3))
     elif kind == BRIDGE:
         b.fill(INK, (0, 0, TILE, 10))
         b.fill(sh(col, .8), (0, 1, TILE, 7))
@@ -338,73 +359,110 @@ def liquid_tile(biome, frame):
 
 
 # ---- parallax backgrounds -----------------------------------------------------------------------------------
+def mix(a,b,u):
+    return tuple(round(x+(y-x)*u) for x,y in zip(a,b))
+
+
 def sky(biome):
     def mk():
-        P = BIOMES[biome]
-        s = pygame.Surface((CW, CH))
-        c0, c1 = P["sky"]
-        for y in range(0, CH, 3):
-            u = y / CH
-            s.fill(tuple(int(c0[i] + (c1[i] - c0[i]) * u) for i in range(3)), (0, y, CW, 3))
-        rng = random.Random(5)
-        if biome in ("cavern", "wreck", "abyss", "core", "magma"):
-            for _ in range(70):
-                v = rng.randrange(90, 230)
-                s.fill((v, v, min(255, v + 20)), (rng.randrange(CW), rng.randrange(CH // 2 + 80), 2, 2))
-        if biome in ("jungle", "ruins", "frozen"):
-            pygame.draw.circle(s, sh(P["sky"][1], 1.18), (CW - 200, 110), 54)
-            pygame.draw.circle(s, sh(P["sky"][1], 1.35), (CW - 200, 110), 40)
-        return s
-    return cached(("sky", biome), mk)
+        p=BIOMES[biome]
+        a,b=p['sky']
+        if biome=='jungle':
+            a,b=(16,25,68),(61,197,167)
+        s=S(480,270)
+        rng=random.Random(66)
+        for y in range(270):
+            s.fill(mix(a,b,min(1,y/168)),(0,y,480,1))
+        for _ in range(145):
+            x,y=rng.randrange(480),rng.randrange(129)
+            s.fill(mix(a,p['glow'],rng.uniform(.18,.7)),(x,y,1+rng.randrange(2),1))
+        if biome not in ('cavern','abyss','hive'):
+            gold=(255,190,100) if biome in ('jungle','magma','ruins') else p['glow']
+            for j in range(-46,47):
+                r=int(math.sqrt(46**2-j*j))
+                col=mix(gold,b,(j+46)/123)
+                s.fill(col,(367-r,74+j,2*r,1))
+                if j in (-20,-19,-13,-12,-11,2,4,5,21,22,23):
+                    s.fill(mix(col,a,.23),(367-r,74+j,int(1.6*r),1))
+            for j in (0,2,4):
+                pts=[(367+78*math.cos(i/30),74+j-22*math.cos(i/30)+9*math.sin(i/30)) for i in range(-19,117)]
+                pygame.draw.lines(s,mix(gold,(255,244,232),.55),False,pts,1)
+            for _ in range(20):
+                x,y=rng.randrange(480),rng.randrange(42,148)
+                for i in range(5):
+                    s.fill(mix(b,p['glow'],.18),(x+rng.randrange(-22,20),y+rng.randrange(6),rng.randrange(7,43),1))
+        return up(s)
+    return cached(('sky',biome),mk)
 
 
-def layer(biome, which):
-    """A tileable 960-wide silhouette strip. which=0 far, 1 near."""
+def layer(biome,which):
     def mk():
-        P = BIOMES[biome]
-        rng = random.Random(hash((biome, which)) & 0xffff)
-        h = 330 if which == 0 else 260
-        s = S(CW, h)
-        col = P["far"] if which == 0 else P["near"]
-        style = P["bg"]
-        base = h
-        x = 0
-        while x < CW:
-            w = rng.randrange(60, 140) if which == 0 else rng.randrange(20, 70)
-            if style in ("jungle", "ice", "ruins", "lava", "core"):
-                hh = rng.randrange(70, 230) if which == 0 else rng.randrange(40, 150)
-                if style == "jungle" and which == 1:
-                    pygame.draw.rect(s, col, (x + w // 2 - 4, base - hh, 8, hh))
-                    pygame.draw.circle(s, col, (x + w // 2, base - hh), w // 2 + 8)
-                    pygame.draw.circle(s, sh(col, 1.2), (x + w // 2 - 6, base - hh - 6), w // 3)
-                elif style == "ruins":
-                    pygame.draw.rect(s, col, (x, base - hh, w // 2, hh))
-                    pygame.draw.rect(s, sh(col, 1.2), (x - 3, base - hh, w // 2 + 6, 8))
+        p=BIOMES[biome]
+        rng=random.Random(biome+str(which))
+        h=130 if which else 165
+        s=S(480,h)
+        d=pygame.draw
+        col=p['near' if which else 'far']
+        if biome=='jungle':
+            col=(13,63,69) if which else (31,111,112)
+        hi=mix(col,p['glow'],.17)
+        low=mix(col,INK,.32)
+        lamp=mix(col,p['glow'],.62)
+        # Faceted ridges behind the silhouettes.
+        for x in range(-40,540,36):
+            y=rng.randrange(29,90) if not which else rng.randrange(76,121)
+            d.polygon(s,col,[(x-70,h),(x-19,y+21),(x,y),(x+65,h)])
+            d.polygon(s,hi,[(x,y),(x+12,y+int((h-y)*.185)),(x+5,y+18),(x+7,y+24),(x-3,y+18)])
+        for x in range(9,480,23 if which else 37):
+            y=rng.randrange(18,89) if which else rng.randrange(42,115)
+            if biome=='jungle':
+                d.lines(s,low,False,[(x+6,h),(x-2,y+22),(x,y)],7)
+                for side in (-1,1):
+                    d.line(s,low,(x,y+28),(x+side*17,y+8),3)
+                    for j in range(9):
+                        u=x+side*rng.randrange(24)
+                        v=y+rng.randrange(-8,10)
+                        d.ellipse(s,low,(u-10,v,20,11))
+                        d.ellipse(s,col,(u-10,v-2,19,9))
+                        s.fill(hi,(u-6,v-2,8,2))
+                        if rng.random()<.28:
+                            s.fill(col,(u,v+3,1,rng.randrange(14,45)))
+                            s.fill(lamp,(u+1,v+8,1,2))
+            elif biome in ('wreck','ruins'):
+                w=rng.randrange(10,25)
+                s.fill(low,(x,y,w,h-y))
+                s.fill(hi,(x,y,3,h-y))
+                if biome=='wreck':
+                    d.line(s,hi,(x+6,y-16),(x+6,y))
+                    s.fill(lamp,(x+5,y-16,3,2))
+                    for j in range(y+4,h,6):
+                        for i in range(4,w,4):
+                            if rng.randrange(3)==0:s.fill(lamp,(x+i,j,2,2))
                 else:
-                    pygame.draw.polygon(s, col, [(x - w, base), (x + w // 2, base - hh), (x + 2 * w, base)])
-                    pygame.draw.polygon(s, sh(col, 1.25), [(x + w // 2, base - hh), (x + w // 2 + w // 3, base - hh * .6), (x + w // 2 - w // 5, base - hh * .55)])
-            elif style == "cave":
-                hh = rng.randrange(40, 180)
-                pygame.draw.polygon(s, col, [(x, 0), (x + w, 0), (x + w // 2, hh)])
-                if which == 1:
-                    cy = rng.randrange(120, 250)
-                    pygame.draw.polygon(s, P["glow"], [(x + w // 2, base - cy), (x + w // 2 + 6, base - cy + 24), (x + w // 2 - 6, base - cy + 24)])
-            elif style == "hive":
-                hh = rng.randrange(60, 220)
-                pygame.draw.ellipse(s, col, (x, base - hh, w, hh * 2))
-                pygame.draw.ellipse(s, sh(col, 1.3), (x + w // 4, base - hh + 10, w // 2, hh // 2))
-            elif style == "metal":
-                hh = rng.randrange(50, 240)
-                pygame.draw.rect(s, col, (x, base - hh, w, hh))
-                for yy in range(base - hh + 8, base - 6, 18):
-                    for xx in range(x + 6, x + w - 6, 14):
-                        if rng.random() < .35:
-                            s.fill(P["glow"], (xx, yy, 5, 6))
-            else:  # deep
-                hh = rng.randrange(60, 220)
-                pygame.draw.rect(s, col, (x + w // 3, 0, 6, hh))
-                pygame.draw.circle(s, P["glow"], (x + w // 3 + 3, hh), 5 if which else 3)
-                pygame.draw.polygon(s, col, [(x - w, base), (x + w // 2, base - hh // 2), (x + 2 * w, base)])
-            x += w
-        return s
-    return cached(("layer", biome, which), mk)
+                    for j in range(3):
+                        s.fill(col,(x-4+j,y+j*4,w+8-2*j,3))
+                    s.fill(hi,(x-4,y,w+8,1))
+                    for j in range(y+18,h,16):
+                        s.fill(col,(x,j,w,2))
+            elif biome in ('hive','core'):
+                pts=[(x+int(9*math.sin(j*.16)),j) for j in range(y,h,3)]
+                d.lines(s,low,False,pts,9)
+                d.lines(s,hi,False,pts,2)
+                for u,v in pts[::6]:
+                    d.circle(s,col,(u,v),8)
+                    d.circle(s,hi,(u,v),6,2)
+                    d.circle(s,lamp,(u,v),2)
+            elif biome=='abyss':
+                for i in (-1,0,1):
+                    pts=[(x+i*4+int(6*math.sin(j*.14+i)),j) for j in range(y+abs(i)*11,h,3)]
+                    d.lines(s,low,False,pts,4)
+                    d.circle(s,lamp,pts[0],2)
+                    d.circle(s,hi,(x,y-12),3,1)
+            else:
+                base=0 if biome=='cavern' else h
+                tip=h-y if not base else y
+                d.polygon(s,low,[(x-17,base),(x+4,tip),(x+15,base)])
+                d.polygon(s,hi,[(x+4,tip),(x+13,base),(x+3,base)])
+                d.line(s,lamp,(x+4,tip),(x+5,tip+int((base-tip)*.2)),2)
+        return up(s)
+    return cached(('layer',biome,which),mk)

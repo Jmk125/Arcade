@@ -6,6 +6,16 @@ PLAY
   Shared team lives, per-player armor (EASY 3 / NORMAL 2 / CLASSIC 1 hit). Pits are always instant death.
   Player 2 can drop in at any time by pressing FIRE.
 
+HANGAR
+  Each player moves to a suit and presses Fire or Jump to confirm. Aim Lock unsets
+  ready or returns to the title. Both players can choose the same suit. All six
+  suits have equal stats. A mid-run P2 join uses the last P2 choice (default Wraith).
+
+BOSS CUES
+  The boss bar shows the current attack or target. Cyan 2X DAMAGE means a short
+  counterattack window. Dodge marked strike lanes and move off dashed aim lines.
+  During the Overmind sweep, cross the beam between its green markers.
+
 CONTROLS (gamepad is the default; everything can be remapped under CONTROLS)
   Stick / D-pad  move + aim (8 directions)      A  jump (hold for a higher jump)
   X or B         fire (hold)                    LB/RB  AIM LOCK: hold to stand still and aim freely

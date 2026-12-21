@@ -13,6 +13,8 @@ sys.path.insert(0, HERE)
 import pygame
 
 import art
+import cabinet
+import hangar
 import bosses
 import engine
 import render
@@ -246,6 +248,7 @@ class App:
         self.nav = Nav()
         self.clock = pygame.time.Clock()
         self.mode = "title"
+        self.suits = [0,1]
         self.i = 0
         self.t = 0.0
         self.g = None
@@ -289,9 +292,46 @@ class App:
         self.t = 0.0
 
     # ---- run flow -------------------------------------------------------------------------------------------
+    def begin_hangar(self):
+        self.ready = [False,False]
+        self.goto("hangar")
+        self.wait_release = [True,True]
+
+    def update_hangar(self):
+        n = self.store.settings["players"]
+        for i in range(n):
+            h,pr = self.pad.held[i],self.pad.pressed[i]
+            if self.wait_release[i]:
+                if self.pad.block<=0 and not (h["fire"] or h["jump"] or h["lock"]):
+                    self.wait_release[i]=False
+                continue
+            if pr["lock"]:
+                if not self.ready[i]:
+                    self.goto("title")
+                    return
+                self.ready[i]=False
+                self.sfx("menu")
+            elif not self.ready[i]:
+                step = int(pr["right"])-int(pr["left"])
+                if pr["up"] or pr["down"]:
+                    step = 3
+                if step:
+                    self.suits[i]=(self.suits[i]+step)%len(hangar.NAMES)
+                    self.sfx("menu")
+                if pr["fire"] or pr["jump"]:
+                    self.ready[i]=True
+                    self.sfx("select")
+        if all(self.ready[:n]):
+            self.start_run()
+
+    def draw_hangar(self,c):
+        hangar.draw_roster(c,self.r,self.suits,self.ready,self.store.settings["players"],self.t)
+
     def start_run(self):
         s = self.store.settings
         self.run = engine.Run(s["players"], s["diff"], s["weapon"])
+        for p in self.run.players:
+            p.suit=self.suits[p.i]
         biome = "jungle"
         boss = self.run.rng.choice(BIOMES[biome]["bosses"])
         self.last_biome = biome
@@ -377,6 +417,10 @@ class App:
                 self.pause_i = 0
                 self.goto("pause")
             return
+        if m=="hangar":
+            if ev.type==pygame.KEYDOWN and ev.key==pygame.K_ESCAPE:
+                self.goto("title")
+            return
         if m in ("perk",):
             if ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE:
                 pass
@@ -446,7 +490,7 @@ class App:
                     return
                 if item == "PLAY" and a == "ok":
                     self.sfx("select")
-                    self.start_run()
+                    self.begin_hangar()
                 elif item == "PLAYERS" and d:
                     S["players"] = 3 - S["players"]
                     self.sfx("menu")
@@ -553,7 +597,7 @@ class App:
                 self.sfx("menu")
             elif a == "ok":
                 if self.over_i == 0:
-                    self.start_run()
+                    self.begin_hangar()
                 else:
                     self.goto("title")
                     self.audio.play_music("title")
@@ -592,6 +636,9 @@ class App:
                 self.finish_run()
             elif g.done:
                 self.stage_cleared()
+        elif m=="hangar":
+            self.pad.poll(dt)
+            self.update_hangar()
         elif m == "perk":
             self.pad.poll(dt)
             self.update_perk()
@@ -622,21 +669,17 @@ class App:
     # ---- drawing --------------------------------------------------------------------------------------------
     def panel(self, c, title, rect):
         x, y, w, h = rect
-        pygame.draw.rect(c, (0, 0, 0), rect)
-        pygame.draw.rect(c, (14, 12, 36), (x + 3, y + 3, w - 6, h - 6))
-        pygame.draw.rect(c, render.CYAN, rect, 3)
-        if title:
-            self.r.fonts.text(c, title, 16, render.YELLOW, (x + w // 2, y + 12), "tc")
+        cabinet.panel(c,rect)
+        c.fill((29,48,78),(x+4,y+4,w-8,36))
+        self.r.fonts.text(c,title,16,cabinet.GOLD,(x+w//2,y+22),"mc")
 
-    def menu_list(self, c, items, cur, top, labels=None, x=None, size=16, gap=34):
-        f = self.r.fonts
-        for k, it in enumerate(items):
-            sel = k == cur
-            col = render.YELLOW if sel else (170, 180, 220)
-            s = ("> " if sel else "  ") + it
-            if labels and labels.get(it):
-                s += "  " + labels[it]
-            f.text(c, s, size, col, (CW // 2, top + k * gap), "tc")
+    def menu_list(self,c,items,cur,top,gap=34):
+        for i,item in enumerate(items):
+            y=top+i*gap
+            if i==cur:
+                cabinet.stripe(c,314,y-7,332,cabinet.GOLD)
+            self.r.fonts.text(c,item,16,cabinet.INK if i==cur else cabinet.WHITE,
+                              (480,y),"tc",i!=cur)
 
     def draw(self):
         c = self.canvas
@@ -660,45 +703,12 @@ class App:
         self.screen.blit(c, (0, 0)) if self.screen.get_size() == (CW, CH) else self.screen.blit(pygame.transform.scale(c, self.screen.get_size()), (0, 0))
         pygame.display.flip()
 
-    def draw_backdrop(self, c):
-        key = "core" if self.mode in ("title", "scores", "controls", "remap", "capture", "test", "win") else self.last_biome
-        c.blit(art.sky(key), (0, 0))
-        for which, k in ((0, 18), (1, 40)):
-            lay = art.layer(key, which)
-            w = lay.get_width()
-            ox = -int(self.t * k) % w
-            for dx in (ox - w, ox):
-                c.blit(lay, (dx, 210 if which == 0 else 270))
-        pygame.draw.rect(c, BIOMES[key]["rock"][0], (0, 470, CW, 70))
-        pygame.draw.rect(c, BIOMES[key]["cap"], (0, 470, CW, 6))
+    def draw_backdrop(self,c):
+        if self.mode not in ("title","hangar"):
+            cabinet.backdrop(self,c)
 
-    def title_logo(self, c, y):
-        f = self.r.fonts
-        for off, col in (((4, 4), (10, 8, 20)), ((2, 2), (120, 20, 80)), ((0, 0), render.MAGENTA)):
-            f.text(c, "BUG OUT!", 64, col, (CW // 2 + off[0], y + off[1]), "tc", shadow=False)
-        f.text(c, "RUN AND GUN THE HIVE", 16, render.CYAN, (CW // 2, y + 80), "tc")
-
-    def draw_title(self, c):
-        f = self.r.fonts
-        self.title_logo(c, 50)
-        S = self.store.settings
-        w = S["weapon"]
-        labels = {"PLAYERS": PLAYER_LABEL[S["players"] - 1], "START GUN": WEAPONS[w]["name"], "DIFFICULTY": DIFFS[S["diff"]],
-                  "VOLUME": "%d" % S["volume"]}
-        self.menu_list(c, self.TITLE_ITEMS, self.i, 175, labels, gap=32)
-        # little trooper parade
-        for k in range(S["players"]):
-            img = art.hero(k, int(self.t * 10) % 4, (1, 0), 1, "run")
-            c.blit(img, ((self.t * 120 + k * 60) % (CW + 100) - 50, 470 - img.get_height() + 4))
-        if S["weapon"] != "R":
-            pass
-        locked = [x for x in "SMBLFH" if not self.store.unlocked(x)]
-        if locked:
-            n = min(UNLOCKS[x] for x in locked)
-            f.text(c, "REACH STAGE %d TO UNLOCK A NEW START GUN   BEST: STAGE %d" % (n, self.store.best_stage), 8, render.GREY, (CW // 2, 500), "tc")
-        else:
-            f.text(c, "ALL GUNS UNLOCKED   BEST: STAGE %d" % self.store.best_stage, 8, render.GREY, (CW // 2, 500), "tc")
-        f.text(c, "MOVE: STICK/D-PAD   A: JUMP   X: FIRE   BUMPER: AIM LOCK   DOWN+JUMP: DROP", 8, render.GREY, (CW // 2, 520), "tc")
+    def draw_title(self,c):
+        cabinet.title(self,c)
 
     def draw_scores(self, c):
         f = self.r.fonts
@@ -768,14 +778,17 @@ class App:
                 y = 110 + k * 112
                 sel = k == st["cur"] and not st["done"]
                 picked = st["done"] and st["pick"] == key
-                bg = (30, 26, 70) if not picked else (30, 90, 50)
-                pygame.draw.rect(c, (0, 0, 0), (x, y, w, 100))
-                pygame.draw.rect(c, bg, (x + 3, y + 3, w - 6, 94))
-                pygame.draw.rect(c, render.YELLOW if sel else (col if picked else (70, 74, 110)), (x, y, w, 100), 3)
-                f.text(c, name, 16, render.YELLOW if sel or picked else render.WHITE, (x + 16, y + 16))
-                f.text(c, desc, 8, (190, 200, 240), (x + 16, y + 48))
+                accent = cabinet.GOLD if sel else render.GREEN if picked else col
+                cabinet.panel(c,(x,y,w,100),accent)
+                if sel or picked:
+                    c.fill(accent,(x+2,y+2,6,96))
+                    pygame.draw.rect(c,accent,(x,y,w,100),2)
+                cabinet.badge(c,key,x+42,y+49,accent)
+                f.text(c,name,16,accent,(x+79,y+16))
+                f.text(c,desc,8,cabinet.WHITE,(x+79,y+48))
+
                 own = run.players[i].perks.get(key, 0)
-                f.text(c, "OWNED %d/%d" % (own, mx) if own else "NEW", 8, render.GREY, (x + 16, y + 70))
+                f.text(c, "OWNED %d/%d" % (own, mx) if own else "NEW", 8, render.GREY, (x + 79, y + 70))
             if st["done"]:
                 f.text(c, "READY", 16, render.GREEN, (x + w // 2, 455), "tc")
             else:
@@ -794,7 +807,7 @@ class App:
             x = x0 + k * (w + gap)
             sel = k == self.route_i
             P = BIOMES[biome]
-            pygame.draw.rect(c, (0, 0, 0), (x, 130, w, 300))
+            cabinet.panel(c,(x,130,w,300),cabinet.GOLD if sel else cabinet.ICE)
             pre = pygame.transform.scale(art.sky(biome), (w - 8, 150))
             c.blit(pre, (x + 4, 134))
             lay = pygame.transform.scale(art.layer(biome, 1), (w - 8, 90))
@@ -805,18 +818,23 @@ class App:
             f.text(c, P["name"], 16, render.YELLOW if sel else render.WHITE, (x + w // 2, 300), "tc")
             f.text(c, "BOSS", 8, render.GREY, (x + w // 2, 340), "tc")
             f.text(c, bosses.NAMES[boss], 16, (255, 120, 160), (x + w // 2, 360), "tc")
+            creature = max(P["pool"], key=P["pool"].get)
+            c.blit(cabinet.large(creature,int(self.t*6)%2,2),(x+164,193))
+            if sel:
+                cabinet.stripe(c,x,108,114,cabinet.GOLD)
+                f.text(c,"TARGET",10,cabinet.INK,(x+29,118),shadow=False)
             hint = "FINAL BOSS" if boss == "overmind" else ""
             if mode == "climb":
                 f.text(c, "VERTICAL CLIMB", 8, render.CYAN, (x + w // 2, 140), "tc")
                 for j in range(3):                      # little ladder of platforms on the card
                     pygame.draw.rect(c, P["plat"], (x + 60 + (j * 70) % 120, 170 + j * 28, 60, 6))
-                pygame.draw.polygon(c, render.CYAN, [(x + w - 40, 230), (x + w - 28, 200), (x + w - 16, 230)])
+                pygame.draw.polygon(c, render.CYAN, [(x + 15, 218), (x + 27, 188), (x + 39, 218)])
             f.text(c, hint, 8, render.RED, (x + w // 2, 400), "tc")
         f.text(c, "LEFT/RIGHT THEN FIRE", 8, render.GREY, (CW // 2, 470), "tc")
 
     def draw_win(self, c):
         f = self.r.fonts
-        self.title_logo(c, 40)
+        c.blit(art.cached("word",cabinet.logo),(212,38))
         f.text(c, "THE OVERMIND IS DOWN!", 24, render.YELLOW, (CW // 2, 170), "tc")
         f.text(c, "SCORE %07d   STAGE %d" % (self.run.score, self.run.stage), 16, render.WHITE, (CW // 2, 215), "tc")
         self.menu_list(c, self.WIN_ITEMS, self.win_i, 290)

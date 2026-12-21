@@ -21,6 +21,7 @@ class Player:
 
     def __init__(self, i):
         self.i = i
+        self.suit = i
         self.reset_run()
 
     def reset_run(self, weapon="R"):

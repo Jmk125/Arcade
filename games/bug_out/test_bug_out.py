@@ -36,6 +36,129 @@ def make_game(biome="jungle", boss="mandible", stage=1, n=2, seed=1, weapon="R")
     return engine.Game(run, biome, boss)
 
 
+
+class HangarTests(unittest.TestCase):
+    def test_confirm_undo_same_suit_and_stage_change(self):
+        app = main.App(windowed=True)
+        app.store.save = lambda: None
+        app.store.settings["players"] = 2
+        app.menu_action("ok")
+        self.assertEqual(app.mode,"hangar")
+        app.pad.block = 0
+
+        def step(a="",b=""):
+            app.pad.pressed = [{k:k==pressed for k in main.ACTIONS} for pressed in (a,b)]
+            app.pad.held = app.pad.pressed
+            app.update_hangar()
+
+        step("fire")
+        self.assertFalse(app.ready[0])
+        step()
+        step("right","down")
+        step("fire")
+        self.assertTrue(app.ready[0])
+        step("lock")
+        self.assertFalse(app.ready[0])
+        step("down")
+        self.assertEqual(app.suits,[4,4])
+        app.draw()
+        step("jump","fire")
+        self.assertEqual(app.mode,"run")
+        for g in (app.g,engine.Game(app.run,"frozen","moth")):
+            self.assertEqual([p.suit for p in g.players],[4,4])
+
+    def test_solo_and_join(self):
+        app = main.App(windowed=True)
+        app.store.settings["players"] = 1
+        app.begin_hangar()
+        app.suits=[5,1]
+        app.wait_release=[False,False]
+        app.pad.pressed=[dict.fromkeys(main.ACTIONS,False) for _ in range(2)]
+        app.pad.pressed[0]["fire"]=True
+        app.update_hangar()
+        self.assertEqual(app.mode,"run")
+        self.assertTrue(app.g.try_join(1))
+        self.assertEqual([p.suit for p in app.g.players],[5,1])
+
+    def test_suit_art(self):
+        import art
+        for pose in ("prone","run","stand","jump"):
+            for frame in range(4):
+                images=[art.hero(0,frame,(1,0),1,pose,suit=i) for i in range(6)]
+                self.assertEqual(len(set(pygame.image.tostring(s,"RGBA") for s in images)),6)
+
+
+class CounterTests(unittest.TestCase):
+    def test_staggered_slam(self):
+        g=make_game()
+        b=bosses.make("colossus",g)
+        b.hp=b.mhp*.4
+        b.cool=0
+        b.tick(g,.01)
+        self.assertEqual(len(b.waves),1)
+        for _ in range(60):
+            b.tick(g,1/60)
+        self.assertEqual(len(b.waves),2)
+        self.assertGreater(b.waves[1][0]-b.waves[0][0],280)
+
+    def test_stun_bonus(self):
+        g=make_game()
+        b=bosses.make("mandible",g)
+        b.x=b.ax0+100
+        b.face=-1
+        b.go("charge")
+        b.update(g,.01)
+        b.hurt(g,"body",4)
+        self.assertEqual(b.mhp-b.hp,8)
+        b.update(g,1.3)
+        b.hurt(g,"body",4)
+        self.assertEqual(b.mhp-b.hp,12)
+
+    def test_beam_gap(self):
+        g=make_game(n=1)
+        b=bosses.make("overmind",g)
+        b.beam=[0,1,0]
+        p=g.players[0]
+        p.inv=p.barrier=0
+        p.y+=b.y-p.cy
+        p.x=b.x+300
+        armor=p.armor
+        b.tick(g,.01)
+        self.assertEqual(p.armor,armor)
+        p.x=b.x+370
+        b.tick(g,.01)
+        self.assertEqual(p.armor,armor-1)
+
+
+class ArtTests(unittest.TestCase):
+    def test_boss_art(self):
+        canvas = pygame.Surface((CW, CH))
+        for biome, palette in BIOMES.items():
+            for kind in palette['bosses']:
+                with self.subTest(kind=kind):
+                    g = make_game(biome, kind)
+                    boss = bosses.make(kind, g)
+                    boss.draw(canvas, boss.ax0, boss.floor-450, 0)
+                    if kind == 'worm':
+                        for phase in ('warn', 'up'):
+                            boss.cols = [[boss.ax0+200, .4, phase]]
+                            boss.draw(canvas, boss.ax0, boss.floor-450, .1)
+
+    def test_art_variants(self):
+        import art
+        for k in art.ECOL:
+            for frame in range(2):
+                for face in (-1, 1):
+                    for hurt in (True, False):
+                        image = art.enemy(k, frame, face, hurt, frame)
+                        self.assertTrue(image.get_bounding_rect())
+        for pose in ('jump', 'run', 'stand', 'prone'):
+            for frame in range(4):
+                for aim in [(1,0), (0,-1), (-1,1), (0,1)]:
+                    image = art.hero(0, frame, aim, 1, pose)
+                    self.assertTrue(image.get_bounding_rect())
+
+
 class LevelTests(unittest.TestCase):
     def test_structure(self):
         for seed in range(30):
