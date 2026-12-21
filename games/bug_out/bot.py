@@ -55,43 +55,8 @@ def drive(g, p):
         if p.vy > 0:
             below = stand_row(lv, int(p.x // TILE), fr)
             on_lift = any(L.x < p.x < L.x + L.w and L.y >= p.y - 4 and L.y - p.y < 120 for L in g.lifts)
-            if on_lift or (below is not None and below * TILE - p.y < 140 and below * TILE >= p.y - 4):
+            if on_lift or (below is not None and below * TILE - p.y < 224 and below * TILE >= p.y - 4):
                 inp["mx"] = 0
-    return inp
-
-
-def drive_climb(g, p):
-    """Vertical stages: follow the generator's intended path, tier by tier."""
-    lv = g.lv
-    inp = dict(mx=0, my=0, fire=False, jump=False, jumpp=False, lock=False, firep=False)
-    if p.ground or not hasattr(p, "_row"):
-        p._row = int(round(p.y / TILE))
-    tr = p._row - 3
-    nxt = None
-    for row, ivl, is_lift in lv.path:
-        if row == tr:
-            nxt = (ivl, is_lift)
-    if nxt is None:                                   # last tier: the arena entrance
-        ivl, is_lift = lv.door, False
-    else:
-        ivl, is_lift = nxt
-    if is_lift:
-        Ls = [L for L in g.lifts if abs(L.y - tr * TILE) < 3]
-        tx = Ls[0].x + Ls[0].w / 2 + Ls[0].dir * 30 if Ls else (ivl[0] + ivl[1]) * TILE / 2
-    else:
-        tx = min(max(p.x, ivl[0] * TILE + 12), ivl[1] * TILE - 12)
-    dx = tx - p.x
-    inp["mx"] = 0 if abs(dx) < 8 else (1 if dx > 0 else -1)
-    if p.ground:
-        fr = int(round(p.y / TILE))
-        front = int((p.x + (14 if inp["mx"] > 0 else -14)) // TILE)
-        edge = inp["mx"] != 0 and lv.tile(front, fr) not in STANDS and not any(L.x <= p.x + 14 * inp["mx"] <= L.x + L.w and abs(L.y - p.y) < 3 for L in g.lifts)
-        if abs(dx) < 30 or edge:
-            inp["jump"] = inp["jumpp"] = True
-    else:
-        inp["jump"] = p.vy < 0
-        if p.vy > 0 and abs(dx) < 10:
-            inp["mx"] = 0
     return inp
 
 
@@ -103,7 +68,7 @@ def cross(lv_game, max_seconds=400, dt=1 / 60):
     n = 0
     stuck_x, stuck_y, stuck_t = p.x, p.y, 0.0
     while g.t < max_seconds:
-        inp = [(drive_climb if g.vertical else drive)(g, p), dict(mx=0, my=0, fire=False, jump=False, jumpp=False, lock=False, firep=False)]
+        inp = [drive(g, p), dict(mx=0, my=0, fire=False, jump=False, jumpp=False, lock=False, firep=False)]
         g.update(dt, inp)
         p.armor = p.maxarmor
         p.inv = max(p.inv, .5)

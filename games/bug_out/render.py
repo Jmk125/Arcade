@@ -9,6 +9,7 @@ import art
 import cabinet
 import bosses
 import encounter
+import spectacle
 import hazards
 import enemies
 from defs import *
@@ -124,13 +125,13 @@ class Renderer:
             lay = art.layer(biome, which)
             w, h = lay.get_size()
             oy = int(LEVEL_H * TILE - cy - h - (60 if which == 0 else 0) - (LEVEL_H * TILE - 520) * (.55 if which == 0 else .8))
-            if g.lv.vertical:                  # climbing: the backdrop sinks slowly as you rise
-                oy = int(CH - h + 40 + (g.max_cam_y - cy) * (.12 if which == 0 else .25))
-            elif BIOMES[biome]["bg"] in ("cave",):
+            if biome == "rainforest":
+                oy = 0
+            elif BIOMES[biome]["bg"] == "cave":
                 oy = -int(cy * .3)
             if oy+h<CH:
                 surf.fill(BIOMES[biome]["near" if which else "far"],(0,oy+h,CW,CH-oy-h))
-            ox = -int(cx * k) % w
+            ox = -int((cx+getattr(g.boss,"scroll",0))*k) % w
             for dx in (ox - w, ox):
                 surf.blit(lay, (dx, oy))
         # tiles
@@ -153,14 +154,6 @@ class Renderer:
             if lr < g.lv.h and g.lv.tile(x, lr) == LIQUID:
                 surf.blit(lq, (x * TILE - cx, lr * TILE - cy))
                 surf.blit(lq2, (x * TILE - cx, (lr + 1) * TILE - cy))
-        if g.vertical:                                    # the rising liquid
-            y = int(g.rise_y - cy)
-            if y < CH:
-                bio = BIOMES[biome]
-                pygame.draw.rect(surf, bio["liq"][1], (0, max(0, y + 16), CW, CH))
-                for x in range(0, CW, TILE):
-                    surf.blit(lq if (x // TILE) % 2 else lq2, (x, y))
-                pygame.draw.rect(surf, art.sh(bio["liq"][0], 1.4), (0, y, CW, 2))
         # lifts
         for L in g.lifts:
             x, y = int(L.x - cx), int(L.y - cy)
@@ -194,10 +187,13 @@ class Renderer:
                 continue
             self.draw_enemy(surf, e, x, y, t)
         if g.boss:
-            g.boss.draw(surf, cx, cy, t)
-            encounter.draw(surf,g.boss,cx,cy,t)
+            if g.boss.state=="intro" or g.boss.dead:
+                spectacle.draw(surf,g,cx,cy,t)
+            else:
+                g.boss.draw(surf,cx,cy,t)
+                encounter.draw(surf,g.boss,cx,cy,t)
         for p in g.players:
-            if p.alive:
+            if p.alive and p.i not in getattr(g.boss,"trapped",{}):
                 self.draw_player(surf, p, cx, cy, t)
         # bullets
         for b in g.bullets:
@@ -231,6 +227,28 @@ class Renderer:
             else:
                 k = max(1, int(pt.size * pt.life / pt.max + .5))
                 surf.fill(pt.col, (x - k // 2, y - k // 2, k, k))
+        if g.biome == "rainforest":
+            # Rain never stops, including during the boss fight. Draw the
+            # foreground before the HUD and hazard telegraphs.
+            layer = art.layer("rainforest",2)
+            off = -int(cx*1.24) % CW
+            for x in (off-CW,off):
+                surf.blit(layer,(x,0))
+            for i in range(184):
+                band = i%3
+                x = (i*173-int(g.t*(87+band*23)+cx*(.4+band*.41)))%CW
+                y = (i*97+int(g.t*(418+band*133)))%CH
+                color = ((47,108,119),(77,147,156),(133,197,198))[band]
+                pygame.draw.line(surf,color,(x,y),(x-2-band,y+8+band*5))
+            for i in range(22):
+                x = (i*127-int(cx))%CW
+                tile = (int(cx)+x)//TILE
+                if 0<=tile<g.lv.w:
+                    row = g.lv.floor_row(tile)
+                    y = (row if row is not None else g.lv.liquid_row)*TILE-cy
+                    r = int(g.t*26+i*7)%11
+                    if r<5:
+                        pygame.draw.arc(surf,(138,218,203),(x-r,y-2,2*r+2,4),3.2,6.2)
         hazards.draw(surf,g)
         for f in g.floaters:
             self.fonts.text(surf, f[2], 8, f[3], (int(f[0] - cx), int(f[1] - cy)), "tc")
@@ -367,7 +385,7 @@ class Renderer:
                     surf.fill(YELLOW if k<p.wl else (58,69,97),(x+193+k*10,40,7,9))
         cabinet.panel(surf,(343,9,274,47),cabinet.GOLD)
         f.text(surf,f"STAGE {g.stage:02}   LIVES {run.lives}",12,cabinet.GOLD,(480,23),"mc")
-        f.text(surf,BIOMES[g.biome]["name"]+(" / CLIMB" if g.vertical else ""),10,WHITE,(480,42),"mc")
+        f.text(surf,BIOMES[g.biome]["name"]+(" / GAUNTLET" if g.mode=="gauntlet" else ""),10,WHITE,(480,42),"mc")
         b=g.boss
         if b and g.state in ("boss","clear"):
             cabinet.panel(surf,(250,CH-59,460,49),RED)
@@ -389,7 +407,7 @@ class Renderer:
                 band.fill((0, 0, 0, int(170 * a)))
                 surf.blit(band, (0, 190))
                 f.text(surf, "STAGE %d" % g.stage, 24, YELLOW, (CW // 2, 205), "tc")
-                f.text(surf, BIOMES[g.biome]["name"] + ("  CLIMB" if g.vertical else ""), 16, WHITE, (CW // 2, 245), "tc")
+                f.text(surf, BIOMES[g.biome]["name"] + ("  GAUNTLET" if g.mode=="gauntlet" else ""), 16, WHITE, (CW // 2, 245), "tc")
                 f.text(surf, "BOSS: " + bosses.NAMES[g.boss_kind], 8, (255, 120, 160), (CW // 2, 276), "tc")
         elif g.state == "warn":
             if int(g.st_t * 5) % 2 == 0:
@@ -398,7 +416,7 @@ class Renderer:
                 surf.blit(band, (0, 200))
                 f.text(surf, "WARNING", 32, WHITE, (CW // 2, 212), "tc")
         elif g.state == "clear":
-            if g.st_t > 1.6:
+            if g.st_t > 2.8:
                 f.text(surf, "STAGE CLEAR", 24, YELLOW, (CW // 2, 200), "tc")
         if g.banner:
             f.text(surf, g.banner[0], 24, YELLOW, (CW // 2, 100), "tc")

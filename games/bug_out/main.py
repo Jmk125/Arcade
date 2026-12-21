@@ -26,7 +26,7 @@ SAVE = os.path.join(HERE, "bugout_save.json")
 FONT = os.path.join(HERE, "assets", "font.ttf")
 DEFAULTS = {"players": 2, "diff": 1, "volume": 7, "fullscreen": True, "weapon": "R", "pads": {}}
 ACTIONS = ["left", "right", "up", "down", "jump", "fire", "lock"]
-ACTION_LABEL = {"left": "MOVE LEFT", "right": "MOVE RIGHT", "up": "AIM UP / CLIMB", "down": "DOWN / PRONE", "jump": "JUMP",
+ACTION_LABEL = {"left": "MOVE LEFT", "right": "MOVE RIGHT", "up": "AIM UP", "down": "DOWN / PRONE", "jump": "JUMP",
                 "fire": "FIRE", "lock": "AIM LOCK (HOLD)"}
 K = pygame
 KEYS = [
@@ -840,11 +840,8 @@ class App:
                 cabinet.stripe(c,x,108,114,cabinet.GOLD)
                 f.text(c,"TARGET",10,cabinet.INK,(x+29,118),shadow=False)
             hint = "FINAL BOSS" if boss == "overmind" else hazards.EVENTS[biome][0]
-            if mode == "climb":
-                f.text(c, "VERTICAL CLIMB", 8, render.CYAN, (x + w // 2, 140), "tc")
-                for j in range(3):                      # little ladder of platforms on the card
-                    pygame.draw.rect(c, P["plat"], (x + 60 + (j * 70) % 120, 170 + j * 28, 60, 6))
-                pygame.draw.polygon(c, render.CYAN, [(x + 15, 218), (x + 27, 188), (x + 39, 218)])
+            f.text(c, "GAUNTLET" if mode=="gauntlet" else "RUN", 10,
+                   render.CYAN, (x+w//2, 147), "tc")
             f.text(c, hint, 10, render.YELLOW, (x + w // 2, 400), "tc")
         f.text(c, "LEFT/RIGHT THEN FIRE", 8, render.GREY, (CW // 2, 470), "tc")
 

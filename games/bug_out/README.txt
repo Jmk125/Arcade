@@ -16,6 +16,23 @@ BOSS CUES
   counterattack window. Dodge marked strike lanes and move off dashed aim lines.
   During the Overmind sweep, cross the beam between its green markers.
 
+BOSS FIELD GUIDE
+  20 bosses have individual entrances and defeat animations. New encounters
+  join the same environment rotation on Run and Gauntlet stages.
+  Orchid Queen      Cut four flowers, then shoot the heart before the ledges go.
+  Echo Reaper       Shoot a crystal over the bat to restore light and stun it.
+  Cryotitan         Break the ice plates. Jump its breath and watch your footing.
+  Furnace Serpent   Lure its bite to a blue tank. Shoot gold vents for extra damage.
+  Brood Empress     Cut healing tubes and destroy eggs before they hatch.
+  Assimilator       It copies your guns. Severed arms keep shooting briefly.
+  Scarab Guardian   Hit both gold switches and fire into the open eye.
+  Abyssal Horror    Destroy five suckers. Go prone to resist the pull.
+  The Mimic         Lead your delayed mirror image into a green pool.
+  Dreadnought       Keep moving right. Destroy five mounts, then climb the wreck
+                    and shoot the reactor from the raised deck.
+  Trapped in a bloom or ice block? Tap Fire five times. A teammate can shoot
+  the ice to break you free.
+
 CONTROLS (gamepad is the default; everything can be remapped under CONTROLS)
   Stick / D-pad  move + aim (8 directions)      A  jump (hold for a higher jump)
   X or B         fire (hold)                    LB/RB  AIM LOCK: hold to stand still and aim freely
@@ -36,7 +53,9 @@ ROUTES AND WEATHER
   Each environment cycles through its bosses before repeating. The game
   remembers the fight when the boss enters, even across runs. Route previews
   do not count. The Overmind remains the final boss on every twelfth stage.
-  Watch for a four-second warning before each event. Weather ends at the arena.
+  Watch for a four-second warning before each event. Damaging events end at the arena.
+  Blackrain Forest has constant rain, including during boss fights. Avoid marked lightning lanes.
+  Stormbreak Isles has strong gusts. Crouch or use aim lock to brace.
   Jungle lightning and station surges strike marked vertical lanes.
   Dodge circles during cave-ins, meteor showers and Hive spore blooms.
   Crouch or hold Aim Lock to brace against blizzards, sandstorms and currents.
@@ -52,10 +71,9 @@ HOW THE LEVELS ARE BUILT  (levelgen.py)
   so any random order is playable (test_bug_out.py runs a bot across generated levels to prove it).
   Then enemies/pods/carriers are scattered by the biome's enemy pool, and a one-screen boss arena closes the stage.
 
-  CLIMB stages: on the route screen some destinations are VERTICAL CLIMBS. The level is a one-screen-wide shaft of
-  stacked platform tiers (one-way, crumbling, lifts, spike patches; levelgen.generate_climb) with the boss arena at the top.
-  Once you leave the ground a FLOOD starts rising (it never catches you if you keep moving); falling follows the camera down.
-  The arena entrance locks behind you when the boss wakes. Each tier gap is kept inside one jump so any layout is clearable.
+  All routes scroll horizontally. RUN uses the full terrain mix. GAUNTLET alternates
+  two-lane bunkers with short terrain sections. Jump onto the firing deck or push through below.
+  Both lead into the same boss arenas.
 
   Mandible is safe to touch while stunned. Break Spore Mother's charged
   bloom before it fires. Aim for a Bore Worm's mouth for 50% extra damage.

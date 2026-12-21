@@ -137,4 +137,4 @@ def cue(b):
         return "GREEN GAP" if b.beam else f"PHASE {b.phase()}/3"
     if isinstance(b,B.Leviathan):
         return "CUT TENDRILS" if b.slam else "HIT THE HEAD"
-    return b.state.upper()
+    return getattr(b,"hint",b.state.upper())

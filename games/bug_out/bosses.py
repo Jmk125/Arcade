@@ -1,5 +1,6 @@
 """Boss fights. Each boss is a small state machine with zones() hit rectangles and a draw(). Arena = the last screen of a stage."""
 import math
+from math import sin,cos,pi
 import random
 
 import pygame
@@ -1000,7 +1001,674 @@ class Overmind(Boss):
         D.circle(s,WHITE,(irisx-5,y-10),4)
 
 
-BOSS_CLASSES = dict(mandible=Mandible, spore=Spore, worm=Worm, moth=Moth, colossus=Colossus, tank=Tank, wall=Wall,
+class Encounter(Boss):
+    """Parts have stable names so a piercing projectile cannot hit one twice."""
+    contact = False
+    hint = "OPEN FIRE"
+    base_hp = 96
+
+    def __init__(self,g):
+        self.parts = {}
+        self.weak = {}
+        self.cool = 1.
+        self.cycle = 0
+        self.trapped = {}
+        self.targets = []
+        super().__init__(g)
+        self.players=g.players
+        self.x,self.y = self.ax0+650,235
+        self.setup(g)
+
+    def setup(self,g):
+        pass
+
+    def part(self,key,hp):
+        self.parts[key] = hp*self.mhp/self.base_hp
+
+    def box(self,key,x,y,w,h):
+        return x-w/2,y-h/2,w,h,key
+
+    def vulnerable(self,tag):
+        return super().vulnerable(tag) and (self.parts.get(tag,1)>0)
+
+    def hurt(self,g,tag,dmg,owner=None):
+        if not self.vulnerable(tag):
+            return
+        if tag in self.parts:
+            self.parts[tag] -= dmg
+            self.weak[tag] = self.t+.09
+            g.sfx("hit",.4)
+            if self.parts[tag]<=0:
+                for x,y,w,h,k in self.zones():
+                    if k==tag:
+                        g.boom(x+w/2,y+h/2,.8)
+                        break
+                self.broken(g,tag)
+            return
+        super().hurt(g,tag,dmg,owner)
+
+    def broken(self,g,tag):
+        pass
+
+    def standing(self,prefix):
+        return [k for k,hp in self.parts.items() if k.startswith(prefix) and hp>0]
+
+    def ledge(self,g,col,up,w,on):
+        for i in range(w):
+            x,y = g.lv.arena_x0+col+i,ARENA_ROW-up
+            tile=ONEWAY if on else AIR
+            if g.lv.tile(x,y)!=tile:
+                g.lv.set(x,y,tile)
+                g.tile_dirty.add((x,y))
+
+    def timer(self,dt,period):
+        self.cool-=dt
+        if self.cool>0:
+            return False
+        self.cool=period
+        self.cycle+=1
+        return True
+
+    def volley(self,g,x,y,count=3,speed=218):
+        fan(g,x,y,aim_ang(g,x,y),count,16,speed)
+        g.sfx("bug_shot",.6)
+
+    def die(self,g):
+        for i in list(self.trapped):
+            self.release(g,i)
+        super().die(g)
+
+    def catch(self,g,p):
+        if p.alive and p.inv<=0 and p.barrier<=0 and p.i not in self.trapped:
+            self.trapped[p.i]=[0.,0]
+            g.sfx("bug_roar")
+            g.float_text(p.x,p.y-72,"TAP FIRE!",(255,227,82))
+
+    def release(self,g,i):
+        if self.trapped.pop(i,None)!=None:
+            p=g.players[i]
+            p.inv=max(p.inv,.95)
+            g.spark(p.x,p.cy,(100,244,255),15)
+
+    def control(self,g,p,inp,dt):
+        lock=self.trapped.get(p.i)
+        if lock is not None:
+            lock[0]+=dt
+            if inp.get("firep"):
+                lock[1]+=1
+                g.sfx("hit",.4)
+            if lock[1]>=5 or lock[0]>=3.6:
+                if lock[1]<5:
+                    g.hurt_player(p)
+                self.release(g,p.i)
+            return dict(mx=0,my=0,fire=False,jump=False,jumpp=False,lock=True)
+        return inp
+
+    def draw(self,s,cx,cy,t):
+        import menagerie
+        menagerie.draw(s,self,cx,cy,t)
+
+
+class Orchid(Encounter):
+    title="ORCHID QUEEN"
+    hint="CUT FOUR BLOOMS"
+
+    def setup(self,g):
+        self.x,self.y=self.ax0+480,295
+        for i in range(4):
+            self.part(f"bud{i}",8)
+        self.bite=None
+        self.eaten=0
+
+    def zones(self):
+        return [self.box(f"bud{i}",self.ax0+x,self.floor-40,68,80)
+                for i,x in enumerate((130,330,630,830)) if self.parts[f"bud{i}"]>0] or [
+                self.box("heart",self.x,self.y,125,134)]
+
+    def tick(self,g,dt):
+        opened=not self.standing("bud")
+        self.hint="SHOOT HEART" if opened else "CUT FOUR BLOOMS"
+        if opened:
+            self.y=285+55*math.sin(self.t*1.8)
+            if self.hp<self.mhp*.5 and self.eaten<2:
+                col=(5,20)[self.eaten]
+                self.ledge(g,col,3,5,False)
+                g.boom(self.ax0+col*32+80,self.floor-96,1.6)
+                self.eaten+=1
+        if self.timer(dt,2.55 if opened else 3.25):
+            p=g.nearest(self.x,self.y)
+            if p:
+                self.bite=[p.x,1.15]
+            if opened:
+                self.volley(g,self.x,self.y)
+        if self.bite:
+            u,left=self.bite
+            self.bite[1]-=dt
+            if left>0>=self.bite[1]:
+                for p in g.alive_players():
+                    if abs(p.x-u)<44 and p.y>self.floor-110:
+                        self.catch(g,p)
+            if self.bite[1]<-.48:
+                self.bite=None
+        if self.trapped:
+            self.hint="TAP FIRE TO ESCAPE"
+
+
+class Echo(Encounter):
+    title="ECHO REAPER"
+    hint="DROP CRYSTALS"
+
+    def setup(self,g):
+        self.light=2.
+        self.falling=[]
+        self.x,self.y=self.ax0+480,155
+        for i in range(3):
+            self.part(f"gem{i}",2)
+
+    def zones(self):
+        return [self.box(f"gem{i}",self.ax0+200+i*280,104,50,66)
+                for i in range(3) if self.parts[f"gem{i}"]>0]+[self.box("body",self.x,self.y,105,104)]
+
+    def broken(self,g,tag):
+        self.light=4.
+        self.falling.append([self.ax0+200+int(tag[-1])*280,104])
+
+    def tick(self,g,dt):
+        self.light=max(0,self.light-dt)
+        if self.exposed<=0:
+            if self.state=="dive":
+                u=min(1,self.st/1.45)
+                self.x=self.start+(self.dest-self.start)*u
+                self.y=168+247*math.sin(u*math.pi)
+                if u>=1:
+                    self.go("idle")
+            else:
+                self.x+=clamp(self.ax0+480+300*math.sin(self.t)-self.x,-165*dt,165*dt)
+                self.y+=clamp(154-self.y,-130*dt,130*dt)
+                if self.timer(dt,2.6):
+                    if self.cycle%2:
+                        self.volley(g,self.x,self.y,5,175)
+                        gnats(g,self.x,self.y,2)
+                    else:
+                        self.start=self.x
+                        self.dest=self.ax0+(135 if self.x>self.ax0+480 else 825)
+                        self.go("dive")
+        for gem in self.falling[:]:
+            gem[1]+=460*dt
+            if abs(gem[0]-self.x)<84 and abs(gem[1]-self.y)<64:
+                self.go("idle")
+                self.exposed=2.
+                self.cool=1.4
+                g.boom(*gem,1)
+                self.falling.remove(gem)
+            elif gem[1]>self.floor:
+                self.falling.remove(gem)
+        if not self.standing("gem") and self.light<=0:
+            for k in self.parts:
+                self.part(k,2)
+        self.hint="DODGE DIVE" if self.state=="dive" else "DROP CRYSTALS"
+
+    def contact_on(self):
+        return self.state=="dive" and not self.dead
+
+
+class Cryo(Encounter):
+    title="CRYOTITAN"
+    hint="BREAK ICE"
+
+    def setup(self,g):
+        self.x,self.y=self.ax0+720,self.floor-104
+        self.ice=0
+        self.face=-1
+        self.slide={}
+        for i in range(3):
+            self.part(f"ice{i}",11)
+
+    def zones(self):
+        return [self.box(f"ice{i}",self.x,self.floor-40-76*i,160,76)
+                for i in range(3) if self.parts[f"ice{i}"]>0] or [self.box("body",self.x,self.y,134,205)]
+
+    def control(self,g,p,inp,dt):
+        if not self.dead and self.ice>0 and p.ground and p.i not in self.trapped:
+            old=self.slide.get(p.i,0)
+            self.slide[p.i]=old+(inp["mx"]-old)*min(1,dt*4)
+            inp=dict(inp,mx=self.slide[p.i])
+        else:
+            self.slide[p.i]=0
+        return super().control(g,p,inp,dt)
+
+    def tick(self,g,dt):
+        self.ice=max(0,self.ice-dt)
+        if self.state=="breath":
+            self.hint="JUMP FROST"
+            if self.st>=1.05:
+                self.ice=3.8
+                for p in g.alive_players():
+                    if p.y>self.floor-71:
+                        self.catch(g,p)
+                self.go("idle")
+        elif self.state=="charge":
+            if self.st>.85:
+                self.x+=self.face*365*dt
+                if not self.ax0+86<self.x<self.ax1-86:
+                    self.exposed=1.5
+                    self.go("idle")
+        elif self.timer(dt,2.45):
+            if not self.standing("ice") and self.cycle%2==0:
+                self.face=1 if self.x<self.ax0+480 else -1
+                self.go("charge")
+                self.hint="EVADE CHARGE"
+            else:
+                self.go("breath")
+        else:
+            self.hint="BREAK ICE" if self.standing("ice") else "HIT TITAN"
+        if self.trapped:
+            self.hint="TAP FIRE / RESCUE"
+
+    def contact_on(self):
+        return self.state=="charge" and self.st>.85 and not self.dead
+
+
+class Furnace(Encounter):
+    title="FURNACE SERPENT"
+    hint="BAIT A BITE"
+
+    def setup(self,g):
+        self.x,self.y=self.ax0+480,350
+        self.lava=0
+        self.tanks=[self.ax0+160,self.ax0+800]
+        self.bite=self.x
+        self.spine=[]
+
+    def zones(self):
+        return [self.box("head",self.x,self.y,88,78)]+[
+            self.box("vent"+str(i),x,y,52,50) for i,(x,y) in enumerate(self.spine) if i%3==1 and y<self.floor]
+
+    def hurt(self,g,tag,dmg,owner=None):
+        super().hurt(g,tag,dmg*1.5 if tag.startswith("vent") else dmg,owner)
+
+    def tick(self,g,dt):
+        u=self.st
+        self.lava=max(0,math.sin((self.t-3.5)*1.32))*114
+        for p in g.alive_players():
+            if self.lava>12 and p.y>self.floor-self.lava+5:
+                g.hurt_player(p)
+        if self.state=="idle":
+            self.hint="HIT HOT VENTS"
+            self.x=self.ax0+480+326*math.sin(u*1.7)
+            self.y=362-179*abs(math.sin(u*1.7))
+            if u>3.7:
+                p=g.nearest(self.x,self.y)
+                self.bite=p.x if p else self.tanks[0]
+                self.origin=(self.x,self.y)
+                self.go("bite")
+        elif self.state=="bite":
+            self.hint="BAIT COOLANT"
+            if u<.7:
+                p=g.nearest(self.x,self.y)
+                if p:self.bite=p.x
+            k=clamp((u-1.25)*2.6,0,1)
+            self.x=self.origin[0]+(self.bite-self.origin[0])*k
+            self.y=self.origin[1]+(self.floor-55-self.origin[1])*k
+            if k>=1:
+                if min(abs(self.x-x) for x in self.tanks)<77:
+                    self.exposed=2.4
+                    g.spark(self.x,self.y,(81,230,255),22)
+                else:
+                    self.volley(g,self.x,self.y,5)
+                self.go("rest")
+        elif u>1 and self.exposed<=0:
+            self.go("idle")
+        self.spine=[(self.x+math.sin(i*.39)*135*clamp((self.ax0+480-self.x)/110,-1,1),
+                     self.y+24*(i+1)) for i in range(13)]
+
+    def contact_on(self):
+        return self.state=="bite" and self.st>1.25 and not self.dead
+
+    def hurts_touch(self,tag):
+        return tag=="head"
+
+
+class Empress(Encounter):
+    title="BROOD EMPRESS"
+    hint="SEVER TUBES"
+
+    def setup(self,g):
+        self.x,self.y=self.ax0+480,164
+        self.eggs={}
+        for i in range(4):
+            self.part(f"tube{i}",7)
+
+    def tubes(self):
+        return [(self.ax0+x,self.floor-56) for x in (104,286,674,856)]
+
+    def zones(self):
+        z=[self.box(k,*v[:2],36,42) for k,v in self.eggs.items() if self.parts[k]>0]
+        z.extend(self.box(f"tube{i}",x,y,49,106) for i,(x,y) in enumerate(self.tubes()) if self.parts[f"tube{i}"]>0)
+        return z+[self.box("body",self.x,self.y,150,118)]
+
+    def tick(self,g,dt):
+        n=len(self.standing("tube"))
+        if n:
+            self.hp=min(self.mhp,self.hp+dt*n*.48)
+            self.x=self.ax0+480+185*math.sin(self.t*1.3)
+        else:
+            self.hint="DODGE BROOD"
+            self.y=min(self.floor-68,self.y+dt*280)
+            self.x+=clamp(self.ax0+480+346*math.sin(self.t)-self.x,-240*dt,240*dt)
+        if self.timer(dt,1.9 if n else 2.5):
+            key=f"egg{self.cycle}"
+            self.part(key,2)
+            self.eggs[key]=[self.x,self.y+50,3.25,self.cycle%3]
+            self.volley(g,self.x,self.y,3)
+        for key,v in list(self.eggs.items()):
+            v[1]=min(self.floor-20,v[1]+dt*186)
+            v[2]-=dt
+            if v[2]<=0 or self.parts[key]<=0:
+                if self.parts[key]>0:
+                    from enemies import Enemy
+                    e=Enemy(("crawler","hopper","flyer")[v[3]],v[0],v[1],None,g.scale)
+                    e.awake=True
+                    g.enemies.append(e)
+                del self.eggs[key],self.parts[key]
+
+    def contact_on(self):
+        return not self.standing("tube") and not self.dead
+
+    def hurts_touch(self,tag):
+        return tag=="body"
+
+
+class Assimilator(Encounter):
+    title="ASSIMILATOR"
+
+    def setup(self,g):
+        self.arms={}
+        for i in range(2):
+            self.part(f"arm{i}",13)
+        self.x,self.y=self.ax0+640,self.floor-113
+
+    def mounts(self):
+        return [(self.x-126,self.y-58),(self.x+109,self.y+35)]
+
+    def zones(self):
+        return [self.box(f"arm{i}",x,y,62,66) for i,(x,y) in enumerate(self.mounts())
+                if self.parts[f"arm{i}"]>0]+[self.box("body",self.x,self.y,144,152)]
+
+    def broken(self,g,tag):
+        x,y=self.mounts()[int(tag[-1])]
+        self.arms[tag]=[x,y,7.]
+
+    def copy_shot(self,g,x,y,p):
+        weapon=p.weapon
+        a=aim_ang(g,x,y)
+        if weapon=="S":
+            fan(g,x,y,a,5,14,201)
+        elif weapon=="L":
+            for j in range(6):
+                g.ebullet(x,y,cos(a)*(250+34*j),sin(a)*(250+34*j),"needle")
+        elif weapon=="F":
+            fan(g,x,y,a,6,11,150,"spit",grav=85,r=9,life=1.3)
+        else:
+            for j in range(3 if weapon=="M" else 1):
+                speed=222+54*j
+                shot=g.ebullet(x,y,speed*cos(a),speed*sin(a),"orb" if weapon in "BH" else "bolt")
+                if weapon=="H":shot.homing=.85
+                if weapon=="B":shot.bounce=3
+
+    def tick(self,g,dt):
+        self.x=self.ax0+565+201*sin(self.t*.9)
+        self.y=self.floor-118+22*cos(self.t*3)
+        live=g.alive_players()
+        for key,arm in list(self.arms.items()):
+            arm[0]+=sin(self.t*3+int(key[-1]))*dt*93
+            arm[1]=min(self.floor-45,arm[1]+dt*115)
+            arm[2]-=dt
+            if arm[2]<=0:
+                g.boom(*arm[:2],.7)
+                del self.arms[key]
+        if not live:return
+        self.hint="COPY "+"+".join(p.weapon for p in live)
+        if self.timer(dt,1.85):
+            for i,(x,y) in enumerate(self.mounts()):
+                k=f"arm{i}"
+                if self.parts[k]>0:
+                    self.copy_shot(g,x,y,live[i%len(live)])
+                elif k in self.arms:
+                    self.volley(g,*self.arms[k][:2],1)
+            if not self.standing("arm"):
+                self.exposed=.75
+                self.volley(g,self.x,self.y,3)
+
+
+class Scarab(Encounter):
+    title="SCARAB GUARDIAN"
+    hint="HIT SWITCHES"
+
+    def setup(self,g):
+        self.x,self.y=self.ax0+480,225
+        self.switches=[self.ax0+126,self.ax0+834]
+        self.turn=0
+        self.angle=0
+        self.pillars=False
+        self.restore=0
+
+    def zones(self):
+        if self.exposed:return [self.box("eye",self.x,self.y,104,116)]
+        return [self.box(f"switch{i}",u,self.floor-36,58,72) for i,u in enumerate(self.switches)
+                if not self.turn & (1<<i)]+[self.box("shield",self.x,self.y,176,166)]
+
+    def vulnerable(self,tag):
+        return tag!="shield" and super().vulnerable(tag)
+
+    def hurt(self,g,tag,dmg,owner=None):
+        if tag.startswith("switch"):
+            self.turn|=1<<int(tag[-1])
+            g.sfx("hit")
+            if self.turn==3:
+                self.exposed=4.5
+                self.cool=1.8
+        elif tag=="eye" and self.exposed:
+            super().hurt(g,tag,dmg,owner)
+
+    def tick(self,g,dt):
+        self.angle+=(self.turn*pi/2-self.angle)*min(1,dt*5)
+        if not self.exposed and self.turn==3:self.turn=0
+        if self.timer(dt,2.35):
+            self.pillars=not self.pillars
+            for col in (8,18):
+                self.ledge(g,col,3,4,self.pillars)
+            self.volley(g,self.x,self.y,5)
+
+
+class Horror(Encounter):
+    title="ABYSSAL HORROR"
+    hint="HIT SUCKERS"
+
+    def setup(self,g):
+        self.x,self.y=self.ax0+480,215
+        self.ink=0
+        self.pull=0
+        for i in range(5):
+            self.part(f"arm{i}",10)
+
+    def limbs(self):
+        points=[(self.ax0,350),(self.ax0+275,0),(self.ax0+480,self.floor),
+                (self.ax0+685,0),(self.ax1,350)]
+        for i,(x,y) in enumerate(points):
+            if self.parts[f"arm{i}"]<=0:continue
+            u=x+(138 if i==0 else -138 if i==4 else 60*sin(self.t*1.9+i))
+            v=(151 if i in (1,3) else 326)+72*cos(self.t*1.7+i)
+            yield i,x,y,u,v
+
+    def zones(self):
+        return [self.box(f"arm{i}",u,v,76,76) for i,x,y,u,v in self.limbs()] or [
+            self.box("head",self.x,self.y,202,188)]
+
+    def tick(self,g,dt):
+        self.ink=max(0,self.ink-dt)
+        self.pull=max(0,self.pull-dt)
+        if not self.standing("arm"):
+            self.y=min(350,self.y+dt*134)
+            self.hint="RESIST PULL" if self.pull else "HIT THE JAWS"
+            if self.pull:
+                for p in g.alive_players():
+                    if abs(p.x-self.x)<64:
+                        g.hurt_player(p)
+                    elif not p.prone:
+                        p.x+=math.copysign(dt*119,self.x-p.x)
+        if self.timer(dt,2.45):
+            if self.standing("arm"):
+                if self.cycle%2:self.ink=1.7
+                self.volley(g,self.x,self.y,4)
+            else:
+                self.pull=1.65
+                ring(g,self.x,self.y,10,150)
+
+    def contact_on(self):
+        return self.state!="intro" and not self.dead
+
+
+class Mimic(Encounter):
+    title="THE MIMIC"
+    hint="BAIT INTO ACID"
+
+    def setup(self,g):
+        self.clones={}
+        self.memory={0:[],1:[]}
+        self.x,self.y=self.ax0+480,275
+        self.pools=(self.ax0+262,self.ax0+596)
+        self.burn=0
+
+    def zones(self):
+        if self.exposed or not self.clones:return [self.box("body",self.x,self.y,128,116)]
+        return [self.box(f"copy{i}",x,y-32,56,64) for i,(x,y,_,_) in self.clones.items()]
+
+    def tick(self,g,dt):
+        self.burn=max(0,self.burn-dt)
+        self.clones.clear()
+        for p in g.alive_players():
+            history=self.memory[p.i]
+            history.append((self.t,p.x,p.y,p.suit,p.fire_anim>.06))
+            while len(history)>1 and history[1][0]<self.t-.72:history.pop(0)
+            _,px,y,suit,firing=history[0]
+            x=self.ax0+self.ax1-px
+            self.clones[p.i]=(x,y,suit,firing)
+            if y>=self.floor-6 and any(abs(x-u)<34 for u in self.pools) and not self.burn:
+                self.exposed=1.8
+                self.burn=4.
+                g.spark(x,y,(172,247,63),15)
+                super().hurt(g,"body",3)
+        if self.timer(dt,1.15):
+            if self.cycle%5==0:self.exposed=1.35
+            if not self.exposed:
+                for x,y,suit,firing in self.clones.values():
+                    self.volley(g,x,y-38,3 if firing else 1)
+
+
+class Deck:
+    def __init__(self,b,i):
+        self.b=b
+        self.w=180
+        self.x=b.ax0+i*240
+        self.y=self.py=b.floor-90
+        self.dx=0
+        self.collapse=None
+
+    def update(self,dt):
+        self.py=self.y
+        self.dx=0
+        if self.b.dead or self.b.state!="idle":return
+        self.dx=-91*dt
+        self.x+=self.dx
+        if self.collapse is not None:
+            self.collapse+=dt
+            if self.collapse>.85:self.y+=dt*300
+        if self.x+self.w<self.b.ax0:
+            self.x+=1200
+            self.y=self.py=self.b.floor-90
+            self.collapse=None
+
+
+class Dreadnought(Encounter):
+    title="DREADNOUGHT"
+    hint="SHOOT MOUNTS"
+
+    def setup(self,g):
+        self.x,self.y=self.ax0+528,153
+        self.deck=[Deck(self,i) for i in range(5)]
+        g.lifts.extend(self.deck)
+        for k in ("gun0","gun1","missile","engine0","engine1"):
+            self.part(k,10)
+        self.bombs=[]
+        self.scroll=0
+
+    def vulnerable(self,tag):
+        if self.state=="wreck":
+            return tag=="reactor" and not self.dead
+        return self.state=="idle" and tag in self.parts and super().vulnerable(tag)
+
+    def hurt(self,g,tag,dmg,owner=None):
+        if tag=="reactor" and owner is not None and g.players[owner].y>self.floor-75:
+            return
+        super().hurt(g,tag,dmg,owner)
+
+    def mounts(self):
+        for i,k in enumerate(("engine0","gun0","missile","gun1","engine1")):
+            if self.parts[k]>0:yield k,self.x+(i-2)*106,self.y+51
+
+    def zones(self):
+        if self.state=="wreck":return [self.box("reactor",self.x,self.y-68,83,82)]
+        return [self.box(k,x,y,68,58) for k,x,y in self.mounts()]
+
+    def tick(self,g,dt):
+        if self.state=="idle":
+            self.scroll+=dt*91
+            self.x=self.ax0+480+124*sin(self.t)
+            self.y=156+14*cos(self.t*2)
+            if not any(self.mounts()):
+                self.go("crash")
+                self.start=self.x,self.y
+                self.hint="SHIP FALLING"
+                self.bombs.clear()
+                g.lifts[:]=[l for l in g.lifts if l not in self.deck]
+                for p in g.players:
+                    if p.rider in self.deck:p.rider=None
+                return
+            if self.timer(dt,1.55):
+                for k,x,y in self.mounts():
+                    if k.startswith("gun"):self.volley(g,x,y,1)
+                    if k=="missile":
+                        for p in g.alive_players():self.bombs.append([p.x,1.1])
+            for p in g.alive_players():
+                if p.rider in self.deck and p.rider.collapse is None:p.rider.collapse=0
+                if p.ground and p.y>=self.floor-1:
+                    p.x=max(self.ax0+15,p.x-dt*91)
+                    if p.x<self.ax0+24:g.hurt_player(p)
+            for bomb in self.bombs[:]:
+                bomb[1]-=dt
+                if bomb[1]<=0:
+                    g.ebullet(bomb[0],self.y+50,0,440,"rock",r=11)
+                    self.bombs.remove(bomb)
+        elif self.state=="crash":
+            u=min(1,self.st/1.65)
+            self.x=self.start[0]+(self.ax0+592-self.start[0])*u
+            self.y=self.start[1]+(self.floor-84-self.start[1])*u*u
+            if u>=1:
+                g.shake=.65
+                g.boom(self.x,self.y,2)
+                self.go("wreck")
+                self.hint="CLIMB WRECK"
+                self.ledge(g,9,3,18,True)
+                self.ledge(g,15,6,7,True)
+        elif self.timer(dt,1.65):
+            self.volley(g,self.x,self.y-24,5,186)
+
+
+NEW = dict(orchid=Orchid,echo=Echo,cryo=Cryo,furnace=Furnace,empress=Empress,
+           assimilator=Assimilator,scarab=Scarab,horror=Horror,mimic=Mimic,dread=Dreadnought)
+
+BOSS_CLASSES = dict(**NEW, mandible=Mandible, spore=Spore, worm=Worm, moth=Moth, colossus=Colossus, tank=Tank, wall=Wall,
                     scorpion=Scorpion, leviathan=Leviathan, overmind=Overmind)
 NAMES = {k: v.title for k, v in BOSS_CLASSES.items()}
 

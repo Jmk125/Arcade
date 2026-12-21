@@ -50,8 +50,9 @@ class RotationTests(unittest.TestCase):
                 results[b].append(boss)
                 run.encounter(b,boss)
         for b,seen in results.items():
-            for i in range(0,len(seen),2):
-                self.assertEqual(set(seen[i:i+2]),set(BIOMES[b]["bosses"]))
+            size=len(BIOMES[b]["bosses"])
+            for i in range(0,len(seen)-size+1,size):
+                self.assertEqual(set(seen[i:i+size]),set(BIOMES[b]["bosses"]))
             self.assertTrue(all(a!=b for a,b in zip(seen,seen[1:])))
 
     def test_saved_encounter(self):
@@ -257,7 +258,7 @@ class LevelTests(unittest.TestCase):
     def test_all_patterns_appear_and_use_every_platform_style(self):
         seen, tiles = set(), set()
         for seed in range(40):
-            lv = levelgen.generate(8, ROUTE_BIOMES[seed % 8], "mandible", seed, 1)
+            lv = levelgen.generate(8, ROUTE_BIOMES[seed % len(ROUTE_BIOMES)], "mandible", seed, 1)
             seen |= {p[0] for p in lv.patterns}
             for row in lv.tiles:
                 tiles |= set(row)
@@ -273,7 +274,7 @@ class LevelTests(unittest.TestCase):
             for stage in (1, 4, 9):
                 run = engine.Run(1, 1, "R", seed=seed * 31 + stage)
                 run.stage = stage
-                g = engine.Game(run, ROUTE_BIOMES[(seed + stage) % 8], "mandible")
+                g = engine.Game(run, ROUTE_BIOMES[(seed + stage) % len(ROUTE_BIOMES)], "mandible")
                 ok, t, why = bot.cross(g)
                 if not ok:
                     fails.append((seed, stage, why))
@@ -548,6 +549,68 @@ class BossMechanicsTests(unittest.TestCase):
 
 
 class BossTests(unittest.TestCase):
+    def test_expansion_rifle_damage_paths(self):
+        """Script positioning and aim, but exercise real muzzle, bullet and hit logic."""
+        self.assertEqual(len(bosses.BOSS_CLASSES),20)
+        for k in bosses.NEW:
+            biome=next(key for key,p in BIOMES.items() if k in p["bosses"])
+            g=make_game(biome,k,n=1)
+            g.cam_x=g.max_cam
+            g.state='boss'
+            b=g.boss=bosses.make(k,g)
+            p=g.players[0]
+            p.inv=999
+            for j in range(5000):
+                g.t+=1/60
+                b.update(g,1/60)
+                if b.dead:break
+                if j%7==0:
+                    for x,y,w,h,tag in b.zones():
+                        if not b.vulnerable(tag):continue
+                        x+=w/2
+                        y+=h/2
+                        p.y=b.floor-(96 if k=='dread' and b.state=='wreck' else 0)
+                        p.x=x
+                        p.aim=(0,-1)
+                        if y>p.y-66:
+                            p.x=x-89 if x>b.ax0+110 else x+89
+                            p.aim=(1 if p.x<x else -1,0)
+                        weapons.fire(g,p)
+                        break
+                g.update_bullets(1/60)
+            self.assertTrue(b.dead,k)
+            if k=="dread":
+                self.assertEqual(b.state,"wreck")
+
+    def test_trap_rescue_and_timeout(self):
+        for kind in ("orchid","cryo"):
+            g=make_game(boss=kind)
+            b=g.boss=bosses.make(kind,g)
+            p=g.players[0]
+            p.inv=p.barrier=0
+            b.catch(g,p)
+            self.assertIn(p.i,b.trapped)
+            for _ in range(5):
+                b.control(g,p,dict(firep=True,mx=0),.05)
+            self.assertFalse(b.trapped)
+            self.assertGreater(p.inv,0)
+            p.inv=0
+            b.catch(g,p)
+            b.control(g,p,dict(mx=0),3.7)
+            self.assertFalse(b.trapped)
+
+    def test_wreck_requires_elevation(self):
+        g=make_game(boss="dread")
+        b=g.boss=bosses.make("dread",g)
+        b.go("wreck")
+        p=g.players[0]
+        p.y=b.floor
+        b.hurt(g,"reactor",5,p.i)
+        self.assertEqual(b.hp,b.mhp)
+        p.y-=96
+        b.hurt(g,"reactor",5,p.i)
+        self.assertLess(b.hp,b.mhp)
+
     def fight(self, kind):
         random.seed(7)
         g = make_game("core" if kind == "overmind" else "jungle", kind, stage=4, seed=3)
@@ -750,147 +813,48 @@ class StoreTests(unittest.TestCase):
             self.assertTrue(s.unlocked(w))
 
 
+class HorizontalRoutes(unittest.TestCase):
+    def test_options_and_legacy_mode(self):
+        run = engine.Run(1, 1, "R", seed=40)
+        offered = set()
+        for _ in range(60):
+            choices = run.route_options("jungle")
+            self.assertEqual({m for _, _, m in choices}, {"run", "gauntlet"})
+            offered.update(b for b, _, _ in choices)
+        self.assertTrue({"rainforest","isles"} <= offered)
+        g = engine.Game(run, "rainforest", "orchid", None, "climb")
+        self.assertFalse(g.vertical)
+        self.assertEqual(g.mode,"run")
+
+    def test_cross_gauntlet(self):
+        for i, biome in enumerate(ROUTE_BIOMES):
+            run = engine.Run(1, 1, "R", seed=101+i)
+            run.stage = 2+i
+            g = engine.Game(run, biome, BIOMES[biome]["bosses"][0], None, "gauntlet")
+            self.assertFalse(g.vertical)
+            self.assertIn("bunker", [p[0] for p in g.lv.patterns])
+            ok, _, why = bot.cross(g)
+            self.assertTrue(ok,(biome,why))
+
+    def test_route_launch_and_draw(self):
+        app = main.App(windowed=True)
+        app.store.save = lambda: None
+        app.start_run()
+        app.route = [("rainforest","orchid","gauntlet"),("isles","moth","run")]
+        for i in range(2):
+            app.route_i = i
+            app.mode = "route"
+            app.draw()
+            app.menu_action("ok")
+            self.assertFalse(app.g.vertical)
+            self.assertEqual(app.g.mode, app.route[i][2])
+            app.draw()
+            app.g.state="boss"
+            app.g.boss=bosses.make(app.g.boss_kind,app.g)
+            app.draw()
+
+
 if __name__ == "__main__":
     unittest.main()
 
 
-class ClimbTests(unittest.TestCase):
-    def climb(self, stage=4, seed=3, biome="cavern", boss="worm", n=1):
-        run = engine.Run(n, 1, "R", seed=seed)
-        run.stage = stage
-        return engine.Game(run, biome, boss, None, "climb")
-
-    def test_structure_and_tier_spacing(self):
-        for seed in range(15):
-            lv = levelgen.generate(1 + seed % 12, ROUTE_BIOMES[seed % 8], "mandible", seed, 1, "climb")
-            self.assertTrue(lv.vertical)
-            self.assertEqual(lv.w, 30)
-            self.assertEqual(lv.arena_x0, 0)
-            self.assertEqual(len(lv.tiles), lv.h)
-            self.assertTrue(all(t == SOLID or t == ONEWAY for t in lv.tiles[ARENA_ROW]))         # arena floor, with its entrance
-            self.assertEqual(sum(1 for t in lv.tiles[ARENA_ROW] if t == ONEWAY), 4)
-            rows = [r for r, _, _ in lv.path]
-            self.assertEqual(rows, sorted(rows, reverse=True))
-            self.assertTrue(all(a - b == 3 for a, b in zip(rows, rows[1:])))                    # a straight-up jump always clears a tier
-            self.assertEqual(rows[-1], ARENA_ROW + 3)
-            sx, sy = lv.start
-            self.assertEqual(lv.tile(int(sx // TILE), int(sy // TILE)), SOLID)
-            self.assertEqual(lv.spawns, sorted(lv.spawns, key=lambda s: -s[2]))
-            for k, x, y, e in lv.spawns:
-                self.assertGreater(y, (ARENA_ROW + 2) * TILE)
-
-    def test_bot_can_climb(self):
-        fails = []
-        for seed in range(6):
-            g = self.climb(stage=2 + 3 * (seed % 3), seed=seed * 19 + 1, biome=ROUTE_BIOMES[seed])
-            g.rise_speed = 0
-            ok, t, why = bot.cross(g, 600)
-            if not ok:
-                fails.append((seed, why))
-        self.assertLessEqual(len(fails), 1, fails)       # the bot's one weak spot is timing a lift
-
-    def test_camera_only_climbs_and_entrance_locks_when_boss_wakes(self):
-        g = self.climb(stage=3)
-        g.rise_speed = 0
-        g.lv.spawns = []
-        last = g.cam_y
-        p = g.players[0]
-        while g.state not in ("warn", "boss") and g.t < 400:
-            g.update(1 / 60, [bot.drive_climb(g, p), dict(NOINPUT)])
-            p.armor = p.maxarmor
-            p.inv = 1
-            if p.alive and p.ground:
-                self.assertLessEqual(g.cam_y, last + 700 / 60)
-            last = g.cam_y
-        self.assertEqual(g.state, "warn")
-        self.assertEqual(sum(1 for t in g.lv.tiles[ARENA_ROW] if t == ONEWAY), 0)          # door shut behind you
-        for _ in range(60 * 6):
-            g.update(1 / 60, idle())
-            p.armor = p.maxarmor
-            p.inv = 1
-        self.assertEqual(g.state, "boss")
-        self.assertAlmostEqual(g.cam_y, 40, delta=3)
-        self.assertTrue(p.alive)
-
-    def test_rising_flood_starts_when_you_leave_the_ground_and_kills(self):
-        g = self.climb(stage=3)
-        g.lv.spawns = []
-        for _ in range(180):
-            g.update(1 / 60, idle())
-        self.assertFalse(g.rise_on)
-        p = g.players[0]
-        p.y = (g.lv.h - 14) * TILE
-        p.vy = -10
-        g.update(1 / 60, idle())
-        self.assertTrue(g.rise_on)
-        p.inv = 0
-        lives = g.run.lives
-        g.rise_y = p.y - 50
-        g.update(1 / 60, idle())
-        self.assertFalse(p.alive)
-        self.assertEqual(g.run.lives, lives - 1)
-        g.rise_y = g.lv.h * TILE - 20 * TILE                     # the flood a bit lower down than where they died
-        for _ in range(140):
-            g.update(1 / 60, idle())
-        self.assertTrue(p.alive)                                  # respawns on a platform up the shaft
-        self.assertLess(p.y, g.rise_y)
-
-    def test_falling_follows_camera_down_instead_of_dying(self):
-        g = self.climb(stage=3)
-        g.rise_speed = 0
-        g.lv.spawns = []
-        p = g.players[0]
-        for _ in range(150):
-            g.update(1 / 60, idle())
-        p.x, p.y, p.vy = 480, g.cam_y + 100, 0
-        g.cam_y -= 0
-        for _ in range(240):
-            g.update(1 / 60, idle())
-            p.inv = 1
-        self.assertTrue(p.alive)
-
-    def test_climb_draws_and_enemies_and_bosses_work(self):
-        R = render.Renderer(main.FONT)
-        scr = pygame.Surface((960, 540))
-        for stage, biome, boss in ((2, "jungle", "mandible"), (6, "wreck", "wall"), (9, "abyss", "leviathan")):
-            g = self.climb(stage=stage, seed=stage, biome=biome, boss=boss, n=2)
-            p0, p1 = g.players
-            for i in range(60 * 25):
-                inp = [bot.drive_climb(g, p0), bot.drive_climb(g, p1)]
-                inp[0]["fire"] = inp[1]["fire"] = True
-                g.update(1 / 60, inp)
-                for p in g.players:
-                    p.armor = p.maxarmor
-                    p.inv = max(p.inv, .3)
-                if i % 15 == 0:
-                    R.draw_world(scr, g)
-                    R.draw_entities(scr, g)
-                    R.draw_hud(scr, g)
-            self.assertGreater(g.kills + len(g.enemies), 0)
-
-    def test_route_offers_both_kinds_of_stage(self):
-        modes = set()
-        for seed in range(30):
-            run = engine.Run(2, 1, "R", seed=seed)
-            opts = run.route_options("jungle")
-            ms = {m for _, _, m in opts}
-            self.assertEqual(ms, {"run", "climb"})            # always a real choice
-            modes |= ms
-        self.assertEqual(modes, {"run", "climb"})
-
-    def test_app_starts_a_climb_from_the_route_screen(self):
-        app = main.App(windowed=True)
-        app.store.save = lambda: None
-        app.start_run()
-        app.run.stage = 3
-        app.route = [("frozen", "moth", "climb"), ("ruins", "scorpion", "run")]
-        app.route_i = 0
-        app.mode = "route"
-        app.menu_action("ok")
-        self.assertTrue(app.g.vertical)
-        self.assertEqual(app.g.stage, 4)
-        for _ in range(120):
-            app.update(1 / 60)
-            app.draw()
-        app.mode = "route"
-        app.draw()

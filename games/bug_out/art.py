@@ -366,7 +366,7 @@ def rock_tile(biome, top, var, left, right, below_solid):
         for x in range(0, TILE, 4):
             h = 7 + (rng.randrange(0, 4))
             b.fill(sh(cap, .7), (x, 7, 3, h - 7))
-        if biome=="jungle":
+        if biome in ("jungle","rainforest"):
             for i in range(0,32,4):
                 length=rng.randrange(3,17)
                 b.fill(sh(cap,.54),(i,6,4,length))
@@ -439,6 +439,111 @@ def mix(a,b,u):
     return tuple(round(x+(y-x)*u) for x,y in zip(a,b))
 
 
+def frond(s, x, y, dx, dy, col, light):
+    """Split leaves around a curved rib."""
+    d = pygame.draw
+    for i in range(10):
+        u = i/10
+        a, b = x+u*dx, y+dy*u-11*math.sin(u*math.pi)
+        for side in (-1,1):
+            w = (1-u)*.32
+            d.polygon(s,col,[(a,b),(a+dx*.17-side*dy*w,b+dy*.17+side*dx*w),
+                             (a+dx*.13,b+dy*.13)])
+        if i:
+            d.line(s,light,prev,(a,b))
+        prev = a,b
+
+
+def forest(which):
+    # Each strip is built once at half resolution. The closest trunks are
+    # translucent in the play area and opaque above the canopy line.
+    s = S(480,270)
+    r = random.Random(711+which)
+    d = pygame.draw
+    dark,mid,lit = [
+        ((17,60,73),(23,78,84),(48,117,116)),
+        ((6,34,45),(12,55,60),(29,96,82)),
+        ((3,15,27),(6,36,41),(18,74,65))][which]
+    front = which == 2
+    for x in range(12,480,(27,91,291)[which]):
+        x += r.randrange(-9,17)
+        w = r.randrange(4,11) + which*7
+        tilt = r.randint(-26,26)
+        path = [(x+int(tilt*y/270+math.sin(y*.026+x)*5),y) for y in range(-15,292,15)]
+        for side in (-1,1):
+            u,v = path[r.randint(4,7)]
+            d.lines(s,dark,False,[(u,v),(u+side*27,v-37),(u+side*83,v-63)],w//2)
+        d.lines(s,dark,False,path,w)
+        for j in range(4):
+            offset = r.randint(-w//2+2,w//2-2)
+            d.lines(s,mid,False,[(u+offset,v) for u,v in path],r.randint(1,3))
+        for u,v in path[2::3]:
+            d.line(s,lit,(u-w//2,v),(u-w//2+1,v+9),2)
+            if which and (not front or v<68 or v>220):
+                frond(s,u,v,r.choice((-28,27)),r.randint(-14,9),mid,lit)
+    for i in range(38):
+        x = r.randrange(480)
+        y = r.randrange(8,32 if front else 60)
+        d.ellipse(s,dark,(x-35,-25,70,y+25))
+        end = y+r.randrange(9,44 if front else 87)
+        d.line(s,mid,(x,y-8),(x,end),r.choice((1,2)))
+        for v in range(y,end,6):
+            side = r.choice((-1,1))
+            d.polygon(s,mid,[(x,v),(x+side*6,v+3),(x+side*4,v+7)])
+        if which:
+            frond(s,x,y,r.choice((-32,32)),r.randint(6,23),mid,lit)
+    for i in range(56):
+        x = r.randrange(480)
+        y = 278 if front else r.randint(206,271)
+        frond(s,x,y,r.randint(-48,48),-r.randint(14,37),dark,mid)
+    if which==1:
+        for j in range(96):
+            x,y = r.randrange(480),r.randint(153,204)
+            frond(s,x,y,r.randint(-36,36),r.randint(-36,0),mid,dark if j%3 else lit)
+            if j%5==0:
+                d.circle(s,(92,176,117),(x,y-25),1)
+    if front:
+        for x in (19, 302):
+            for side in (-1,1):
+                for i in range(5):
+                    d.lines(s,dark,False,[(x,188),(x+side*(14+i*4),232),
+                            (x+side*(36+i*11),269)],9)
+            for y in (64,185,225):
+                for i in range(5):
+                    frond(s,x,y,r.randint(-54,54),r.randint(-32,20),mid,lit)
+        for j in range(90):
+            x = r.randrange(480)
+            frond(s,x,272,r.randint(-55,55),r.randint(-65,-16),
+                  mid if j<42 else dark,lit if j<42 else mid)
+        for y in range(270):
+            alpha = min(255,62+max(0,97-y)*5+max(0,y-211)*5)
+            s.fill((255,255,255,alpha),(0,y,480,1),special_flags=pygame.BLEND_RGBA_MULT)
+    return up(s)
+
+
+def islands(which,p,rng):
+    s = S(480,190)
+    col = p["near" if which else "far"]
+    for x in range(16,480,106 if which else 63):
+        y = rng.randint(65,112) if which else rng.randint(18,98)
+        w = rng.randint(24,44) if which else rng.randint(12,24)
+        for j in range(4):
+            u = x+rng.randint(-w,w)
+            s.fill(mix(col,p["glow"],.35),(u,y-6,rng.randint(1,3),rng.randint(10,60)))
+        for j in range(-w,w,5):
+            h = int((w-abs(j))*1.1)+rng.randrange(6,23)
+            s.fill(sh(col,rng.uniform(.78,1.08)),(x+j,y,5,h))
+        for j in range(5):
+            u = x+rng.randint(-w,w-6)
+            h = rng.randrange(4,29)
+            s.fill(col,(u,y-h,6,h))
+            s.fill(p["glow"],(u,y-h,3,2))
+        s.fill(mix(col,p["glow"],.6),(x-w,y,2*w,3))
+        for j in range(5):
+            s.fill(mix(col,p["glow"],.3),(x-w+rng.randint(-35,26),y+40+j*3,w+20,1))
+    return up(s)
+
+
 def sky(biome):
     def mk():
         p=BIOMES[biome]
@@ -452,7 +557,7 @@ def sky(biome):
         for _ in range(145):
             x,y=rng.randrange(480),rng.randrange(129)
             s.fill(mix(a,p['glow'],rng.uniform(.18,.7)),(x,y,1+rng.randrange(2),1))
-        if biome not in ('cavern','abyss','hive'):
+        if biome not in ('cavern','abyss','hive','rainforest'):
             gold=(255,190,100) if biome in ('jungle','magma','ruins') else p['glow']
             for j in range(-46,47):
                 r=int(math.sqrt(46**2-j*j))
@@ -475,6 +580,10 @@ def layer(biome,which):
     def mk():
         p=BIOMES[biome]
         rng=random.Random(biome+str(which))
+        if biome=="rainforest":
+            return forest(which)
+        if biome=="isles":
+            return islands(which,p,rng)
         h=130 if which else 165
         s=S(480,h)
         d=pygame.draw

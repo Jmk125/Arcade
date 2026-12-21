@@ -6,6 +6,8 @@ import pygame as pg
 from defs import CW, CH
 
 EVENTS = {
+    "rainforest": ("CANOPY STRIKES","DODGE THE LIGHTNING"),
+    "isles": ("JET STREAM","CROUCH TO BRACE"),
     "jungle": ("THUNDERSTORM","DODGE THE LIGHTNING"),
     "cavern": ("CAVE-IN","WATCH FOR FALLING ROCKS"),
     "frozen": ("BLIZZARD","CROUCH TO BRACE"),
@@ -15,9 +17,9 @@ EVENTS = {
     "ruins": ("SANDSTORM","CROUCH TO BRACE"),
     "abyss": ("TIDAL CURRENT","CROUCH TO BRACE"),
 }
-WIND = ("frozen","ruins","abyss")
-COLUMN = ("jungle","wreck")
-TINT = {"jungle":(119,218,255),"wreck":(233,151,255),"hive":(168,255,85),
+WIND = ("isles","frozen","ruins","abyss")
+COLUMN = ("rainforest","jungle","wreck")
+TINT = {"rainforest":(126,253,216),"isles":(253,198,255),"jungle":(119,218,255),"wreck":(233,151,255),"hive":(168,255,85),
         "magma":(255,130,49),"cavern":(245,193,117),"abyss":(86,239,237),
         "frozen":(198,229,255),"ruins":(255,206,123)}
 WARNING = 4.
