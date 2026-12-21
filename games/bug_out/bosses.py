@@ -3,6 +3,7 @@ import math
 import random
 
 import pygame
+import beasts
 
 from defs import *
 
@@ -171,6 +172,9 @@ class Mandible(Boss):
     def zones(self):
         return [(self.x - self.w / 2, self.y - self.h, self.w, self.h, "body")]
 
+    def hurts_touch(self,tag):
+        return self.state!="stun"
+
     def tick_intro(self, g, dt):
         pass
 
@@ -216,45 +220,7 @@ class Mandible(Boss):
         self.x = clamp(self.x, self.ax0 + 100, self.ax1 - 100)
 
     def draw(self, s, cx, cy, t):
-        x, y = self.x - cx, self.y - cy
-        f = self.flash()
-        body, dk, hi = blit_flash((70, 140, 70), f), blit_flash((30, 70, 50), f), blit_flash((130, 210, 110), f)
-        fc = self.face
-        step = int(t * (14 if self.state == "charge" else 6)) % 2
-        for k in range(3):
-            for sd in (-1, 1):
-                lx = x + (k - 1) * 46
-                D.line(s, INK, (lx, y - 36), (lx + sd * 38 + (step if k % 2 else -step) * 6, y), 8)
-                D.line(s, dk, (lx, y - 36), (lx + sd * 38 + (step if k % 2 else -step) * 6, y), 4)
-        rise = 14 if self.state == "windup" else 0
-        D.ellipse(s, INK, (x - 90, y - 108 - rise, 180, 100))
-        D.ellipse(s, body, (x - 86, y - 104 - rise, 172, 92))
-        D.ellipse(s, hi, (x - 70, y - 100 - rise, 110, 30))
-        for j in range(4):
-            D.arc(s,dk,(x-76+j*8,y-94-rise+j*8,152-j*16,75-j*7),3.45,6,5)
-        D.line(s, dk, (x, y - 104 - rise), (x, y - 14), 4)
-        # Overlapping wing cases with a segmented luminous seam.
-        for side in (-1,1):
-            for j in range(3):
-                u=x+side*(14+j*22)
-                v=y-78-rise+j*4
-                D.polygon(s,dk,[(u-9,v),(u+9,v),(u+8,v+35),(u,v+45),(u-8,v+35)])
-                D.line(s,hi,(u-5,v+5),(u+4,v+5),4)
-                D.circle(s,(212,253,101),(u,v+19),4)
-        hx = x + fc * 78
-        D.ellipse(s, INK, (hx - 30, y - 92 - rise, 60, 60))
-        D.ellipse(s, dk, (hx - 27, y - 89 - rise, 54, 54))
-        D.lines(s,INK,False,[(hx-fc*14,y-78-rise),(hx+fc*13,y-83-rise),(hx+fc*35,y-103-rise)],8)
-        D.lines(s,hi,False,[(hx-fc*14,y-78-rise),(hx+fc*13,y-83-rise),(hx+fc*35,y-103-rise)],4)
-        D.circle(s, (255, 230, 80), (hx + fc * 8, y - 70 - rise), 8)
-        D.circle(s, INK, (hx + fc * 10, y - 70 - rise), 3)
-        for sd in (-1, 1):
-            pts = [(hx + fc * 24, y - 58 - rise + sd * 6), (hx + fc * 60, y - 54 - rise + sd * 20), (hx + fc * 30, y - 44 - rise + sd * 6)]
-            D.polygon(s, INK, [(a - 2, b) for a, b in pts])
-            D.polygon(s, (240, 230, 190), pts)
-        if self.state == "windup" and int(t * 20) % 2:
-            D.rect(s, (255, 80, 80), (x - 6, y - 128, 12, 12))
-
+        beasts.walker(self,s,cx,cy,t)
 
 # ---- 2. SPORE MOTHER: floating bloom --------------------------------------------------------------------
 class Spore(Boss):
@@ -268,11 +234,22 @@ class Spore(Boss):
         self.bx = self.x
         self.r = 64
         self.next_spore = 0
+        self.charge_damage = 0
         self.cool = 1.5
         self.rot = 0
 
     def zones(self):
         return [(self.x - self.r, self.y - self.r, self.r * 2, self.r * 1.7, "body")]
+
+    def hurt(self,g,tag,dmg,owner=None):
+        super().hurt(g,tag,dmg,owner)
+        if self.cool<.75 and not self.dead:
+            self.charge_damage += dmg
+            if self.charge_damage>=4:
+                self.next_spore=(self.next_spore+1)%3
+                self.cool,self.charge_damage,self.exposed=1.85,0,1.
+                g.spark(self.x,self.y,(243,86,137),14)
+                g.float_text(self.x,self.y-78,"BLOOM BROKEN",(115,248,255))
 
     def tick(self, g, dt):
         ph2 = self.hp < self.mhp * .5
@@ -281,6 +258,7 @@ class Spore(Boss):
         self.cool -= dt
         self.rot += dt * (1.6 if ph2 else .9)
         if self.cool <= 0:
+            self.charge_damage = 0
             k = self.next_spore
             self.next_spore = (k+1)%3
             self.exposed = .65
@@ -295,30 +273,7 @@ class Spore(Boss):
             self.cool = 1.5 if ph2 else 2.1
 
     def draw(self, s, cx, cy, t):
-        x, y = self.x - cx, self.y - cy
-        f = self.flash()
-        for k in range(8):
-            a = k * math.tau / 8 + self.rot * .4
-            px, py = x + math.cos(a) * 62, y + math.sin(a) * 50
-            D.circle(s, INK, (px, py), 22)
-            D.circle(s, blit_flash((255, 120, 190), f), (px, py), 19)
-            D.arc(s,(177,44,115),(px-17,py-17,34,34),3.2,5.8,5)
-            D.rect(s,WHITE,(px-10,py-12,6,4))
-            D.circle(s, blit_flash((255, 200, 230), f), (px, py), 8)
-        for k in range(4):
-            tx = x + (k - 1.5) * 26
-            pts = [(tx, y + 40 + j * 12) for j in range(7)]
-            pts = [(px + math.sin(t * 3 + j + k) * 7, py) for j, (px, py) in enumerate(pts)]
-            D.lines(s, INK, False, pts, 7)
-            D.lines(s, (60, 170, 80), False, pts, 3)
-        D.circle(s, INK, (x, y), 46)
-        D.circle(s, blit_flash((90, 190, 90), f), (x, y), 43)
-        D.circle(s, blit_flash((250, 235, 120), f), (x, y), 28)
-        pr = 9 + 3 * math.sin(t * 6)
-        D.circle(s, INK, (x + math.cos(t) * 5, y + math.sin(t * 1.3) * 3), pr)
-        D.circle(s,WHITE,(x-8,y-9),5)
-        D.circle(s,WHITE,(x+3,y-6),2)
-
+        beasts.bloom(self,s,cx,cy,t)
 
 # ---- 3. BORE WORM: erupts under your feet ---------------------------------------------------------------
 class Worm(Boss):
@@ -329,71 +284,57 @@ class Worm(Boss):
     def init(self, g):
         self.cols = []        # [x, t, state]
         self.cool = 1.0
-        self.rocks = 0.0
 
     def zones(self):
         out = []
-        for c in self.cols:
-            if c[2] == "up":
-                h = min(300, c[1] * 1400) if c[1] < .25 else 300
-                out.append((c[0] - 40, self.floor - h, 80, h, "worm"))
+        for root,age,state in self.cols:
+            if state!="up":
+                continue
+            spine = beasts.worm_pose(root,age,self.floor)
+            x,y = spine[-1]
+            if y-42<self.floor:
+                out.append((x-44,y-42,88,min(84,self.floor-y+42),"maw"))
+            if y>=self.floor:
+                continue
+            for x,y in spine[:-1]:
+                out.append((x-34,y-11,68,min(22,self.floor-y+11),"worm"))
         return out
 
-    def tick(self, g, dt):
-        ph2 = self.hp < self.mhp * .5
+    def hurt(self,g,tag,dmg,owner=None):
+        super().hurt(g,tag,dmg*(1.5 if tag=="maw" else 1),owner)
+
+    def tick(self,g,dt):
+        angry = self.hp < self.mhp*.5
         self.cool -= dt
-        if self.cool <= 0:
-            n = 3 if ph2 else 2
-            for p in sorted([p for p in g.players if p.alive], key=lambda p: random.random())[:n]:
-                self.cols.append([clamp(p.x, self.ax0 + 60, self.ax1 - 60), 0.0, "warn"])
-            while len(self.cols) < n:
-                self.cols.append([random.uniform(self.ax0 + 80, self.ax1 - 80), 0.0, "warn"])
-            self.cool = 3.4 if not ph2 else 2.8
+        if self.cool<=0 and not self.cols:
+            targets = [p.x for p in g.alive_players()]
+            for i in range(3 if angry else 2):
+                choices = [clamp(x,self.ax0+100,self.ax1-100) for x in targets]
+                choices.extend(self.ax0+j for j in range(110,860,30))
+                free = [x for x in choices if all(abs(x-c[0])>=205 for c in self.cols)]
+                if free:
+                    x = free[0] if free[0] in choices[:len(targets)] else random.choice(free)
+                    self.cols.append([x,0.,"warn"])
+            g.sfx("warning",.6)
+            self.cool = 3.45 if angry else 4.15
         for c in self.cols:
             c[1] += dt
-            if c[2] == "warn" and c[1] > .9:
-                c[2], c[1] = "up", 0.0
-                self.exposed = .7
+            if c[2]=="warn" and c[1]>=.9:
+                c[2],c[1] = "up",0.
+                self.exposed = .72
                 g.shake = .3
                 g.sfx("boom_s")
-                if ph2:
-                    fan(g, c[0], self.floor - 300, -math.pi / 2, 5, 28, 190, "spit", grav=380)
-            elif c[2] == "up" and c[1] > 1.5:
-                c[2] = "dead"
-        self.cols = [c for c in self.cols if c[2] != "dead"]
+            elif c[2]=="up":
+                if c[1]-dt<1.15<=c[1]:
+                    x,y=beasts.worm_pose(c[0],c[1],self.floor)[-1]
+                    fan(g,x,y,aim_ang(g,x,y),3 if angry else 1,18,194,"spit",grav=120,r=5)
+                if c[1]>=2.33:
+                    c[2]="dead"
+                    g.spark(c[0],self.floor,(198,138,164),9)
+        self.cols = [c for c in self.cols if c[2]!="dead"]
 
     def draw(self, s, cx, cy, t):
-        f = self.flash()
-        fy = self.floor - cy
-        for c in self.cols:
-            x = c[0] - cx
-            if c[2] == "warn":
-                if int(t * 14) % 2:
-                    D.polygon(s, (255, 80, 60), [(x - 30, fy), (x + 30, fy), (x, fy - 18)])
-                D.rect(s, (255, 90, 60), (x - 40, fy - 4, 80, 4))
-                continue
-            h = min(300, c[1] * 1400) if c[1] < .25 else 300
-            seg = int(h // 26)
-            for j in range(seg):
-                yy = fy - j * 26
-                w = 44 - (j // 6) * 2
-                D.rect(s, INK, (x - w - 2, yy - 28, 2 * w + 4, 30))
-                D.rect(s, blit_flash((150, 100, 190), f), (x - w, yy - 26, 2 * w, 26))
-                D.line(s, blit_flash((90, 56, 130), f), (x - w, yy - 13), (x + w, yy - 13), 2)
-            hy = fy - h
-            D.ellipse(s, INK, (x - 50, hy - 36, 100, 62))
-            D.ellipse(s, blit_flash((190, 130, 220), f), (x - 46, hy - 32, 92, 54))
-            for z in (-1,1):
-                for i in range(3):
-                    u=x+z*(25+i*6)
-                    D.line(s,(91,47,124),(u,hy-17+i*3),(u+z*5,hy-4+i*3),4)
-                D.circle(s,INK,(x+z*16,hy-12),10)
-                D.polygon(s,(244,213,170),[(x+z*32,hy+5),(x+z*25,hy+24),(x+z*21,hy+6)])
-            D.circle(s, (255, 230, 90), (x - 16, hy - 12), 7)
-            D.circle(s, (255, 230, 90), (x + 16, hy - 12), 7)
-            D.polygon(s, WHITE, [(x - 20, hy + 8), (x - 10, hy + 8), (x - 15, hy + 20)])
-            D.polygon(s, WHITE, [(x + 10, hy + 8), (x + 20, hy + 8), (x + 15, hy + 20)])
-
+        beasts.worm(self,s,cx,cy,t)
 
 # ---- 4. FROST MOTH: sweeping flyer ----------------------------------------------------------------------
 class Moth(Boss):
@@ -441,6 +382,10 @@ class Moth(Boss):
                 self.y += 520 * sp * dt
                 if self.y > self.floor - 70:
                     self.y = self.floor - 70
+                    if not self.exposed:
+                        for sign in (-1,1):
+                            g.ebullet(self.x,self.y+43,sign*178,0,"needle",r=5)
+                        g.sfx("bug_shot")
                     self.exposed = .55
             elif self.st < 1.9:
                 pass
@@ -458,29 +403,7 @@ class Moth(Boss):
         self.go("idle")
 
     def draw(self, s, cx, cy, t):
-        x, y = self.x - cx, self.y - cy
-        f = self.flash()
-        flap = math.sin(t * (14 if self.state == "dive" else 8)) * 30
-        for sd in (-1, 1):
-            pts = [(x + sd * 14, y - 6), (x + sd * 110, y - 60 - flap), (x + sd * 130, y + 10 - flap * .4), (x + sd * 70, y + 44), (x + sd * 14, y + 22)]
-            D.polygon(s, INK, [(px + sd * 2, py) for px, py in pts])
-            D.polygon(s, blit_flash((190, 230, 255), f), pts)
-            D.polygon(s, blit_flash((120, 170, 230), f), [pts[0], pts[1], pts[2], (x + sd * 50, y + 8)], 0)
-            D.circle(s, (255, 255, 255), (x + sd * 86, y - 8 - flap * .5), 8)
-        D.ellipse(s, INK, (x - 24, y - 34, 48, 76))
-        D.ellipse(s, blit_flash((235, 245, 255), f), (x - 21, y - 31, 42, 70))
-        for j in range(4):
-            D.lines(s,(85,132,192),False,[(x-16,y-12+j*10),(x,y-6+j*10),(x+16,y-12+j*10)],4)
-        for z in (-1,1):
-            D.line(s,INK,(x+z*7,y-42),(x+z*27,y-71),4)
-            D.circle(s,(95,238,255),(x+z*27,y-71),6)
-        D.circle(s, INK, (x, y - 34), 20)
-        D.circle(s, blit_flash((220, 240, 255), f), (x, y - 34), 17)
-        D.circle(s, (255, 90, 120), (x - 7, y - 36), 5)
-        D.circle(s, (255, 90, 120), (x + 7, y - 36), 5)
-        for sd in (-1, 1):
-            D.line(s, WHITE, (x + sd * 6, y - 48), (x + sd * 22, y - 74), 3)
-
+        beasts.moth(self,s,cx,cy,t)
 
 # ---- 5. MAGMA COLOSSUS: slams the floor -----------------------------------------------------------------
 class Colossus(Boss):
@@ -492,14 +415,34 @@ class Colossus(Boss):
         self.waves = []
         self.followup = 0
         self.next_attack = "slam"
+        self.fist_damage = 0
         self.rocks = []
         self.cool = 1.0
         self.arm = 0.0
         self.mouth = 0.0
         self.right_limit = self.x - 100
 
+    def fist_y(self):
+        lift=max(0,1-self.cool/.7) if self.next_attack=="slam" else 0
+        return self.floor-120+2*int(self.arm*37-lift*65)
+
     def zones(self):
-        return [(self.x - 120, self.floor - 330, 240, 330, "body")]
+        z=[(self.x-120,self.floor-330,240,330,"body")]
+        if self.next_attack=="slam" and self.cool<1:
+            z.insert(0,(self.x-196,self.fist_y()-40,80,80,"fist"))
+        return z
+
+    def hurts_touch(self,tag):
+        return tag!="fist"
+
+    def hurt(self,g,tag,dmg,owner=None):
+        super().hurt(g,tag,dmg,owner)
+        if tag=="fist" and self.next_attack=="slam":
+            self.fist_damage+=dmg
+            if self.fist_damage>=3:
+                g.boom(self.x-156,self.fist_y(),.7)
+                self.next_attack,self.cool,self.exposed="rain",2.,1.4
+                g.float_text(self.x-156,self.floor-225,"SLAM BROKEN",(115,248,255))
 
     def vulnerable(self, tag):
         return self.state != "intro" and not self.dead
@@ -510,6 +453,7 @@ class Colossus(Boss):
         self.arm = max(0, self.arm - dt * 3)
         self.mouth = max(0, self.mouth - dt)
         if self.cool <= 0:
+            self.fist_damage = 0
             k = self.next_attack
             self.next_attack = random.choice([attack for attack in ("slam","spit","rain") if attack!=k])
             if k == "slam":
@@ -550,31 +494,8 @@ class Colossus(Boss):
                         g.hurt_player(pl)
 
     def draw(self, s, cx, cy, t):
-        x, y = self.x - cx, self.floor - cy
-        f = self.flash()
-        rock, glow = blit_flash((70, 30, 28), f), blit_flash((255, 150, 40), f)
-        D.rect(s, INK, (x - 124, y - 334, 248, 336))
-        D.rect(s, rock, (x - 120, y - 330, 240, 330))
-        for j in range(6):
-            D.line(s, glow, (x - 100 + j * 36, y - 20), (x - 80 + j * 30 + (j % 2) * 20, y - 200 - j * 10), 3)
-        D.ellipse(s, INK, (x - 70, y - 380, 140, 100))
-        D.ellipse(s, rock, (x - 66, y - 376, 132, 92))
-        for j in (-1,1):
-            D.lines(s,INK,False,[(x+j*42,y-367),(x+j*25,y-351),(x+j*10,y-348)],8)
-            D.lines(s,glow,False,[(x+j*54,y-324),(x+j*36,y-317),(x+j*25,y-303)],4)
-        D.rect(s,INK,(x-31,y-316,50,12))
-        for j in range(5):
-            D.rect(s,glow,(x-28+j*9,y-313,5,6))
-        D.circle(s, (255, 240, 120), (x - 28, y - 340), 10)
-        D.circle(s, (255, 240, 120), (x + 12, y - 340), 10)
-        mh = 14 + int(self.mouth * 24)
-        D.rect(s, INK, (x - 40, y - 314, 70, mh))
-        D.rect(s, glow, (x - 36, y - 312, 62, max(2, mh - 4)))
-        arm_y = y - 120 + int(self.arm * 90)
-        D.line(s, INK, (x - 100, y - 240), (x - 160, arm_y), 36)
-        D.line(s, rock, (x - 100, y - 240), (x - 160, arm_y), 28)
-        D.circle(s, INK, (x - 160, arm_y), 30)
-        D.circle(s, glow, (x - 160, arm_y), 22)
+        beasts.colossus(self,s,cx,cy,t)
+        y = self.floor-cy
         for w in self.waves:
             wx = w[0] - cx
             D.polygon(s, INK, [(wx - 18, y), (wx + 18, y), (wx + 8, y - 44), (wx - 8, y - 44)])
@@ -600,7 +521,7 @@ class Tank(Boss):
         return [(self.x - 95, self.floor - 70, 190, 70, "hull"), (self.x - 34, self.floor - 118, 68, 50, "dome")]
 
     def vulnerable(self, tag):
-        return tag == "dome" and self.state != "intro" and not self.dead
+        return (tag=="dome" or (tag=="hull" and self.exposed>0)) and super().vulnerable(tag)
 
     def hurt(self, g, tag, dmg, owner=None):
         super().hurt(g, tag, dmg, owner)
@@ -636,34 +557,7 @@ class Tank(Boss):
                 self.go("idle")
 
     def draw(self, s, cx, cy, t):
-        x, y = self.x - cx, self.floor - cy
-        f = self.flash()
-        hull, dk = blit_flash((120, 90, 150), f), blit_flash((60, 40, 90), f)
-        step = int(t * 6) % 2
-        for k in range(4):
-            lx = x - 70 + k * 46
-            D.line(s, INK, (lx, y - 40), (lx - 14 + step * 8 * (1 if k % 2 else -1), y), 9)
-            D.line(s, dk, (lx, y - 40), (lx - 14 + step * 8 * (1 if k % 2 else -1), y), 5)
-        D.ellipse(s, INK, (x - 100, y - 90, 200, 80))
-        D.ellipse(s, hull, (x - 96, y - 86, 192, 72))
-        for i in range(-3,4):
-            u=x+21*i
-            D.rect(s,INK,(u-8,y-68,17,28))
-            D.rect(s,(255,143,61),(u-6,y-66,13,4))
-            for j in range(3):
-                D.rect(s,(79,99,121),(u-6,y-59+6*j,13,3))
-        for k in range(5):
-            D.line(s, dk, (x - 76 + k * 38, y - 80), (x - 70 + k * 38, y - 26), 3)
-        dome = blit_flash((255, 120, 150), f) if self.state != "intro" else dk
-        D.ellipse(s, INK, (x - 38, y - 124, 76, 56))
-        D.ellipse(s, dome, (x - 34, y - 120, 68, 48))
-        D.circle(s, (255, 240, 200), (x + math.cos(self.aim) * 8, y - 98 + math.sin(self.aim) * 6), 6)
-        gx, gy = x + math.cos(self.aim) * 50, y - 100 + math.sin(self.aim) * 50
-        D.line(s, INK, (x, y - 100), (gx, gy), 12)
-        D.line(s, dk, (x, y - 100), (gx, gy), 7)
-        if self.state != "intro" and int(t * 3) % 2:
-            D.polygon(s, (255, 230, 90), [(x - 6, y - 144), (x + 6, y - 144), (x, y - 132)])
-
+        beasts.tank(self,s,cx,cy,t)
 
 # ---- 7. SENTRY WALL: three cannons then the core --------------------------------------------------------
 class Wall(Boss):
@@ -726,6 +620,11 @@ class Wall(Boss):
             g.sfx("hit", .35)
             if c["hp"] <= 0:
                 g.boom(self.x, c["y"], 1.6)
+                for other in self.cn:
+                    other["cool"]=max(1.35,other["cool"])
+                if self.open():
+                    self.exposed=1.
+                    g.float_text(self.x-48,self.floor-308,"CORE ONLINE",(115,248,255))
                 g.shake = .3
         if owner is not None and owner >= 0:
             self.hits += 1
@@ -758,44 +657,7 @@ class Wall(Boss):
                     gnats(g, self.x - 40, self.floor - 240, 2)
 
     def draw(self, s, cx, cy, t):
-        x, y = self.x - cx, self.floor - cy
-        f = self.flash()
-        D.rect(s, INK, (x - 74, y - 464, 148, 466))
-        D.rect(s, (70, 76, 100), (x - 70, y - 460, 140, 460))
-        for j in range(0, 460, 46):
-            D.line(s, (46, 50, 72), (x - 70, y - j), (x + 70, y - j), 3)
-            for r in range(3):
-                D.circle(s, (130, 140, 170), (x - 56 + r * 56, y - j - 8), 3)
-        for i, c in enumerate(self.cn):
-            cy_ = c["y"] - cy
-            if c["hp"] <= 0:
-                D.circle(s, (30, 20, 20), (x - 6, cy_), 22)
-                if int(t * 8 + i) % 2:
-                    D.circle(s, (255, 120, 40), (x - 6, cy_ - 6), 5)
-                continue
-            col = WHITE if c["hurt"] > 0 else (170, 90, 200)
-            D.circle(s, INK, (x - 6, cy_), 28)
-            D.circle(s, col, (x - 6, cy_), 24)
-            for i in range(8):
-                a=i*math.pi/4
-                D.circle(s,INK,(x-6+19*math.cos(a),cy_+19*math.sin(a)),3)
-            gx, gy = x - 6 + math.cos(c["aim"]) * 36, cy_ + math.sin(c["aim"]) * 36
-            D.line(s, INK, (x - 6, cy_), (gx, gy), 14)
-            D.line(s, (110, 70, 140), (x - 6, cy_), (gx, gy), 8)
-            D.rect(s, INK, (x - 30, cy_ - 42, 48, 7))
-            D.rect(s, (255, 90, 90), (x - 28, cy_ - 40, int(44 * c["hp"] / c["mhp"]), 3))
-        cy2 = self.floor - 240 - cy
-        D.rect(s, INK, (x - 44, cy2 - 64, 88, 128))
-        if self.open():
-            col = WHITE if self.hurt_t > 0 else (255, 70, 120)
-            D.ellipse(s, col, (x - 36, cy2 - 52, 72, 104))
-            D.circle(s, (255, 240, 200), (x - 4, cy2), 16 + int(3 * math.sin(t * 8)))
-            D.circle(s, INK, (x - 4, cy2), 6)
-        else:
-            D.rect(s, (50, 56, 80), (x - 40, cy2 - 60, 80, 120))
-            D.line(s, (255, 90, 90), (x - 30, cy2 - 40), (x + 30, cy2 + 40), 3)
-            D.line(s, (255, 90, 90), (x + 30, cy2 - 40), (x - 30, cy2 + 40), 3)
-
+        beasts.wall(self,s,cx,cy,t)
 
 # ---- 8. SAND SCORPION -----------------------------------------------------------------------------------
 class Scorpion(Boss):
@@ -821,6 +683,14 @@ class Scorpion(Boss):
 
     def vulnerable(self, tag):
         return tag in ("body", "tail") and self.state != "intro" and not self.dead and not self.hidden
+
+    def hurt(self,g,tag,dmg,owner=None):
+        if tag=="tail" and self.state=="strike":
+            self.tail=0
+            self.go("idle")
+            self.exposed=1.55
+            g.spark(self.x+self.face*112,self.floor-50,(255,156,61),12)
+        super().hurt(g,tag,dmg,owner)
 
     def tick(self, g, dt):
         ph2 = self.hp < self.mhp * .5
@@ -868,51 +738,7 @@ class Scorpion(Boss):
         self.x = clamp(self.x, self.ax0 + 90, self.ax1 - 90)
 
     def draw(self, s, cx, cy, t):
-        x, y = self.x - cx, self.floor - cy
-        f = self.flash()
-        if self.hidden:
-            if self.st > 1.5 and int(t * 16) % 2:
-                D.polygon(s, (255, 90, 60), [(x - 30, y), (x + 30, y), (x, y - 20)])
-            for k in range(6):
-                D.circle(s, (230, 200, 130), (x + math.sin(t * 9 + k) * 40, y - 3 - (k % 3) * 3), 5)
-            return
-        body, dk = blit_flash((200, 120, 60), f), blit_flash((110, 60, 36), f)
-        fc = self.face
-        step = int(t * 8) % 2
-        for k in range(4):
-            lx = x - 48 + k * 32
-            D.line(s, INK, (lx, y - 26), (lx + (-14 if k % 2 else 14) * fc * (1 if step else -1) * .6, y), 7)
-            D.line(s, dk, (lx, y - 26), (lx + (-14 if k % 2 else 14) * fc * (1 if step else -1) * .6, y), 3)
-        D.ellipse(s, INK, (x - 78, y - 74, 156, 56))
-        D.ellipse(s, body, (x - 74, y - 70, 148, 48))
-        D.ellipse(s, blit_flash((250, 180, 100), f), (x - 50, y - 68, 80, 14))
-        for i in range(-2,3):
-            u=x+i*18
-            D.lines(s,dk,False,[(u-4,y-60),(u+1,y-44),(u-3,y-28)],5)
-            D.circle(s,(254,196,90),(u+7,y-42),4)
-        hx = x + fc * 70
-        D.circle(s, INK, (hx, y - 46), 22)
-        D.circle(s, body, (hx, y - 46), 19)
-        D.circle(s, (255, 240, 120), (hx + fc * 8, y - 52), 5)
-        for sd in (-1, 1):
-            D.line(s, INK, (hx, y - 42 + sd * 8), (hx + fc * 40, y - 36 + sd * 22), 10)
-            D.circle(s, INK, (hx + fc * 42, y - 36 + sd * 22), 12)
-            D.circle(s, dk, (hx + fc * 42, y - 36 + sd * 22), 8)
-        # tail arcs over the back
-        bx = x - fc * 70
-        reach = self.tail if self.st<1.1 else max(0,(1.4-self.st)/.3)*self.tail
-        tip = bx+fc*(32+150*reach)
-        pts = [(bx+(tip-bx)*j/10,y-52-92*math.sin(j*math.pi/20)) for j in range(11)]
-        if self.state=="strike" and .6<=self.st<1.1:
-            pts.append((tip,y-6))
-
-        D.lines(s, INK, False, pts, 12)
-        D.lines(s, body, False, pts, 7)
-        for point in pts[:-1:2]:
-            D.circle(s,dk,point,9)
-            D.circle(s,body,point,6)
-        D.circle(s, (255, 90, 90), pts[-1], 8)
-
+        beasts.walker(self,s,cx,cy,t,True)
 
 # ---- 9. ABYSS LEVIATHAN ---------------------------------------------------------------------------------
 class Leviathan(Boss):
@@ -925,14 +751,28 @@ class Leviathan(Boss):
         self.cool = 1.0
         self.mouth = 0
         self.slam = []
+        self.tent_hp = {}
         self.right_limit = self.ax1 - 240
 
     def zones(self):
         z = [(self.x - 90, self.y - 80, 180, 160, "head")]
-        return z + [(c[0] - 34, self.floor - 280, 68, 280, "tent") for c in self.slam if c[2] == "up"]
+        return z + [(c[0]-34,self.floor-280,68,280,f"arm{i}") for i,c in enumerate(self.slam) if c[2]=="up"]
+
+    def hurt(self,g,tag,dmg,owner=None):
+        if tag.startswith("arm"):
+            c = self.slam[int(tag[3:])]
+            if c[2]!="up":
+                return
+            self.tent_hp[id(c)]=self.tent_hp.get(id(c),4)-dmg
+            if self.tent_hp[id(c)]<=0:
+                c[2]="dead"
+                self.exposed=1.3
+                g.boom(c[0],self.floor-100,1.)
+            return
+        super().hurt(g,tag,dmg,owner)
 
     def vulnerable(self, tag):
-        return tag == "head" and self.state != "intro" and not self.dead
+        return (tag=="head" or tag.startswith("arm")) and super().vulnerable(tag)
 
     def tick(self, g, dt):
         ph2 = self.hp < self.mhp * .5
@@ -953,6 +793,7 @@ class Leviathan(Boss):
                 for _ in range(3):
                     b = g.ebullet(self.x - 80, self.y + random.uniform(-30, 30), -random.uniform(110, 170), random.uniform(-60, 60), "orb", r=8, life=7)
             else:
+                self.tent_hp.clear()
                 for p in [p for p in g.players if p.alive][:2 if ph2 else 1]:
                     self.slam.append([clamp(p.x, self.ax0 + 60, self.right_limit - 20), 0.0, "warn"])
             self.cool = 1.6 if ph2 else 2.3
@@ -967,40 +808,7 @@ class Leviathan(Boss):
         self.slam = [c for c in self.slam if c[2] != "dead"]
 
     def draw(self, s, cx, cy, t):
-        x, y = self.x - cx, self.y - cy
-        f = self.flash()
-        for c in self.slam:
-            tx = c[0] - cx
-            fy = self.floor - cy
-            if c[2] == "warn":
-                if int(t * 14) % 2:
-                    D.rect(s, (255, 90, 60), (tx - 34, fy - 4, 68, 4))
-            else:
-                D.rect(s, INK, (tx - 38, fy - 284, 76, 286))
-                D.rect(s, blit_flash((40, 150, 160), f), (tx - 34, fy - 280, 68, 280))
-                for j in range(0, 280, 36):
-                    D.circle(s, (160, 255, 240), (tx, fy - j - 14), 8)
-        for j in range(6):
-            D.circle(s, INK, (x + 70 + j * 40, y + math.sin(t * 2 + j) * 26 + j * 12), 38 - j * 3)
-            D.circle(s, blit_flash((30, 120, 140), f), (x + 70 + j * 40, y + math.sin(t * 2 + j) * 26 + j * 12), 34 - j * 3)
-        D.ellipse(s, INK, (x - 98, y - 88, 196, 176))
-        D.ellipse(s, blit_flash((40, 140, 160), f), (x - 94, y - 84, 188, 168))
-        D.ellipse(s, blit_flash((90, 210, 210), f), (x - 70, y - 78, 120, 40))
-        for i in range(3):
-            u=x+15+i*18
-            D.arc(s,INK,(u-16,y-31,32,77),-1.1,1.1,6)
-            D.arc(s,(119,255,224),(u-20,y-31,32,77),-.9,.9,3)
-        mh = 18 + int(self.mouth * 60)
-        D.ellipse(s, INK, (x - 96, y - 6, 70, mh))
-        D.ellipse(s, (255, 90, 120), (x - 90, y - 2, 58, max(4, mh - 8)))
-        for k in range(5):
-            D.polygon(s, WHITE, [(x - 90 + k * 12, y - 4), (x - 82 + k * 12, y - 4), (x - 86 + k * 12, y + 8)])
-        D.circle(s, INK, (x - 40, y - 38), 16)
-        D.circle(s, (255, 240, 120), (x - 42, y - 38), 12)
-        D.circle(s, INK, (x - 46, y - 38), 5)
-        for k in range(4):
-            D.circle(s, (120, 255, 235), (x + 10 + k * 22, y - 56 + (k % 2) * 8), 5)
-
+        beasts.leviathan(self,s,cx,cy,t)
 
 # ---- 10. THE OVERMIND -----------------------------------------------------------------------------------
 def brain_shell(flash):
@@ -1058,6 +866,7 @@ class Overmind(Boss):
         self.bx = self.x
         self.cool = 1.5
         self.rot = 0
+        self.last_phase = 1
         self.beam = None
         self.slam = []
 
@@ -1100,6 +909,11 @@ class Overmind(Boss):
             if ph >= 3:
                 opts += [("double", 3)]
             k = self.choose_move([move for move,weight in opts for _ in range(weight)])
+            if ph>self.last_phase:
+                self.last_phase=ph
+                k="beam" if ph==2 else "tent"
+                self.last_move=k
+                g.sfx("warning")
             if k == "ring":
                 ring(g, self.x, self.y + 10, 14, 160, self.rot)
                 ring(g, self.x, self.y + 10, 14, 110, self.rot + .2)
@@ -1141,10 +955,7 @@ class Overmind(Boss):
                 if int(t * 14) % 2:
                     D.rect(s, (255, 90, 60), (tx - 30, fy - 4, 60, 4))
             else:
-                D.rect(s, INK, (tx - 34, fy - 244, 68, 246))
-                D.rect(s, blit_flash((200, 60, 140), f), (tx - 30, fy - 240, 60, 240))
-                for j in range(0, 240, 30):
-                    D.circle(s, (255, 190, 230), (tx, fy - j - 14), 7)
+                beasts.tentacle(s,tx,fy,240,t,(205,55,125))
         if self.beam and self.beam[1] > .0:
             a = self.beam[0] + max(0, self.beam[1] - 1.0) * self.beam[2]
             for lo,hi in self.BEAM_SPANS:

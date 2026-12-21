@@ -193,4 +193,4 @@ def badge(c,key,x,y,col):
             u=x-4+i*10
             d.polygon(c,col,[(u-3,y+9),(u-3,y-4),(u,y-10),(u+4,y-4),(u+4,y+9)])
     else:
-        c.blit(art.capsule(dict(splash='B',ricochet='R',memory='M').get(key,'U'),0),(x-11,y-8))
+        c.blit(art.capsule(dict(splash='B',ricochet='R',memory='M').get(key,'U'),0),(x-17,y-13))

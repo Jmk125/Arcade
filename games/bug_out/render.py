@@ -9,6 +9,7 @@ import art
 import cabinet
 import bosses
 import encounter
+import hazards
 import enemies
 from defs import *
 
@@ -180,9 +181,11 @@ class Renderer:
         for it in g.items:
             img = art.capsule(it.kind, t)
             bob = int(math.sin(it.t * 6) * 2)
-            surf.blit(img, (it.x - cx - 11, it.y - cy - 8 + bob))
             if it.life < 3 and int(t * 10) % 2:
-                pass
+                continue
+            surf.blit(img, (it.x - cx - 17, it.y - cy - 23 + bob))
+            if it.source:
+                self.fonts.text(surf,f"LV{it.stored_level}",8,YELLOW,(it.x-cx,it.y-cy-36+bob),"tc")
         for e in g.enemies:
             if not e.awake and e.kind not in enemies.FLYING:
                 continue
@@ -228,6 +231,7 @@ class Renderer:
             else:
                 k = max(1, int(pt.size * pt.life / pt.max + .5))
                 surf.fill(pt.col, (x - k // 2, y - k // 2, k, k))
+        hazards.draw(surf,g)
         for f in g.floaters:
             self.fonts.text(surf, f[2], 8, f[3], (int(f[0] - cx), int(f[1] - cy)), "tc")
 
@@ -257,18 +261,18 @@ class Renderer:
             surf.blit(img, (x - img.get_width() // 2, y - img.get_height() // 2 - (2 if k != "gnat" else 0)))
             if k == "carrier":
                 c = art.capsule(e.drop or "S", t)
-                surf.blit(c, (x - 11, y + 4))
+                surf.blit(c, (x - 17, y + 6))
         elif k == "brute":
             fl = hurt or (e.state == 1 and int(t * 16) % 2)
             img = art.enemy("brute", int(t * 6) % 2 if e.vx else 0, 1 if e.face > 0 else -1, fl)
             surf.blit(img, (x - img.get_width() // 2, y - img.get_height()))
         else:
-            img = art.enemy(k, fr if (e.vx or k == "hopper") else 0, 1 if e.face > 0 else -1, hurt)
+            img = art.enemy(k, fr if (e.vx or k in ("hopper","nest")) else 0, 1 if e.face > 0 else -1, hurt)
             surf.blit(img, (x - img.get_width() // 2, y - img.get_height()))
         if k in ("brute", "nest") and e.hp < e.mhp:
             w = int(e.w)
-            pygame.draw.rect(surf, INK, (x - w // 2 - 1, y - e.h - 9, w + 2, 6))
-            pygame.draw.rect(surf, RED, (x - w // 2, y - e.h - 8, int(w * max(0, e.hp) / e.mhp), 4))
+            pygame.draw.rect(surf, INK, (x - w // 2 - 1, y - img.get_height() - 7, w + 2, 6))
+            pygame.draw.rect(surf, RED, (x - w // 2, y - img.get_height() - 6, int(w * max(0, e.hp) / e.mhp), 4))
 
     def draw_player(self, surf, p, cx, cy, t):
         if p.inv > 0 and p.barrier <= 0 and int(t * 16) % 2 and p.flash <= 0:
@@ -338,6 +342,7 @@ class Renderer:
     def draw_hud(self, surf, g):
         f = self.fonts
         run = g.run
+        hazards.banner(surf,g,f)
         for i,p in enumerate(g.players):
             x=10 if not i else CW-243
             col=PCOL[i]

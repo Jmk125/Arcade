@@ -15,6 +15,7 @@ import pygame
 import art
 import cabinet
 import hangar
+import hazards
 import bosses
 import engine
 import render
@@ -65,6 +66,8 @@ class Store:
     def __init__(self):
         self.settings = json.loads(json.dumps(DEFAULTS))
         self.scores = []
+        self.boss_history = {}
+        self.recent = []
         self.best_stage = 1
         try:
             with open(SAVE, "r", encoding="utf-8") as f:
@@ -73,6 +76,14 @@ class Store:
                 if k in DEFAULTS and type(v) is type(DEFAULTS[k]):
                     self.settings[k] = v
             self.best_stage = int(d.get("best_stage", 1))
+            history = d.get("boss_history",{})
+            if isinstance(history,dict):
+                for biome,seen in history.items():
+                    if biome in BIOMES and isinstance(seen,list):
+                        self.boss_history[biome] = [k for k in seen if k in BIOMES[biome]["bosses"]]
+            recent = d.get("recent",[])
+            if isinstance(recent,list):
+                self.recent = [k for k in recent if isinstance(k,str) and k in bosses.NAMES]
             for s in d.get("scores", []):
                 if isinstance(s, list) and len(s) == 3:
                     self.scores.append([str(s[0])[:3], int(s[1]), int(s[2])])
@@ -90,7 +101,7 @@ class Store:
         try:
             tmp = SAVE + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"settings": self.settings, "scores": self.scores, "best_stage": self.best_stage}, f)
+                json.dump({"boss_history": self.boss_history, "recent": self.recent, "settings": self.settings, "scores": self.scores, "best_stage": self.best_stage}, f)
             os.replace(tmp, SAVE)
         except Exception:
             pass
@@ -333,7 +344,9 @@ class App:
         for p in self.run.players:
             p.suit=self.suits[p.i]
         biome = "jungle"
-        boss = self.run.rng.choice(BIOMES[biome]["bosses"])
+        self.run.boss_history = self.store.boss_history
+        self.run.recent = self.store.recent
+        boss = self.run.boss_for(biome)
         self.last_biome = biome
         self.start_stage(biome, boss, "run")
 
@@ -629,7 +642,10 @@ class App:
         if m == "run":
             self.pad.poll(dt)
             g = self.g
+            entering = g.state=="warn"
             g.update(dt, self.pad.inputs())
+            if entering and g.state=="boss":
+                self.store.save()
             if g.state in ("warn", "boss"):
                 self.audio.play_music("boss")
             if g.over:
@@ -823,13 +839,13 @@ class App:
             if sel:
                 cabinet.stripe(c,x,108,114,cabinet.GOLD)
                 f.text(c,"TARGET",10,cabinet.INK,(x+29,118),shadow=False)
-            hint = "FINAL BOSS" if boss == "overmind" else ""
+            hint = "FINAL BOSS" if boss == "overmind" else hazards.EVENTS[biome][0]
             if mode == "climb":
                 f.text(c, "VERTICAL CLIMB", 8, render.CYAN, (x + w // 2, 140), "tc")
                 for j in range(3):                      # little ladder of platforms on the card
                     pygame.draw.rect(c, P["plat"], (x + 60 + (j * 70) % 120, 170 + j * 28, 60, 6))
                 pygame.draw.polygon(c, render.CYAN, [(x + 15, 218), (x + 27, 188), (x + 39, 218)])
-            f.text(c, hint, 8, render.RED, (x + w // 2, 400), "tc")
+            f.text(c, hint, 10, render.YELLOW, (x + w // 2, 400), "tc")
         f.text(c, "LEFT/RIGHT THEN FIRE", 8, render.GREY, (CW // 2, 470), "tc")
 
     def draw_win(self, c):

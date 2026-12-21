@@ -25,7 +25,7 @@ class Enemy:
     def __init__(self, kind, x, y, extra=None, scale=1.0):
         s = STATS[kind]
         self.kind, self.x, self.y, self.extra = kind, x, y, extra
-        self.w, self.h = s["w"], s["h"]
+        self.w, self.h = s["w"]+4, s["h"]+4
         self.hp = self.mhp = s["hp"] * scale
         self.score = s["score"]
         self.vx = self.vy = 0.0

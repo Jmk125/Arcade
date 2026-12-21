@@ -29,6 +29,19 @@ GUNS (dropped by flying carrier bugs, weapon pods, and sometimes by dead bugs)
   W = barrier, + = armor, plus perks from bosses (double jump, ricochet, blast caps, ...).
   Start guns unlock as your best stage gets deeper.
 
+  Switching weapons tosses your previous gun onto the map for 10 seconds.
+  Walk back over it to recover its level. Teammates can pick it up too.
+
+ROUTES AND WEATHER
+  Each environment cycles through its bosses before repeating. The game
+  remembers the fight when the boss enters, even across runs. Route previews
+  do not count. The Overmind remains the final boss on every twelfth stage.
+  Watch for a four-second warning before each event. Weather ends at the arena.
+  Jungle lightning and station surges strike marked vertical lanes.
+  Dodge circles during cave-ins, meteor showers and Hive spore blooms.
+  Crouch or hold Aim Lock to brace against blizzards, sandstorms and currents.
+  Wind only pushes grounded players.
+
 HOW THE LEVELS ARE BUILT  (levelgen.py)
   Every stage is made from the same kit of PLATFORM STYLES, re-skinned per biome in defs.BIOMES:
     FLOOR   solid ground            LEDGE   thin one-way platform (jump up through, down+jump to drop)
@@ -43,6 +56,13 @@ HOW THE LEVELS ARE BUILT  (levelgen.py)
   stacked platform tiers (one-way, crumbling, lifts, spike patches; levelgen.generate_climb) with the boss arena at the top.
   Once you leave the ground a FLOOD starts rising (it never catches you if you keep moving); falling follows the camera down.
   The arena entrance locks behind you when the boss wakes. Each tier gap is kept inside one jump so any layout is clearable.
+
+  Mandible is safe to touch while stunned. Break Spore Mother's charged
+  bloom before it fires. Aim for a Bore Worm's mouth for 50% extra damage.
+  Jump the Frost Moth's landing needles. Hit the Colossus's raised fist to
+  interrupt a slam. The Tank's hull opens while cooling. Destroy a Wall
+  turret to delay the others. Shoot the Scorpion's stinger mid-strike or
+  cut a Leviathan arm to expose its owner.
 
 ADDING THINGS
   New pattern:  add p_name() to levelgen.Gen and a row in Gen.PATTERNS (name, first stage, weight).

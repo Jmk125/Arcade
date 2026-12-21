@@ -3,6 +3,7 @@ import math
 import random
 
 import bosses
+import hazards
 import enemies
 import levelgen
 import weapons
@@ -82,6 +83,9 @@ class Item:
         self.vy = -380.0
         self.t = 0.0
         self.life = 14.0
+        self.stored_level = 0
+        self.source = None
+        self.separated = False
         self.ground = False
         self.wall = 0
         self.rider = None
@@ -101,13 +105,33 @@ class Run:
         self.stage = 1
         self.score = 0
         self.next_life = 20000
-        self.used_bosses = []
+        self.boss_history = {}
+        self.recent = []
         self.bosses_killed = 0
         self.deepest = 1
         for i, p in enumerate(self.players):
             p.reset_run(start_weapon)
             p.maxarmor = p.armor = DIFF_ARMOR[diff]
             p.out = i >= n
+
+    def boss_for(self, biome):
+        pool = BIOMES[biome]["bosses"]
+        seen = self.boss_history.get(biome, [])
+        available = [k for k in pool if k not in seen]
+        if not available:
+            available = [k for k in pool if k != seen[-1]] or pool
+        fresh = [k for k in available if k not in self.recent]
+        return self.rng.choice(fresh) if fresh else min(available,key=self.recent.index)
+
+    def encounter(self, biome, boss):
+        seen = self.boss_history.setdefault(biome, [])
+        if set(seen) >= set(BIOMES[biome]["bosses"]):
+            seen.clear()
+        if boss not in seen:
+            seen.append(boss)
+        if boss in self.recent:
+            self.recent.remove(boss)
+        self.recent.append(boss)
 
     def route_options(self, last_biome):
         """Two or three biomes to choose from for the next stage, with what to expect."""
@@ -118,8 +142,7 @@ class Run:
         self.rng.shuffle(pool)
         out = []
         for b in pool:
-            bl = [x for x in BIOMES[b]["bosses"] if x not in self.used_bosses] or BIOMES[b]["bosses"]
-            out.append((b, self.rng.choice(bl), "climb" if self.rng.random() < .4 else "run"))
+            out.append((b, self.boss_for(b), "climb" if self.rng.random() < .4 else "run"))
             if len(out) == 3:
                 break
         if len(out) >= 2 and len({m for _, _, m in out}) == 1:
@@ -144,6 +167,7 @@ class Game:
         self.mode = mode
         self.lv = levelgen.generate(self.stage, biome, boss, run.rng.randrange(1 << 30), run.diff, mode)
         self.vertical = self.lv.vertical
+        self.weather = hazards.Weather(biome,run.seed,self.stage)
         self.players = run.players
         self.lifts = self.lv.lifts
         self.bullets, self.ebullets, self.enemies, self.items = [], [], [], []
@@ -477,9 +501,23 @@ class Game:
         k = it.kind
         if k in WEAPONS:
             if p.weapon == k:
-                p.wl = min(3, p.wl + 1)
+                p.wl = max(p.wl,it.stored_level) if it.stored_level else min(3,p.wl+1)
             else:
-                p.weapon, p.wl = k, 1
+                old = Item(p.weapon,p.x,p.y-12)
+                old.stored_level,old.source = p.wl,p
+                # Prefer a landing behind the player, then try the other side.
+                old.vx = -p.face*104
+                for offset in (-p.face*48,p.face*48,-p.face*30,p.face*30):
+                    target = p.x+offset
+                    row = int(p.y//TILE)
+                    if self.cam_x+15<=target<=self.cam_x+CW-15 and any(
+                            self.lv.tile(int(target//TILE),r) in STANDS for r in range(row,row+3)):
+                        old.vx = offset*2
+                        break
+                old.vy = -300
+                old.life = 10.
+                self.items.append(old)
+                p.weapon, p.wl = k, it.stored_level or 1
             self.float_text(p.x, p.y - 56, WEAPONS[k]["name"] + (" L%d" % p.wl if p.wl > 1 else ""), WEAPONS[k]["cap"])
         elif k == "+":
             if p.armor < p.maxarmor:
@@ -575,7 +613,10 @@ class Game:
         if not inp["jump"] and p.vy < -260 and p.rolling:
             p.vy = -260
         p.vy = min(900, p.vy + GRAV * dt)
+        wind = self.weather.push(p,lock)
+        p.vx += wind
         self.phys_move(p, dt, PW, 18 if p.prone else PH, p.drop > 0)
+        p.vx -= wind
         if p.ground:
             p.rolling = False
         p.step += abs(p.vx) * dt / 22
@@ -742,6 +783,8 @@ class Game:
                 self.state, self.st_t = "boss", 0
                 self.boss = bosses.make(self.boss_kind, self)
                 self.boss_start = True
+                self.run.encounter(self.biome,self.boss_kind)
+        self.weather.update(self,dt)
         self.update_tiles(dt)
         self.update_enemies(dt)
         if self.boss:
@@ -749,7 +792,6 @@ class Game:
             if self.state == "boss" and self.boss.dead:
                 self.state, self.st_t = "clear", 0
                 self.run.bosses_killed += 1
-                self.run.used_bosses.append(self.boss_kind)
                 self.ebullets.clear()
                 for e in self.enemies:
                     if not e.dead:
@@ -889,7 +931,7 @@ class Game:
         self.parts.append(Particle(x, y, 0, 0, .25, (255, 220, 150), rad, 0, "ring"))
 
     def update_items(self, dt):
-        for it in self.items:
+        for it in self.items[:]:
             it.t += dt
             it.life -= dt
             it.vy = min(700, it.vy + 1300 * dt)
@@ -898,12 +940,21 @@ class Game:
             self.phys_move(it, dt, 10, 18)
             if it.wall:
                 it.vx = -it.vx
-            if it.ground and it.vy == 0 and it.t < .6:
+            if it.source:
+                if not it.ground:
+                    it.x = clamp(it.x,self.cam_x+16,self.cam_x+CW-16)
+                if abs(it.source.x-it.x)>24 or (it.ground and abs(it.source.cy-it.y)>36):
+                    it.separated = True
+            if it.ground and it.vy == 0 and it.t < .6 and not it.source:
                 it.vy = -220
             if it.x < self.cam_x - 40 or it.y > (self.cam_y + CH + 200 if self.vertical else self.lv.liquid_row * TILE + 60):
                 it.life = 0
+            if it.life<=0 or (it.source and it.t<.38):
+                continue
             for p in self.players:
-                if p.alive and abs(p.x - it.x) < 20 and abs(p.cy - it.y) < 28:
+                if p is it.source and not it.separated:
+                    continue
+                if p.alive and abs(p.x - it.x) < 24 and abs(p.cy - (it.y-10)) < 29:
                     self.give_item(p, it)
                     it.life = 0
                     break

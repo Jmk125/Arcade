@@ -225,6 +225,70 @@ def enemy(kind, frame, face, hurt, extra=0):
         if kind=="brute":
             d.polygon(b,bone,[(17,6),(24,0),(21,8)])
             shell(7,14,5)
+    # Allow space for antennae, wing tips and armor beyond the main shell.
+    detailed = S(w+4,h+3)
+    detailed.blit(b,(2,3))
+    b = detailed
+    if kind in ("flyer","carrier","gnat"):
+        for side in (-1,1):
+            u = (w+4)//2
+            v = 1+frame*3
+            end = u+side*(u-2)
+            d.polygon(b,(94,164,207),[(u,h-3),(end,v),(end,v+4),(u+side*3,h-3)])
+            d.line(b,(218,255,255),(u,h-3),(end,v),2)
+            d.line(b,(175,229,246),(u,h-3),(end,v+4))
+        b.fill(hi,(w-2,h-6,3,1))
+        lens(w-1,h-3,acid if kind=="carrier" else eye)
+        b.fill(bone,(w+1,h,1,2))
+        if kind=="carrier":
+            for u in (5,16):
+                b.fill(INK,(u,h-4,2,6))
+                b.fill(acid,(u,h-3,1,3))
+    elif kind in ("runner","sniper"):
+        for j in (0,3):
+            d.line(b,dk,(6+j,6),(2+j,1+frame),2)
+            b.fill(eye,(1+j,frame,2,2))
+        b.fill(hi,(7,4,5,1))
+        b.fill(dk,(1,9,5,6))
+        b.fill(hi,(2,10,3,1))
+        if kind=="sniper":
+            b.fill(INK,(10,11,9,4))
+            b.fill(hi,(11,11,7,1))
+            b.fill((255,64,81),(16,12,3,2))
+        else:
+            b.fill(bone,(14,9,1,2))
+    elif kind in ("brute","crawler","hopper"):
+        for j in range(3):
+            u=3+j*(w//5)
+            d.polygon(b,INK,[(u-1,1+j%2),(u+6,7),(u+1,8)])
+            d.polygon(b,bone,[(u,2+j%2),(u+4,6),(u+2,7)])
+            d.line(b,dk,(u+2,7),(u+4,h-1),1)
+            b.fill(hi,(u+3,7,2,1))
+        lens(w-r,y+2,eye)
+        if kind=="brute":
+            d.polygon(b,bone,[(w-6,8),(w+3,0),(w+1,7),(w-4,11)])
+            for i in range(3):
+                b.fill(eye,(6+i*3,16,2,2))
+        if kind=="hopper":
+            d.lines(b,dk,False,[(2,h+2),(0,5),(7,h)],3)
+            d.line(b,hi,(1,4),(6,h))
+    elif kind in ("turret","pillbox"):
+        for u in (1,w):
+            b.fill(INK,(u,9,3,8))
+            b.fill(hi,(u,10,2,3))
+            b.fill(eye,(u,14,2,1))
+        b.fill(col,(6,3,w-8,2))
+        for u in range(6,w-1,3):
+            b.fill(INK,(u,h,2,2))
+    else:
+        for u in (2,w):
+            d.line(b,dk,(u,h),(u,3),2)
+            b.fill(acid,(u-1,1+frame,3,3))
+            b.fill(hi,(u,6,1,3))
+        if kind=="nest":
+            for u in (7,13,19):
+                b.fill(hi,(u,3,4,1))
+                b.fill(dk,(u,h,2,3))
     if face<0:
         b = pygame.transform.flip(b,True,False)
     if hurt:
@@ -237,18 +301,30 @@ def capsule(letter, t):
     s = _cache.get(key)
     if s is None:
         col = WEAPONS[letter]["cap"] if letter in WEAPONS else {"+": (255, 120, 150), "W": (130, 220, 255), "U": (255, 240, 120)}[letter]
-        b = S(22, 16)
-        b.fill(INK,(0,3,22,10))
-        b.fill(INK,(3,0,16,16))
-        b.fill(col,(4,1,14,14))
-        b.fill(sh(col,.6),(4,13,14,2))
-        b.fill(sh(col,1.4),(5,1,12,2))
-        for x in (1,19):
-            b.fill(col if key[-1] else (235,249,255),(x,5,2,6))
+        b = S(34,26)
+        for pad,c in [(0,INK),(2,(116,147,178)),(3,(42,56,84)),(5,INK)]:
+            pygame.draw.polygon(b,c,[(pad+5,pad),(28-pad,pad),(33-pad,5+pad),
+                                     (33-pad,20-pad),(28-pad,25-pad),(5+pad,25-pad),
+                                     (pad,20-pad),(pad,pad+5)])
+        b.fill(sh(col,.55),(7,4,20,18))
+        b.fill(col,(7,4,20,16))
+        b.fill(sh(col,1.55),(8,4,18,2))
+        for x in (2,29):
+            b.fill(INK,(x,7,3,12))
+            for j in range(3):
+                b.fill((248,254,255) if j==key[-1] else col,(x,8+4*j,3,3))
+        # Five-column arcade lettering remains legible when flashing.
+        rows = {"R":(30,17,17,30,20,18,17),"S":(15,16,16,14,1,1,30),
+                "L":(16,16,16,16,16,16,31),"M":(17,27,21,21,17,17,17),
+                "F":(31,16,16,30,16,16,16),"H":(17,17,17,31,17,17,17),
+                "B":(30,17,17,30,17,17,30),"W":(17,17,17,21,21,27,17),
+                "+":(0,14,14,31,14,14,0),"U":(17,17,17,17,17,17,14)}
+        for y,row in enumerate(rows[letter]):
+            for x in range(5):
+                if row & (16>>x):
+                    b.fill(INK,(12+2*x,6+2*y,2,2))
         _cache[key] = s = b
-        f = pygame.font.Font(None, 18)
-        t = f.render(letter, False, INK)
-        b.blit(t, (11 - t.get_width() // 2, 8 - t.get_height() // 2))
+
     return s
 
 

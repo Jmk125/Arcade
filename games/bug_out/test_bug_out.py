@@ -37,6 +37,82 @@ def make_game(biome="jungle", boss="mandible", stage=1, n=2, seed=1, weapon="R")
 
 
 
+class RotationTests(unittest.TestCase):
+    def test_local_cycles_and_previews(self):
+        run = engine.Run(1,1,"R",seed=123)
+        for _ in range(10):
+            run.route_options("jungle")
+        self.assertEqual(run.boss_history,{})
+        results = {b:[] for b in ROUTE_BIOMES}
+        for _ in range(8):
+            for b in ROUTE_BIOMES:
+                boss = run.boss_for(b)
+                results[b].append(boss)
+                run.encounter(b,boss)
+        for b,seen in results.items():
+            for i in range(0,len(seen),2):
+                self.assertEqual(set(seen[i:i+2]),set(BIOMES[b]["bosses"]))
+            self.assertTrue(all(a!=b for a,b in zip(seen,seen[1:])))
+
+    def test_saved_encounter(self):
+        import tempfile
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder, patch.object(main,"SAVE",os.path.join(folder,"save.json")):
+            app = main.App(windowed=True)
+            app.start_run()
+            first = app.g.boss_kind
+            app.g.state,app.g.st_t = "warn",2.6
+            app.update(.02)
+            app.store = main.Store()
+            app.start_run()
+            self.assertNotEqual(first,app.g.boss_kind)
+
+    def test_recover_weapon(self):
+        g = make_game(n=1)
+        p = g.players[0]
+        p.weapon,p.wl = "L",3
+        g.give_item(p,engine.Item("M",p.x,p.y))
+        for _ in range(60):
+            g.update_items(1/60)
+        self.assertEqual(p.weapon,"M")
+        old, = g.items
+        self.assertEqual(old.stored_level,3)
+        p.x,p.y = old.x,old.y
+        g.update_items(.02)
+        self.assertEqual((p.weapon,p.wl),("L",3))
+        self.assertEqual([it.kind for it in g.items],["M"])
+
+    def test_weather_cycle(self):
+        import hazards
+        for b in ROUTE_BIOMES:
+            g = make_game(b,n=1)
+            g.state = "play"
+            p = g.players[0]
+            p.inv = p.barrier = 0
+            p.ground = True
+            w = g.weather
+            w.left = 0
+            w.update(g,.01)
+            self.assertEqual(w.phase,"warning")
+            w.update(g,hazards.WARNING)
+            self.assertEqual(w.phase,"active")
+            w.update(g,.01)
+            if b in hazards.WIND:
+                self.assertNotEqual(w.push(p,False),0)
+                self.assertEqual(w.push(p,True),0)
+                p.ground = False
+                self.assertEqual(w.push(p,False),0)
+            else:
+                armor = p.armor
+                self.assertTrue(w.strikes)
+                w.update(g,hazards.LEAD)
+                self.assertEqual(p.armor,armor-1)
+            g.state = "warn"
+            w.update(g,.01)
+            self.assertEqual(w.phase,"clear")
+            self.assertFalse(w.strikes)
+
+
 class HangarTests(unittest.TestCase):
     def test_confirm_undo_same_suit_and_stage_change(self):
         app = main.App(windowed=True)
@@ -401,6 +477,74 @@ class EnemyTests(unittest.TestCase):
         kids = [k for k in g.enemies if hasattr(k, "parent")]
         self.assertLessEqual(e.kids, 3)
         self.assertTrue(g.enemies)
+
+
+class BossMechanicsTests(unittest.TestCase):
+    def test_worm_spine_and_retreat(self):
+        g=make_game()
+        b=bosses.make("worm",g)
+        b.go("idle")
+        b.cool=5
+        x=b.ax0+420
+        b.cols=[[x,0.,"warn"]]
+        self.assertEqual(b.zones(),[])
+        b.tick(g,.91)
+        b.tick(g,.65)
+        first=b.zones()[0]
+        self.assertEqual(first[-1],"maw")
+        self.assertTrue(all(y+h<=b.floor for _,y,_,h,_ in b.zones()))
+        b.tick(g,.58)
+        self.assertNotEqual(first[0],b.zones()[0][0])
+        self.assertTrue(g.ebullets)
+        b.tick(g,.9)
+        self.assertGreater(b.zones()[0][1],first[1]+100)
+        b.tick(g,.16)
+        self.assertEqual(b.zones(),[])
+        b.tick(g,.2)
+        self.assertEqual(b.cols,[])
+
+    def test_interrupt_windows(self):
+        g=make_game()
+        b=bosses.make("colossus",g)
+        b.go("idle")
+        b.cool=.5
+        self.assertEqual(b.zones()[0][-1],"fist")
+        b.hurt(g,"fist",3)
+        b.tick(g,.6)
+        self.assertFalse(b.waves)
+        self.assertGreater(b.exposed,0)
+        b=bosses.make("spore",g)
+        b.go("idle")
+        b.cool=.2
+        b.hurt(g,"body",4)
+        b.tick(g,.3)
+        self.assertFalse(g.ebullets)
+        self.assertGreater(b.exposed,0)
+
+    def test_sever_arms_independently(self):
+        g=make_game()
+        b=bosses.make("leviathan",g)
+        b.go("idle")
+        b.slam=[[b.ax0+200,0,"up"],[b.ax0+500,0,"up"]]
+        b.hurt(g,"arm1",2)
+        b.hurt(g,"arm0",4)
+        b.tick(g,.01)
+        self.assertEqual(len(b.slam),1)
+        b.hurt(g,"arm0",2)
+        self.assertEqual(len(b.zones()),1)
+
+    def test_armor_and_sting(self):
+        g=make_game()
+        b=bosses.make("tank",g)
+        b.go("idle")
+        self.assertFalse(b.vulnerable("hull"))
+        b.exposed=1
+        self.assertTrue(b.vulnerable("hull"))
+        b=bosses.make("scorpion",g)
+        b.go("strike",.8)
+        b.hurt(g,"tail",1)
+        self.assertEqual(b.state,"idle")
+        self.assertGreater(b.exposed,0)
 
 
 class BossTests(unittest.TestCase):
