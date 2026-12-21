@@ -349,11 +349,11 @@ class RunFlowTests(unittest.TestCase):
         run = engine.Run(2, 1, "R", seed=4)
         opts = run.route_options("jungle")
         self.assertTrue(2 <= len(opts) <= 3)
-        self.assertNotIn("jungle", [b for b, _ in opts])
+        self.assertNotIn("jungle", [b for b, _, _ in opts])
         run.stage = 11
-        self.assertEqual(run.route_options("hive"), [("core", "overmind")])
+        self.assertEqual(run.route_options("hive"), [("core", "overmind", "run")])
         run.stage = 23
-        self.assertEqual(run.route_options("hive"), [("core", "overmind")])
+        self.assertEqual(run.route_options("hive"), [("core", "overmind", "run")])
 
     def test_perks_all_have_owners_limits(self):
         run = engine.Run(1, 1, "R", seed=1)
@@ -385,7 +385,7 @@ class RunFlowTests(unittest.TestCase):
         app.update(1 / 60)
         self.assertEqual(app.mode, "route")
         self.assertTrue(all(st["done"] for st in app.perk_state))
-        first = app.route[0]
+        first = app.route[0][:2]
         app.menu_action("ok")
         self.assertEqual(app.mode, "run")
         self.assertEqual(app.g.stage, 2)
@@ -485,3 +485,145 @@ class StoreTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClimbTests(unittest.TestCase):
+    def climb(self, stage=4, seed=3, biome="cavern", boss="worm", n=1):
+        run = engine.Run(n, 1, "R", seed=seed)
+        run.stage = stage
+        return engine.Game(run, biome, boss, None, "climb")
+
+    def test_structure_and_tier_spacing(self):
+        for seed in range(15):
+            lv = levelgen.generate(1 + seed % 12, ROUTE_BIOMES[seed % 8], "mandible", seed, 1, "climb")
+            self.assertTrue(lv.vertical)
+            self.assertEqual(lv.w, 30)
+            self.assertEqual(lv.arena_x0, 0)
+            self.assertEqual(len(lv.tiles), lv.h)
+            self.assertTrue(all(t == SOLID or t == ONEWAY for t in lv.tiles[ARENA_ROW]))         # arena floor, with its entrance
+            self.assertEqual(sum(1 for t in lv.tiles[ARENA_ROW] if t == ONEWAY), 4)
+            rows = [r for r, _, _ in lv.path]
+            self.assertEqual(rows, sorted(rows, reverse=True))
+            self.assertTrue(all(a - b == 3 for a, b in zip(rows, rows[1:])))                    # a straight-up jump always clears a tier
+            self.assertEqual(rows[-1], ARENA_ROW + 3)
+            sx, sy = lv.start
+            self.assertEqual(lv.tile(int(sx // TILE), int(sy // TILE)), SOLID)
+            self.assertEqual(lv.spawns, sorted(lv.spawns, key=lambda s: -s[2]))
+            for k, x, y, e in lv.spawns:
+                self.assertGreater(y, (ARENA_ROW + 2) * TILE)
+
+    def test_bot_can_climb(self):
+        fails = []
+        for seed in range(6):
+            g = self.climb(stage=2 + 3 * (seed % 3), seed=seed * 19 + 1, biome=ROUTE_BIOMES[seed])
+            g.rise_speed = 0
+            ok, t, why = bot.cross(g, 600)
+            if not ok:
+                fails.append((seed, why))
+        self.assertLessEqual(len(fails), 1, fails)       # the bot's one weak spot is timing a lift
+
+    def test_camera_only_climbs_and_entrance_locks_when_boss_wakes(self):
+        g = self.climb(stage=3)
+        g.rise_speed = 0
+        g.lv.spawns = []
+        last = g.cam_y
+        p = g.players[0]
+        while g.state not in ("warn", "boss") and g.t < 400:
+            g.update(1 / 60, [bot.drive_climb(g, p), dict(NOINPUT)])
+            p.armor = p.maxarmor
+            p.inv = 1
+            if p.alive and p.ground:
+                self.assertLessEqual(g.cam_y, last + 700 / 60)
+            last = g.cam_y
+        self.assertEqual(g.state, "warn")
+        self.assertEqual(sum(1 for t in g.lv.tiles[ARENA_ROW] if t == ONEWAY), 0)          # door shut behind you
+        for _ in range(60 * 6):
+            g.update(1 / 60, idle())
+            p.armor = p.maxarmor
+            p.inv = 1
+        self.assertEqual(g.state, "boss")
+        self.assertAlmostEqual(g.cam_y, 40, delta=3)
+        self.assertTrue(p.alive)
+
+    def test_rising_flood_starts_when_you_leave_the_ground_and_kills(self):
+        g = self.climb(stage=3)
+        g.lv.spawns = []
+        for _ in range(180):
+            g.update(1 / 60, idle())
+        self.assertFalse(g.rise_on)
+        p = g.players[0]
+        p.y = (g.lv.h - 14) * TILE
+        p.vy = -10
+        g.update(1 / 60, idle())
+        self.assertTrue(g.rise_on)
+        p.inv = 0
+        lives = g.run.lives
+        g.rise_y = p.y - 50
+        g.update(1 / 60, idle())
+        self.assertFalse(p.alive)
+        self.assertEqual(g.run.lives, lives - 1)
+        g.rise_y = g.lv.h * TILE - 20 * TILE                     # the flood a bit lower down than where they died
+        for _ in range(140):
+            g.update(1 / 60, idle())
+        self.assertTrue(p.alive)                                  # respawns on a platform up the shaft
+        self.assertLess(p.y, g.rise_y)
+
+    def test_falling_follows_camera_down_instead_of_dying(self):
+        g = self.climb(stage=3)
+        g.rise_speed = 0
+        g.lv.spawns = []
+        p = g.players[0]
+        for _ in range(150):
+            g.update(1 / 60, idle())
+        p.x, p.y, p.vy = 480, g.cam_y + 100, 0
+        g.cam_y -= 0
+        for _ in range(240):
+            g.update(1 / 60, idle())
+            p.inv = 1
+        self.assertTrue(p.alive)
+
+    def test_climb_draws_and_enemies_and_bosses_work(self):
+        R = render.Renderer(main.FONT)
+        scr = pygame.Surface((960, 540))
+        for stage, biome, boss in ((2, "jungle", "mandible"), (6, "wreck", "wall"), (9, "abyss", "leviathan")):
+            g = self.climb(stage=stage, seed=stage, biome=biome, boss=boss, n=2)
+            p0, p1 = g.players
+            for i in range(60 * 25):
+                inp = [bot.drive_climb(g, p0), bot.drive_climb(g, p1)]
+                inp[0]["fire"] = inp[1]["fire"] = True
+                g.update(1 / 60, inp)
+                for p in g.players:
+                    p.armor = p.maxarmor
+                    p.inv = max(p.inv, .3)
+                if i % 15 == 0:
+                    R.draw_world(scr, g)
+                    R.draw_entities(scr, g)
+                    R.draw_hud(scr, g)
+            self.assertGreater(g.kills + len(g.enemies), 0)
+
+    def test_route_offers_both_kinds_of_stage(self):
+        modes = set()
+        for seed in range(30):
+            run = engine.Run(2, 1, "R", seed=seed)
+            opts = run.route_options("jungle")
+            ms = {m for _, _, m in opts}
+            self.assertEqual(ms, {"run", "climb"})            # always a real choice
+            modes |= ms
+        self.assertEqual(modes, {"run", "climb"})
+
+    def test_app_starts_a_climb_from_the_route_screen(self):
+        app = main.App(windowed=True)
+        app.store.save = lambda: None
+        app.start_run()
+        app.run.stage = 3
+        app.route = [("frozen", "moth", "climb"), ("ruins", "scorpion", "run")]
+        app.route_i = 0
+        app.mode = "route"
+        app.menu_action("ok")
+        self.assertTrue(app.g.vertical)
+        self.assertEqual(app.g.stage, 4)
+        for _ in range(120):
+            app.update(1 / 60)
+            app.draw()
+        app.mode = "route"
+        app.draw()

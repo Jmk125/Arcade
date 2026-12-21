@@ -41,9 +41,11 @@ class Lift:
 
 
 class Level:
-    def __init__(self, w, biome, stage, boss):
-        self.w, self.h = w, LEVEL_H
-        self.tiles = [bytearray(w) for _ in range(LEVEL_H)]
+    def __init__(self, w, biome, stage, boss, h=LEVEL_H, vertical=False):
+        self.w, self.h = w, h
+        self.vertical = vertical
+        self.liquid_row = h + 50 if vertical else h - 2       # climbs have no liquid pits (you fall off the bottom of the screen)
+        self.tiles = [bytearray(w) for _ in range(h)]
         self.biome, self.stage, self.boss = biome, stage, boss
         self.lifts = []
         self.spawns = []          # (kind, x_px, y_px, extra)
@@ -75,13 +77,13 @@ class Level:
 # ---- the platform style kit ---------------------------------------------------------------------
 def style_floor(lv, x0, x1, top):
     for x in range(x0, min(x1, lv.w)):
-        for y in range(top, LEVEL_H):
+        for y in range(top, lv.h):
             lv.tiles[y][x] = SOLID
 
 
 def style_pit(lv, x0, x1):
     for x in range(x0, min(x1, lv.w)):
-        for y in range(LIQUID_ROW, LEVEL_H):
+        for y in range(lv.liquid_row, lv.h):
             lv.tiles[y][x] = LIQUID
 
 
@@ -336,10 +338,11 @@ def arena_ledges(lv, boss):
 
 
 # ---- population: enemies, pickups ------------------------------------------------------------------
-def stands(lv, x0, x1):
+def stands(lv, x0, x1, r0=2, r1=None):
     out = []
+    r1 = min(lv.liquid_row, lv.h - 1) if r1 is None else r1
     for x in range(max(0, x0), min(lv.w, x1)):
-        for r in range(2, LIQUID_ROW):
+        for r in range(max(2, r0), r1):
             t = lv.tiles[r][x]
             if t in (SOLID, ONEWAY) and lv.tiles[r - 1][x] == AIR and lv.tiles[r - 2][x] == AIR:
                 out.append((x, r, t))
@@ -383,7 +386,117 @@ def populate(gen, name, x0, x1):
         lv.spawns.append(("pillbox", x * TILE + 16, r * TILE, "+"))
 
 
-def generate(stage, biome, boss, seed, diff=1):
+# ---- vertical climb stages ----------------------------------------------------------------------------------
+CLIMB_W = 30
+TIER_GAP = 3                       # rows between tiers: a straight-up jump (3.8 rows) always clears it
+FINAL_TIER = ARENA_ROW + 3         # the tier right under the boss arena's entrance
+
+
+def gap_between(a0, a1, b0, b1):
+    return max(0, a0 - b1, b0 - a1)
+
+
+def populate_climb(lv, rng, stage, diff, r0, r1):
+    """Scatter enemies / pods over rows r0..r1 of a climb."""
+    pool = {k: w for k, w in BIOMES[lv.biome]["pool"].items() if ENEMY_MIN_STAGE.get(k, 1) <= stage and k != "brute"}
+    sp = stands(lv, 1, lv.w - 1, r0, r1)
+    if not sp or not pool:
+        return
+    dens = (0.45 + 0.05 * stage) * (0.8, 1.0, 1.2)[diff]
+    count = int((r1 - r0) / 3.0 * dens + rng.random())
+    kinds, wts = list(pool), list(pool.values())
+    for _ in range(count):
+        k = rng.choices(kinds, wts)[0]
+        if k == "flyer":
+            lv.spawns.append(("flyer", 0, rng.randint(r0, r1) * TILE, None))
+            continue
+        x, r, t = rng.choice(sp)
+        lv.spawns.append((k, x * TILE + 16, r * TILE, None))
+    if rng.random() < (r1 - r0) / 24.0:
+        x, r, t = rng.choice(sp)
+        lv.spawns.append(("pillbox", x * TILE + 16, r * TILE, rng.choice(DROP_WEAPONS)))
+    if rng.random() < (r1 - r0) / 36.0:
+        lv.spawns.append(("carrier", 0, rng.randint(r0, r1) * TILE, rng.choice(DROP_WEAPONS + "W")))
+    if rng.random() < (r1 - r0) / 100.0 and sp:
+        x, r, t = rng.choice(sp)
+        lv.spawns.append(("pillbox", x * TILE + 16, r * TILE, "+"))
+
+
+def generate_climb(stage, biome, boss, seed, diff=1):
+    """A one-screen-wide shaft: ground at the bottom, a staircase of platforms every 3 rows, the boss arena on top.
+    Uses the same platform styles as the run stages: LEDGE (main path), CRUMBLE, LIFT, SPIKES, FLOOR."""
+    rng = random.Random(seed)
+    tiers = min(44, 22 + 2 * stage)
+    gr = FINAL_TIER + TIER_GAP * tiers
+    h = gr + 4
+    lv = Level(CLIMB_W, biome, stage, boss, h=h, vertical=True)
+    lv.arena_x0 = 0
+    style_floor(lv, 0, CLIMB_W, gr)
+    prev = (0, CLIMB_W)
+    last_crumble = True
+    prev_lift = False
+    path = []
+    for k in range(tiers - 1, -1, -1):
+        row = FINAL_TIER + TIER_GAP * k
+        w = rng.randint(5, 8) if stage < 6 else rng.randint(4, 7)
+        if k == tiers - 1:
+            w = 8
+        need = 0 if prev_lift else 2          # after a lift the next platform must overlap its travel range
+        opts = [a for a in range(1, CLIMB_W - 1 - w) if gap_between(a, a + w, prev[0], prev[1]) <= need and (k == tiers - 1 or abs(a - prev[0]) >= 1)]
+        if k == 0:                       # last tier: sit under the middle-ish so the entrance is easy to find
+            opts = [a for a in opts if 6 <= a <= 18] or opts
+        a = rng.choice(opts)
+        kind = ONEWAY
+        r = rng.random()
+        if k > 0 and k < tiers - 1 and stage >= 3 and not last_crumble and r < .2:
+            kind = CRUMBLE
+        elif k > 0 and k < tiers - 1 and stage >= 2 and r > .86:
+            kind = "lift"
+        last_crumble = kind == CRUMBLE
+        prev_lift = kind == "lift"
+        if kind == "lift":
+            x0 = clamp(rng.randint(prev[0] - 1, max(prev[0] - 1, prev[1] - 2)), 1, CLIMB_W - 12)       # starts right over the last platform
+            x1 = min(CLIMB_W - 4, x0 + rng.randint(7, 11))
+            lv.lifts.append(Lift(x0, x1, row, 3, 80 + 8 * min(5, stage // 3), rng.random()))
+            ivl = (x0, x1 + 3)
+        else:
+            style_ledge(lv, a, a + w, row, kind)
+            ivl = (a, a + w)
+            if stage >= 3 and rng.random() < .3 and w >= 6:                  # a spike patch on the platform (jump it)
+                sx = rng.randint(a + 2, a + w - 3)
+                style_spikes(lv, sx, sx + 2, row)
+        # a side shelf to fight from
+        if rng.random() < .55:
+            sw = rng.randint(3, 5)
+            sa = rng.choice([x for x in range(1, CLIMB_W - 1 - sw) if gap_between(x, x + sw, ivl[0], ivl[1]) >= 3] or [0])
+            if sa:
+                style_ledge(lv, sa, sa + sw, row - 1 if rng.random() < .0 else row)
+        path.append((row, ivl, kind == "lift"))
+        prev = ivl
+    # arena: one solid floor row with a 4-wide one-way entrance above the last tier; it locks when the boss wakes
+    for x in range(CLIMB_W):
+        lv.tiles[ARENA_ROW][x] = SOLID
+    mid = (prev[0] + prev[1]) // 2
+    hx = clamp(mid - 2, 1, CLIMB_W - 6)
+    for x in range(hx, hx + 4):
+        lv.tiles[ARENA_ROW][x] = ONEWAY
+    lv.door = (hx, hx + 4)
+    arena_ledges(lv, boss)
+    lv.start = (CLIMB_W * TILE // 2, gr * TILE)
+    # enemies, bottom to top in bands of 9 rows (nothing near the start or inside the arena)
+    r = gr - 12
+    while r > FINAL_TIER + 3:
+        populate_climb(lv, rng, stage, diff, max(FINAL_TIER, r - 9), r)
+        r -= 9
+    lv.spawns.sort(key=lambda s: -s[2])
+    lv.patterns = [("climb", 0, tiers, 0)]
+    lv.path = path                       # bottom -> top: (row, (x0, x1) in tiles, is_lift)
+    return lv
+
+
+def generate(stage, biome, boss, seed, diff=1, mode="run"):
+    if mode == "climb":
+        return generate_climb(stage, biome, boss, seed, diff)
     lv = Gen(stage, biome, boss, seed, diff).build()
     lv.spawns.sort(key=lambda s: s[1])
     if stage == 1:                                    # a gift near the start so the first minute is fun

@@ -63,12 +63,13 @@ class Renderer:
         self.liq.clear()
 
     # ---- tile chunks ----
-    def build_chunk(self, g, ci):
+    def build_chunk(self, g, ci, rj):
         lv = g.lv
         biome = lv.biome
-        surf = pygame.Surface((CHUNK * TILE, LEVEL_H * TILE), pygame.SRCALPHA)
+        surf = pygame.Surface((CHUNK * TILE, CHUNK * TILE), pygame.SRCALPHA)
         x0 = ci * CHUNK
-        for y in range(LEVEL_H):
+        y0 = rj * CHUNK
+        for y in range(y0, min(lv.h, y0 + CHUNK)):
             row = lv.tiles[y]
             for x in range(x0, min(lv.w, x0 + CHUNK)):
                 t = row[x]
@@ -86,16 +87,16 @@ class Renderer:
                 else:
                     key = ("spike", biome)
                     img = art.cached(key, lambda: art.spike_tile(biome))
-                surf.blit(img, ((x - x0) * TILE, y * TILE))
+                surf.blit(img, ((x - x0) * TILE, (y - y0) * TILE))
         return surf
 
-    def get_chunk(self, g, ci):
-        s = self.chunks.get(ci)
+    def get_chunk(self, g, ci, rj):
+        s = self.chunks.get((ci, rj))
         if s is None:
-            if len(self.chunks) > 7:
-                far = max(self.chunks, key=lambda k: abs(k - ci))
+            if len(self.chunks) > 24:
+                far = max(self.chunks, key=lambda k: abs(k[0] - ci) + abs(k[1] - rj))
                 del self.chunks[far]
-            s = self.chunks[ci] = self.build_chunk(g, ci)
+            s = self.chunks[(ci, rj)] = self.build_chunk(g, ci, rj)
         return s
 
     def liquid(self, biome, frame):
@@ -118,25 +119,41 @@ class Renderer:
             lay = art.layer(biome, which)
             w, h = lay.get_size()
             oy = int(LEVEL_H * TILE - cy - h - (60 if which == 0 else 0) - (LEVEL_H * TILE - 520) * (.55 if which == 0 else .8))
-            if BIOMES[biome]["bg"] in ("cave",):
+            if g.lv.vertical:                  # climbing: the backdrop sinks slowly as you rise
+                oy = int(CH - h + 40 + (g.max_cam_y - cy) * (.12 if which == 0 else .25))
+            elif BIOMES[biome]["bg"] in ("cave",):
                 oy = -int(cy * .3)
             ox = -int(cx * k) % w
             for dx in (ox - w, ox):
                 surf.blit(lay, (dx, oy))
         # tiles
+        if g.tile_dirty:                                  # a bridge fell / a stone regrew / a door shut
+            for tx, ty in g.tile_dirty:
+                for dy in (0, 1):
+                    self.chunks.pop((tx // CHUNK, (ty + dy) // CHUNK), None)
+            g.tile_dirty.clear()
         c0, c1 = max(0, cx // (CHUNK * TILE)), min((g.lv.w - 1) // CHUNK, (cx + CW) // (CHUNK * TILE))
+        r0, r1 = max(0, cy // (CHUNK * TILE)), min((g.lv.h - 1) // CHUNK, (cy + CH) // (CHUNK * TILE))
         for ci in range(c0, c1 + 1):
-            if g.tile_dirty:
-                pass
-            surf.blit(self.get_chunk(g, ci), (ci * CHUNK * TILE - cx, -cy))
+            for rj in range(r0, r1 + 1):
+                surf.blit(self.get_chunk(g, ci, rj), (ci * CHUNK * TILE - cx, rj * CHUNK * TILE - cy))
         # liquid
         frame = int(g.t * 4) % 4
         lq = self.liquid(biome, frame)
         lq2 = self.liquid(biome, (frame + 2) % 4)
+        lr = g.lv.liquid_row
         for x in range(cx // TILE, (cx + CW) // TILE + 1):
-            if g.lv.tile(x, LIQUID_ROW) == LIQUID:
-                surf.blit(lq, (x * TILE - cx, LIQUID_ROW * TILE - cy))
-                surf.blit(lq2, (x * TILE - cx, (LIQUID_ROW + 1) * TILE - cy))
+            if lr < g.lv.h and g.lv.tile(x, lr) == LIQUID:
+                surf.blit(lq, (x * TILE - cx, lr * TILE - cy))
+                surf.blit(lq2, (x * TILE - cx, (lr + 1) * TILE - cy))
+        if g.vertical:                                    # the rising liquid
+            y = int(g.rise_y - cy)
+            if y < CH:
+                bio = BIOMES[biome]
+                pygame.draw.rect(surf, bio["liq"][1], (0, max(0, y + 16), CW, CH))
+                for x in range(0, CW, TILE):
+                    surf.blit(lq if (x // TILE) % 2 else lq2, (x, y))
+                pygame.draw.rect(surf, art.sh(bio["liq"][0], 1.4), (0, y, CW, 2))
         # lifts
         for L in g.lifts:
             x, y = int(L.x - cx), int(L.y - cy)
@@ -335,7 +352,7 @@ class Renderer:
             if p.barrier > 0:
                 f.text(surf, "BARRIER", 8, (130, 220, 255), (x, 44), anc)
         f.text(surf, "LIVES %d" % run.lives, 8, YELLOW, (CW // 2, 10), "tc")
-        f.text(surf, "STAGE %d  %s" % (g.stage, BIOMES[g.biome]["name"]), 8, GREY, (CW // 2, 24), "tc")
+        f.text(surf, "STAGE %d  %s%s" % (g.stage, BIOMES[g.biome]["name"], "  - CLIMB" if g.vertical else ""), 8, GREY, (CW // 2, 24), "tc")
         # boss bar
         b = g.boss
         if b and g.state in ("boss", "clear"):
@@ -354,7 +371,7 @@ class Renderer:
                 band.fill((0, 0, 0, int(170 * a)))
                 surf.blit(band, (0, 190))
                 f.text(surf, "STAGE %d" % g.stage, 24, YELLOW, (CW // 2, 205), "tc")
-                f.text(surf, BIOMES[g.biome]["name"], 16, WHITE, (CW // 2, 245), "tc")
+                f.text(surf, BIOMES[g.biome]["name"] + ("  CLIMB" if g.vertical else ""), 16, WHITE, (CW // 2, 245), "tc")
                 f.text(surf, "BOSS: " + bosses.NAMES[g.boss_kind], 8, (255, 120, 160), (CW // 2, 276), "tc")
         elif g.state == "warn":
             if int(g.st_t * 5) % 2 == 0:

@@ -295,11 +295,11 @@ class App:
         biome = "jungle"
         boss = self.run.rng.choice(BIOMES[biome]["bosses"])
         self.last_biome = biome
-        self.start_stage(biome, boss)
+        self.start_stage(biome, boss, "run")
 
-    def start_stage(self, biome, boss):
+    def start_stage(self, biome, boss, mode="run"):
         self.last_biome = biome
-        self.g = engine.Game(self.run, biome, boss, self.audio)
+        self.g = engine.Game(self.run, biome, boss, self.audio, mode)
         self.r.reset_level()
         self.audio.play_music(biome)
         self.goto("run")
@@ -349,9 +349,9 @@ class App:
         self.goto("route")
 
     def next_stage(self):
-        biome, boss = self.route[self.route_i]
+        biome, boss, mode = self.route[self.route_i]
         self.run.stage += 1
-        self.start_stage(biome, boss)
+        self.start_stage(biome, boss, mode)
 
     def finish_run(self, win=False):
         run = self.run
@@ -790,7 +790,7 @@ class App:
         w = 280
         gap = 20
         x0 = (CW - (n * w + (n - 1) * gap)) // 2
-        for k, (biome, boss) in enumerate(self.route):
+        for k, (biome, boss, mode) in enumerate(self.route):
             x = x0 + k * (w + gap)
             sel = k == self.route_i
             P = BIOMES[biome]
@@ -806,6 +806,11 @@ class App:
             f.text(c, "BOSS", 8, render.GREY, (x + w // 2, 340), "tc")
             f.text(c, bosses.NAMES[boss], 16, (255, 120, 160), (x + w // 2, 360), "tc")
             hint = "FINAL BOSS" if boss == "overmind" else ""
+            if mode == "climb":
+                f.text(c, "VERTICAL CLIMB", 8, render.CYAN, (x + w // 2, 140), "tc")
+                for j in range(3):                      # little ladder of platforms on the card
+                    pygame.draw.rect(c, P["plat"], (x + 60 + (j * 70) % 120, 170 + j * 28, 60, 6))
+                pygame.draw.polygon(c, render.CYAN, [(x + w - 40, 230), (x + w - 28, 200), (x + w - 16, 230)])
             f.text(c, hint, 8, render.RED, (x + w // 2, 400), "tc")
         f.text(c, "LEFT/RIGHT THEN FIRE", 8, render.GREY, (CW // 2, 470), "tc")
 

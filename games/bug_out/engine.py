@@ -112,15 +112,18 @@ class Run:
         """Two or three biomes to choose from for the next stage, with what to expect."""
         nxt = self.stage + 1
         if nxt % 12 == 0:
-            return [("core", "overmind")]
+            return [("core", "overmind", "run")]
         pool = [b for b in ROUTE_BIOMES if b != last_biome]
         self.rng.shuffle(pool)
         out = []
         for b in pool:
             bl = [x for x in BIOMES[b]["bosses"] if x not in self.used_bosses] or BIOMES[b]["bosses"]
-            out.append((b, self.rng.choice(bl)))
+            out.append((b, self.rng.choice(bl), "climb" if self.rng.random() < .4 else "run"))
             if len(out) == 3:
                 break
+        if len(out) >= 2 and len({m for _, _, m in out}) == 1:
+            b, bs, m = out[-1]
+            out[-1] = (b, bs, "climb" if m == "run" else "run")
         return out
 
     def perk_choices(self, p, n=3):
@@ -131,13 +134,15 @@ class Run:
 
 
 class Game:
-    def __init__(self, run, biome, boss, audio=None):
+    def __init__(self, run, biome, boss, audio=None, mode="run"):
         self.run = run
         self.audio = audio
         self.stage = run.stage
         self.biome, self.boss_kind = biome, boss
         self.scale = (1 + .11 * (self.stage - 1)) * DIFF_ENEMY[run.diff]
-        self.lv = levelgen.generate(self.stage, biome, boss, run.rng.randrange(1 << 30), run.diff)
+        self.mode = mode
+        self.lv = levelgen.generate(self.stage, biome, boss, run.rng.randrange(1 << 30), run.diff, mode)
+        self.vertical = self.lv.vertical
         self.players = run.players
         self.lifts = self.lv.lifts
         self.bullets, self.ebullets, self.enemies, self.items = [], [], [], []
@@ -152,6 +157,7 @@ class Game:
         self.cam_x = 0.0
         self.cam_y = 0.0
         self.max_cam = (self.lv.w * TILE) - CW
+        self.max_cam_y = max(0, self.lv.h * TILE - CH)
         self.over = False
         self.done = False
         self.kills = 0
@@ -171,7 +177,10 @@ class Game:
             p.ground = False
             p.face = 1
             p.aim = (1, 0)
-        self.cam_y = self.target_cam_y(snap=True)
+        self.cam_y = self.max_cam_y if self.vertical else self.target_cam_y(snap=True)
+        self.rise_y = self.lv.h * TILE + 400.0                     # surface of the rising liquid in climb stages (starts once you leave the ground)
+        self.rise_on = False
+        self.rise_speed = min(24, 8 + .9 * self.stage)
         self.sfx("stage")
 
     # ---- small helpers ----
@@ -306,6 +315,17 @@ class Game:
     # ---- spawning ----
     def spawn_due(self):
         sp = self.lv.spawns
+        if self.vertical:                       # climbs: things come into play as the top edge of the screen reaches them
+            while self.si < len(sp) and sp[self.si][2] >= self.cam_y - 70:
+                kind, x, y, extra = sp[self.si]
+                self.si += 1
+                if kind in ("flyer", "carrier"):
+                    e = Enemy(kind, self.cam_x + random.choice((-30, CW + 30)), y, extra, self.scale)
+                    e.base_y = y
+                else:
+                    e = Enemy(kind, x, y, extra, self.scale)
+                self.enemies.append(e)
+            return
         edge = self.cam_x + CW + 40
         while self.si < len(sp) and sp[self.si][1] <= edge:
             kind, x, y, extra = sp[self.si]
@@ -396,6 +416,33 @@ class Game:
             p.out = True
 
     def respawn(self, p):
+        if self.vertical:
+            lv = self.lv
+            r0 = int(self.cam_y // TILE) + 2
+            sp = [s for s in levelgen.stands(lv, 2, lv.w - 2, r0, r0 + 11)]
+            if self.rise_on:                      # never respawn in the flood
+                dry = [s for s in sp if s[1] * TILE < self.rise_y - 70]
+                if not dry:
+                    top = int(self.rise_y // TILE)
+                    dry = [s for s in levelgen.stands(lv, 2, lv.w - 2, max(2, top - 16), top - 2)
+                           if s[1] * TILE < self.rise_y - 70]
+                sp = dry
+            if sp:
+                sp.sort(key=lambda s: s[1])
+                x, r, t = random.choice(sp[:8])
+                p.x, p.y = x * TILE + 16, r * TILE
+                if p.y < self.cam_y + 60:         # landed above the view: bring the camera along
+                    self.cam_y = max(0.0, p.y - CH * .6)
+            else:
+                p.x, p.y = CW / 2, self.cam_y + 40
+            p.vx = p.vy = 0
+            p.alive = True
+            p.armor = p.maxarmor
+            p.inv = 2.6
+            p.flash = 0
+            p.rider = None
+            self.sfx("respawn")
+            return
         x = self.cam_x + 150
         lv = self.lv
         col = int(x // TILE)
@@ -549,8 +596,17 @@ class Game:
             p.fire_anim = .12
             self.sfx(snd, .5)
         # hazards
-        if p.y > LIQUID_ROW * TILE + 8:
-            self.spark(p.x, LIQUID_ROW * TILE, BIOMES[self.biome]["liq"][0], 10)
+        if self.vertical:
+            if p.y - PH < self.cam_y + 6:                     # can't climb off the top of the screen
+                p.y = self.cam_y + 6 + PH
+                p.vy = max(0, p.vy)
+            if p.y > self.rise_y + 6 or p.y > self.cam_y + CH + 200:  # caught by the rising liquid
+                self.spark(p.x, self.rise_y, BIOMES[self.biome]["liq"][0], 10)
+                self.sfx("splash")
+                self.hurt_player(p, pit=True)
+                return
+        elif p.y > self.lv.liquid_row * TILE + 8:
+            self.spark(p.x, self.lv.liquid_row * TILE, BIOMES[self.biome]["liq"][0], 10)
             self.sfx("splash")
             self.hurt_player(p, pit=True)
             return
@@ -578,14 +634,27 @@ class Game:
         al = self.alive_players() or [p for p in self.players if not p.out]
         if self.state in ("boss", "warn", "clear") and self.cam_x >= self.max_cam - 2:
             return 40.0
+        if self.vertical:
+            return self.cam_y
         if not al:
             return self.cam_y
         ys = [p.y for p in al]
         ty = sum(ys) / len(ys) - CH * .62
-        return clamp(ty, 0, LEVEL_H * TILE - CH)
+        return clamp(ty, 0, self.max_cam_y)
 
     def update_camera(self, dt):
         al = self.alive_players()
+        if self.vertical and al and self.state in ("play", "intro"):
+            lead = min(p.y for p in al)
+            trail = max(p.y for p in al)
+            need = trail - CH + 90                                    # the partner stays on screen, even when they fall
+            want = max(lead - CH * .55, need, 0)                      # the leader sets the pace upward
+            if want < self.cam_y:
+                self.cam_y = max(want, self.cam_y - 340 * dt)
+            elif need > self.cam_y:
+                self.cam_y = min(need, self.cam_y + 1100 * dt)
+            self.cam_y = clamp(self.cam_y, 0, self.max_cam_y)
+            return
         if al and self.state in ("play", "intro"):
             lead = max(p.x for p in al)
             trail = min(p.x for p in al)
@@ -636,6 +705,15 @@ class Game:
                 self.state, self.st_t = "play", 0
         for L in self.lifts:
             L.update(dt)
+        if self.vertical and self.state == "play":
+            if not self.rise_on:
+                if any(p.alive and p.y < self.lv.h * TILE - 4 * TILE - 7 * TILE for p in self.players):
+                    self.rise_on = True
+                    self.rise_y = self.lv.h * TILE - 4 * TILE + 90.0
+                    self.banner = ("THE FLOOD IS RISING", 2.0)
+                    self.sfx("warning", .5)
+            else:
+                self.rise_y = max(self.rise_y - self.rise_speed * dt, 0.0)
         for i, p in enumerate(self.players):
             inp = inputs[i]
             if p.out and not p.alive and inp.get("firep") and self.try_join(i):
@@ -644,7 +722,16 @@ class Game:
         self.update_camera(dt)
         if self.state == "play":
             self.spawn_due()
-            if self.cam_x >= self.max_cam - 1:
+            if self.vertical:
+                al = self.alive_players()
+                if al and max(p.y for p in al) <= ARENA_ROW * TILE + 3:
+                    self.state, self.st_t = "warn", 0
+                    self.sfx("warning")
+                    for x in range(self.lv.w):                     # lock the entrance behind you
+                        if self.lv.tiles[ARENA_ROW][x] == ONEWAY:
+                            self.lv.tiles[ARENA_ROW][x] = SOLID
+                            self.tile_dirty.add((x, ARENA_ROW))
+            elif self.cam_x >= self.max_cam - 1:
                 al = self.alive_players()
                 if al and min(p.x for p in al) > self.lv.arena_x0 * TILE - 10:
                     self.state, self.st_t = "warn", 0
@@ -703,7 +790,7 @@ class Game:
                 else:
                     continue
             enemies.THINK[e.kind](self, e, dt)
-            if e.y > LIQUID_ROW * TILE + 40 or e.x < self.cam_x - 260:
+            if e.y > (self.cam_y + CH + 260 if self.vertical else self.lv.liquid_row * TILE + 40) or e.x < self.cam_x - 260:
                 e.dead = True
                 if hasattr(e, "parent"):
                     e.parent.kids = max(0, e.parent.kids - 1)
@@ -812,7 +899,7 @@ class Game:
                 it.vx = -it.vx
             if it.ground and it.vy == 0 and it.t < .6:
                 it.vy = -220
-            if it.x < self.cam_x - 40 or it.y > LIQUID_ROW * TILE + 60:
+            if it.x < self.cam_x - 40 or it.y > (self.cam_y + CH + 200 if self.vertical else self.lv.liquid_row * TILE + 60):
                 it.life = 0
             for p in self.players:
                 if p.alive and abs(p.x - it.x) < 20 and abs(p.cy - it.y) < 28:

@@ -29,6 +29,11 @@ HOW THE LEVELS ARE BUILT  (levelgen.py)
   so any random order is playable (test_bug_out.py runs a bot across generated levels to prove it).
   Then enemies/pods/carriers are scattered by the biome's enemy pool, and a one-screen boss arena closes the stage.
 
+  CLIMB stages: on the route screen some destinations are VERTICAL CLIMBS. The level is a one-screen-wide shaft of
+  stacked platform tiers (one-way, crumbling, lifts, spike patches; levelgen.generate_climb) with the boss arena at the top.
+  Once you leave the ground a FLOOD starts rising (it never catches you if you keep moving); falling follows the camera down.
+  The arena entrance locks behind you when the boss wakes. Each tier gap is kept inside one jump so any layout is clearable.
+
 ADDING THINGS
   New pattern:  add p_name() to levelgen.Gen and a row in Gen.PATTERNS (name, first stage, weight).
   New biome:    add an entry to defs.BIOMES (palette, background style, enemy pool, boss list).
