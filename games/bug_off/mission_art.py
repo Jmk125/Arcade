@@ -153,9 +153,11 @@ def box(s,x,y,c):
     d.rect(s,INK,(x-3,y-7,6,15))
     d.line(s,ICE,(x-10,y-6),(x+9,y-6),2)
 
+import field_art
+
 def operation(r,s,o,cx,cy,t):
     k = o.kind
-    if o.done and k not in ("bridge","district","heaters"):
+    if o.done:
         return
     x,y = o.x-cx,o.y-cy
     c = MISSIONS[k][2]
@@ -167,8 +169,14 @@ def operation(r,s,o,cx,cy,t):
         return
     if k in ("drill","rover"):
         if k=="rover":
-            d.line(s,STEEL,(x,y),(o.start[0]+210-cx,y),4)
-            d.circle(s,c,(o.start[0]+210-cx,y),18,3)
+            if o.path:
+                a,b=o.path[-1]
+                field_art.plate(s,a-cx,b-cy,84,61,STEEL)
+                label("GARAGE",a-cx,b-cy)
+                if o.index<len(o.path):
+                    a,b=o.path[min(len(o.path)-1,o.index+2)]
+                    d.line(s,c,(x,y),(a-cx,b-cy),2)
+
             for j in (-16,0,16):
                 d.circle(s,INK,(x+j,y+9),9)
                 d.circle(s,STEEL,(x+j,y+9),5)
@@ -181,7 +189,7 @@ def operation(r,s,o,cx,cy,t):
                 v = y-16+i*7
                 d.line(s,c,(x-8,v),(x+8,v+int(4*sin(16*t)) if o.active else v),5)
         label(("STAY NEAR" if k=="rover" and not any(math.dist((p.x,p.y),(o.x,o.y))<150 for p in o.g.alive_players())
-               else "%ds"%math.ceil(20-o.elapsed)) if o.active else k.upper(),x,y-10)
+               else "%d%%"%(100*o.index/len(o.path)) if k=="rover" else "%ds"%math.ceil(28-o.elapsed)) if o.active else k.upper(),x,y-10)
         bar(s,x,y-32,54,o.hp/100,OK)
         return
     if k=="recorder":
@@ -211,16 +219,10 @@ def operation(r,s,o,cx,cy,t):
             d.line(s,OK,(x-13,y-51),(x+13,y-51),5)
             d.circle(s,ICE,(x+40*sin(o.elapsed*2.4),y-51),4)
     elif k=="bridge":
-        d.rect(s,INK,(x-43,y-85,86,170))
-        for i in range(-3,4):
-            d.line(s,STEEL,(x-54,y+i*24),(x-42,y+i*24+5),6)
-            d.line(s,STEEL,(x+54,y+i*24),(x+42,y+i*24+5),6)
-        if o.done:
-            for i in range(-5,6):
-                d.rect(s,c,(x+10*i-4,y-23,8,46))
-        else:
-            label("CROSSING")
-            bar(s,x,y+21,52,o.progress[3],c)
+        field_art.gorge(s,x,y,1-o.timer/o.duration if o.phase=="finale" else 0)
+        label("CROSSING",x-145,y)
+        bar(s,x-145,y+21,52,o.progress[3],c)
+
     elif k=="temple":
         for i in range(4):
             d.rect(s,(142,92,59),(x-42+8*i,y+13-9*i,84-16*i,8))

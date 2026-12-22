@@ -70,11 +70,33 @@ class Operation:
         elif kind=="artillery":
             self.sites = [(x-106,y+50),(x+106,y+50)]
         elif kind=="rover":
-            self.x -= 210
+            self.path=None
+            self.index=0
+        elif kind=="bridge":
+            self.sites=[(x-226,y+168),(x-252,y-118),(x-155,y-259)]
         if kind not in ("eggs","specimen","rover","drill"):
             g.make_pack(x,y,min(7,2+g.level//2),320,spread=140)
 
+    def plan_route(self):
+        import campaign
+        self.path=campaign.route(self.g,self.start) or [self.start]
+
     def finish(self):
+        finales={"bridge":("BUILDING BRIDGE",8),"artillery":("INCOMING STRIKE",3),
+                 "pipeline":("PRESSURIZING",8),"breach":("CLEAR THE BREACH",5),
+                 "reactor":("DEFEND REACTOR",10),"dishes":("UPLINK",6),
+                 "specimen":("CONTAINMENT",6),"scientists":("SHUTTLE AWAY",4),
+                 "recorder":("DECRYPTING",5),"district":("RESTORING POWER",6),
+                 "temple":("OPENING VAULT",5),"vents":("PURGING VENTS",5)}
+        if self.kind in finales and self.phase!="finale" and not self.done:
+            title,self.timer=finales[self.kind]
+            self.phase="finale"
+            self.duration=self.timer
+            self.anchor={"bridge":(self.x-145,self.y),"recorder":self.g.ex,
+                         "scientists":self.g.ex}.get(self.kind,(self.x,self.y))
+            self.g.banner(title,2)
+            if self.timer>=6:self.g.spawn_wave(*self.anchor,5,210,295)
+            return
         if not self.done:
             self.done = True
             self.g.objective_done(self)
@@ -90,6 +112,8 @@ class Operation:
     def points(self):
         if self.done:
             return []
+        if self.phase=="finale":return [self.anchor]
+        if self.kind=="bridge" and not self.remaining():return [(self.x-145,self.y)]
         if self.parts:
             return [(e.x,e.y) for e in self.parts if not e.dead]
         if self.kind=="scientists":
@@ -107,6 +131,7 @@ class Operation:
         if self.done:
             return "DONE"
         k = self.kind
+        if self.phase=="finale":return f"{math.ceil(self.timer)}s"
         if k in ("rover","drill"):
             return f"{int(self.hp)} HP" if self.active else "START"
         if k=="specimen":
@@ -127,7 +152,7 @@ class Operation:
         return self.parts[0].hp<=self.parts[0].mhp*.3
 
     def targets(self):
-        if self.done or self.kind in ("eggs","roots") or self.phase=="fuse":
+        if self.done or self.kind in ("eggs","roots") or self.phase in ("fuse","finale"):
             return []
         if self.kind=="specimen":
             return self.points() if self.weakened() else []
@@ -181,7 +206,8 @@ class Operation:
         g.sfx("beep",.8)
         if k in ("rover","drill"):
             self.active = True
-            self.elapsed = self.wave = 0.
+            self.wave = 0.
+            if k=="rover" and self.path is None:self.plan_route()
             g.banner("PROTECT THE "+k.upper()+"!",1.6)
             return
         if k=="recorder":
@@ -196,6 +222,7 @@ class Operation:
             g.popup("FOLLOWING",*pt)
             return
         if k=="specimen":
+            self.x,self.y=pt
             self.parts[0].dead = True
             self.finish()
             return
@@ -204,7 +231,7 @@ class Operation:
                 if not self.aimed():
                     g.popup("MISSED - TRY AGAIN",self.x,self.y)
                     return
-                g.explode(self.x,self.y-180,92,200,True,pi=p.i,safe=True)
+                self.gunner=p.i
             self.finish()
             return
         if k=="dishes":
@@ -241,7 +268,23 @@ class Operation:
         if self.kind=="drill" or close:
             self.elapsed += dt
         if self.kind=="rover":
-            self.x = self.start[0]-210+min(420,22*self.elapsed)
+            if close:
+                travel=dt*92
+                while travel>0 and self.index<len(self.path):
+                    x,y=self.path[self.index]
+                    d=math.hypot(x-self.x,y-self.y)
+                    if d>travel:
+                        self.x+=(x-self.x)*travel/d
+                        self.y+=(y-self.y)*travel/d
+                        break
+                    self.x,self.y=x,y
+                    self.index+=1
+                    travel-=d
+                    if self.index in (len(self.path)//3,2*len(self.path)//3):
+                        self.active=False
+                        g.spawn_wave(x,y,4,160,230)
+                        g.banner("AMBUSH - RESTART ROVER")
+                        return
         self.wave -= dt
         if self.wave<=0:
             self.wave = 4.2
@@ -251,16 +294,27 @@ class Operation:
                 self.hp -= 10*dt
         if self.hp<=0:
             self.hp,self.elapsed,self.active = 100,0,False
-            if self.kind=="rover":
-                self.x = self.start[0]-210
             g.banner("OFFLINE - RESTART "+self.kind.upper())
-        elif self.elapsed>=20:
+        elif self.kind=="drill" and self.elapsed>=28 or self.kind=="rover" and self.index>=len(self.path):
             self.finish()
+        elif self.kind=="drill" and self.elapsed>=14 and self.phase=="waiting":
+            self.phase="deep"
+            self.active=False
+            g.banner("HARD ROCK - RESTART DRILL")
 
     def update(self,dt):
         if self.done:
             return
         g,k = self.g,self.kind
+        if self.phase=="finale":
+            if self.duration<6 or any(near(p,self.anchor,185) for p in g.alive_players()):
+                self.timer-=dt
+            if self.timer<=0:
+                if k=="artillery":g.explode(self.x,self.y-180,162,280,True,pi=self.gunner,safe=True)
+                if k=="breach":
+                    for pt in self.sites:g.explode(*pt,105,220,safe=True)
+                self.finish()
+            return
         self.wave -= dt if k not in ("drill","rover") else 0
         if k in ("drill","rover"):
             self.protect(dt)

@@ -64,6 +64,37 @@ def solve(academy):
         for _ in range(30):
             academy.update(.05,{})
     k = o.kind
+    if k in drills.lab.LESSONS:
+        b=o.board
+        if k in drills.lab.PICK:
+            for _ in range(b.rounds):
+                fire("ulrd"[b.choices.index(b.answer)])
+                wait()
+                fire("r")
+            return
+        if k in drills.lab.SELECT:
+            idx=[b.answer] if k=="diagnose" else b.answer
+            for i in idx:
+                while b.cursor!=i:move("r")
+                fire("d")
+        elif k in ("triangulate","shadow"):
+            for i,d in enumerate("rd"):
+                for _ in range(9):
+                    if b.values[i]==b.answer[i]:break
+                    move(d)
+        elif k=="trajectory":
+            for _ in range(100):
+                if b.values==b.answer:break
+                move("r" if b.values[0]<b.answer[0] else "l")
+        else:
+            for i,val in enumerate(b.answer):
+                for _ in b.options[i]:
+                    if b.values[i]==val:break
+                    move("u")
+                move("r")
+        fire("r")
+        wait()
+        return
     if k=="hack":
         for d in o.seq:
             fire(d)

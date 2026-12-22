@@ -1,6 +1,7 @@
 """Pixel panels for the field exercises, in a 420 x 540 player viewport."""
 import pygame
 import drills
+import lab_art
 
 INK = (6,10,18)
 CELL = (21,32,52)
@@ -15,12 +16,15 @@ PINK = (255,110,202)
 COLORS = dict(zip(drills.CATALOG,(GOLD,OK,BLUE,(78,244,216),PINK,(255,156,84),
                                   BAD,(241,183,109),(120,191,255),(208,143,255),
                                   BLUE,OK,GOLD)))
+COLORS.update({k:(BLUE,GOLD,PINK,OK)[i%4] for i,k in enumerate(drills.lab.LESSONS)})
 d = pygame.draw
 
 
 def panel(renderer,surf,o,t):
     b = o.board
     k = b.kind
+    if k in drills.lab.LESSONS:
+        return lab_art.panel(renderer,surf,b,t)
     col = COLORS[k]
 
     def label(text,y,color=WHITE,size=8,x=210):

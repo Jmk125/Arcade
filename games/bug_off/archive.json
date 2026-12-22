@@ -1,0 +1,1202 @@
+[
+  {
+    "category": "History",
+    "question": "Who was the second U.S. president?",
+    "choices": [
+      "Thomas Jefferson",
+      "John Adams",
+      "James Madison",
+      "James Monroe"
+    ],
+    "answer": "John Adams",
+    "explanation": "Adams served between Washington and Jefferson."
+  },
+  {
+    "category": "History",
+    "question": "Which civilization built Machu Picchu?",
+    "choices": [
+      "Aztec",
+      "Inca",
+      "Maya",
+      "Roman"
+    ],
+    "answer": "Inca",
+    "explanation": "The Inca built it high in the Andes in Peru."
+  },
+  {
+    "category": "History",
+    "question": "Which ancient people built the pyramids at Giza?",
+    "choices": [
+      "Romans",
+      "Vikings",
+      "Egyptians",
+      "Persians"
+    ],
+    "answer": "Egyptians",
+    "explanation": "Giza stands near the Nile in Egypt."
+  },
+  {
+    "category": "History",
+    "question": "What year did humans first walk on the Moon?",
+    "choices": [
+      "1959",
+      "1969",
+      "1975",
+      "1981"
+    ],
+    "answer": "1969",
+    "explanation": "Apollo 11 landed in July 1969."
+  },
+  {
+    "category": "History",
+    "question": "Which Underground Railroad conductor was nicknamed Moses?",
+    "choices": [
+      "Harriet Tubman",
+      "Rosa Parks",
+      "Clara Barton",
+      "Amelia Earhart"
+    ],
+    "answer": "Harriet Tubman",
+    "explanation": "Tubman returned repeatedly to guide people to freedom."
+  },
+  {
+    "category": "History",
+    "question": "Which city was buried by Vesuvius in AD 79?",
+    "choices": [
+      "Athens",
+      "Pompeii",
+      "Sparta",
+      "Paris"
+    ],
+    "answer": "Pompeii",
+    "explanation": "Volcanic material preserved streets and buildings."
+  },
+  {
+    "category": "History",
+    "question": "Where did the ancient Olympic Games begin?",
+    "choices": [
+      "Egypt",
+      "India",
+      "Italy",
+      "Greece"
+    ],
+    "answer": "Greece",
+    "explanation": "Athletes competed at Olympia."
+  },
+  {
+    "category": "History",
+    "question": "Which document begins with We the People in the U.S.?",
+    "choices": [
+      "Bill of Rights",
+      "Mayflower Compact",
+      "Gettysburg Address",
+      "Constitution"
+    ],
+    "answer": "Constitution",
+    "explanation": "These words open the Constitution's preamble."
+  },
+  {
+    "category": "History",
+    "question": "What did the Silk Road connect?",
+    "choices": [
+      "Moon bases",
+      "Polar research sites",
+      "Atlantic islands only",
+      "Trading regions"
+    ],
+    "answer": "Trading regions",
+    "explanation": "It was a network of trade routes across Eurasia."
+  },
+  {
+    "category": "History",
+    "question": "Who wrote the Declaration of Independence's first draft?",
+    "choices": [
+      "George Washington",
+      "Abraham Lincoln",
+      "Thomas Jefferson",
+      "Paul Revere"
+    ],
+    "answer": "Thomas Jefferson",
+    "explanation": "A committee chose Jefferson to draft the text."
+  },
+  {
+    "category": "Geography",
+    "question": "Which is Earth's largest ocean?",
+    "choices": [
+      "Atlantic",
+      "Pacific",
+      "Indian",
+      "Arctic"
+    ],
+    "answer": "Pacific",
+    "explanation": "The Pacific spans Asia, Australia and the Americas."
+  },
+  {
+    "category": "Geography",
+    "question": "What is the capital of Japan?",
+    "choices": [
+      "Tokyo",
+      "Kyoto",
+      "Seoul",
+      "Osaka"
+    ],
+    "answer": "Tokyo",
+    "explanation": "Kyoto was once the imperial capital."
+  },
+  {
+    "category": "Geography",
+    "question": "Which continent contains the Sahara?",
+    "choices": [
+      "Asia",
+      "Africa",
+      "Europe",
+      "South America"
+    ],
+    "answer": "Africa",
+    "explanation": "The Sahara stretches across northern Africa."
+  },
+  {
+    "category": "Geography",
+    "question": "Which imaginary line divides Earth into north and south?",
+    "choices": [
+      "Prime meridian",
+      "Arctic Circle",
+      "Equator",
+      "Date line"
+    ],
+    "answer": "Equator",
+    "explanation": "The equator is zero degrees latitude."
+  },
+  {
+    "category": "Geography",
+    "question": "Which country has a maple leaf on its flag?",
+    "choices": [
+      "Brazil",
+      "Italy",
+      "Canada",
+      "Australia"
+    ],
+    "answer": "Canada",
+    "explanation": "A red maple leaf sits in the center."
+  },
+  {
+    "category": "Geography",
+    "question": "Which mountain range runs along western South America?",
+    "choices": [
+      "Alps",
+      "Rockies",
+      "Andes",
+      "Himalayas"
+    ],
+    "answer": "Andes",
+    "explanation": "The Andes follow the Pacific side of the continent."
+  },
+  {
+    "category": "Geography",
+    "question": "What is the capital of Australia?",
+    "choices": [
+      "Sydney",
+      "Canberra",
+      "Melbourne",
+      "Perth"
+    ],
+    "answer": "Canberra",
+    "explanation": "Canberra is inland between Sydney and Melbourne."
+  },
+  {
+    "category": "Geography",
+    "question": "Which continent surrounds the South Pole?",
+    "choices": [
+      "Australia",
+      "Africa",
+      "Antarctica",
+      "Asia"
+    ],
+    "answer": "Antarctica",
+    "explanation": "The North Pole lies in an ocean instead."
+  },
+  {
+    "category": "Geography",
+    "question": "What do contour lines on a topographic map connect?",
+    "choices": [
+      "Equal distances",
+      "Equal elevations",
+      "National borders",
+      "River mouths"
+    ],
+    "answer": "Equal elevations",
+    "explanation": "Closely spaced contours show a steep slope."
+  },
+  {
+    "category": "Geography",
+    "question": "Which body of water separates Europe and Africa at Gibraltar?",
+    "choices": [
+      "Red Sea",
+      "Strait of Gibraltar",
+      "Black Sea",
+      "English Channel"
+    ],
+    "answer": "Strait of Gibraltar",
+    "explanation": "This narrow passage links the Atlantic and Mediterranean."
+  },
+  {
+    "category": "Space",
+    "question": "Which planet is closest to the Sun?",
+    "choices": [
+      "Venus",
+      "Mars",
+      "Mercury",
+      "Earth"
+    ],
+    "answer": "Mercury",
+    "explanation": "Mercury also has the shortest year."
+  },
+  {
+    "category": "Space",
+    "question": "Which planet is the largest in our solar system?",
+    "choices": [
+      "Saturn",
+      "Neptune",
+      "Earth",
+      "Jupiter"
+    ],
+    "answer": "Jupiter",
+    "explanation": "Jupiter is a gas giant."
+  },
+  {
+    "category": "Space",
+    "question": "What is a light-year a unit of?",
+    "choices": [
+      "Time",
+      "Brightness",
+      "Mass",
+      "Distance"
+    ],
+    "answer": "Distance",
+    "explanation": "It is how far light travels in a year."
+  },
+  {
+    "category": "Space",
+    "question": "What keeps the Moon in orbit around Earth?",
+    "choices": [
+      "Wind",
+      "Gravity",
+      "Friction",
+      "Sound"
+    ],
+    "answer": "Gravity",
+    "explanation": "Gravity continuously bends the Moon's path."
+  },
+  {
+    "category": "Space",
+    "question": "Which galaxy contains our solar system?",
+    "choices": [
+      "Andromeda",
+      "Whirlpool",
+      "Sombrero",
+      "Milky Way"
+    ],
+    "answer": "Milky Way",
+    "explanation": "Our Sun is one of the Milky Way's many stars."
+  },
+  {
+    "category": "Space",
+    "question": "What is the Sun mostly made of by mass?",
+    "choices": [
+      "Hydrogen",
+      "Iron",
+      "Oxygen",
+      "Carbon"
+    ],
+    "answer": "Hydrogen",
+    "explanation": "Fusion in the core turns hydrogen into helium."
+  },
+  {
+    "category": "Space",
+    "question": "Which planet is famous for its Great Red Spot?",
+    "choices": [
+      "Mars",
+      "Jupiter",
+      "Venus",
+      "Uranus"
+    ],
+    "answer": "Jupiter",
+    "explanation": "The spot is a giant storm."
+  },
+  {
+    "category": "Space",
+    "question": "Why does the Moon appear bright?",
+    "choices": [
+      "Its own fusion",
+      "City lights",
+      "Reflected sunlight",
+      "Lightning"
+    ],
+    "answer": "Reflected sunlight",
+    "explanation": "Its surface reflects sunlight toward us."
+  },
+  {
+    "category": "Space",
+    "question": "Which two planets border the main asteroid belt?",
+    "choices": [
+      "Earth and Mars",
+      "Venus and Earth",
+      "Mars and Jupiter",
+      "Saturn and Uranus"
+    ],
+    "answer": "Mars and Jupiter",
+    "explanation": "Most main-belt asteroids orbit between them."
+  },
+  {
+    "category": "Space",
+    "question": "What causes Earth's seasons?",
+    "choices": [
+      "Axial tilt",
+      "Changing Moon phases",
+      "Solar eclipses",
+      "Ocean tides"
+    ],
+    "answer": "Axial tilt",
+    "explanation": "Tilt changes the sunlight angle and day length."
+  },
+  {
+    "category": "Life Science",
+    "question": "Which organ pumps blood around your body?",
+    "choices": [
+      "Liver",
+      "Stomach",
+      "Kidney",
+      "Heart"
+    ],
+    "answer": "Heart",
+    "explanation": "The heart is a muscle that pumps blood."
+  },
+  {
+    "category": "Life Science",
+    "question": "What process lets plants use light to make sugars?",
+    "choices": [
+      "Condensation",
+      "Erosion",
+      "Digestion",
+      "Photosynthesis"
+    ],
+    "answer": "Photosynthesis",
+    "explanation": "Plants use light, water and carbon dioxide."
+  },
+  {
+    "category": "Life Science",
+    "question": "What molecule stores genetic instructions in cells?",
+    "choices": [
+      "DNA",
+      "Water",
+      "Salt",
+      "Glucose"
+    ],
+    "answer": "DNA",
+    "explanation": "DNA stores information in a sequence of bases."
+  },
+  {
+    "category": "Life Science",
+    "question": "How many legs does an adult insect normally have?",
+    "choices": [
+      "Six",
+      "Four",
+      "Eight",
+      "Ten"
+    ],
+    "answer": "Six",
+    "explanation": "Insects have three pairs of legs."
+  },
+  {
+    "category": "Life Science",
+    "question": "What kind of animal is a dolphin?",
+    "choices": [
+      "Mammal",
+      "Fish",
+      "Reptile",
+      "Amphibian"
+    ],
+    "answer": "Mammal",
+    "explanation": "Dolphins breathe air and nurse their young."
+  },
+  {
+    "category": "Life Science",
+    "question": "Which plant part usually absorbs water from soil?",
+    "choices": [
+      "Roots",
+      "Flowers",
+      "Fruit",
+      "Seeds"
+    ],
+    "answer": "Roots",
+    "explanation": "Tiny root hairs increase the absorbing area."
+  },
+  {
+    "category": "Life Science",
+    "question": "What is a young frog called after hatching?",
+    "choices": [
+      "Tadpole",
+      "Calf",
+      "Chick",
+      "Cub"
+    ],
+    "answer": "Tadpole",
+    "explanation": "Tadpoles change shape during metamorphosis."
+  },
+  {
+    "category": "Life Science",
+    "question": "Which blood cells carry most of the oxygen?",
+    "choices": [
+      "White blood cells",
+      "Platelets",
+      "Red blood cells",
+      "Nerve cells"
+    ],
+    "answer": "Red blood cells",
+    "explanation": "Hemoglobin in red blood cells binds oxygen."
+  },
+  {
+    "category": "Life Science",
+    "question": "What do bees transfer to help flowers make seeds?",
+    "choices": [
+      "Pollen",
+      "Bark",
+      "Soil",
+      "Roots"
+    ],
+    "answer": "Pollen",
+    "explanation": "Moving pollen between flowers helps pollination."
+  },
+  {
+    "category": "Life Science",
+    "question": "Which group includes mushrooms?",
+    "choices": [
+      "Plants",
+      "Fungi",
+      "Reptiles",
+      "Bacteria"
+    ],
+    "answer": "Fungi",
+    "explanation": "Fungi absorb nutrients from their surroundings."
+  },
+  {
+    "category": "Earth Science",
+    "question": "What is molten rock called below Earth's surface?",
+    "choices": [
+      "Lava",
+      "Granite",
+      "Ash",
+      "Magma"
+    ],
+    "answer": "Magma",
+    "explanation": "At the surface it is called lava."
+  },
+  {
+    "category": "Earth Science",
+    "question": "What instrument measures air pressure?",
+    "choices": [
+      "Thermometer",
+      "Compass",
+      "Ruler",
+      "Barometer"
+    ],
+    "answer": "Barometer",
+    "explanation": "Changes in pressure help forecast weather."
+  },
+  {
+    "category": "Earth Science",
+    "question": "What is water vapor turning into liquid called?",
+    "choices": [
+      "Evaporation",
+      "Condensation",
+      "Melting",
+      "Freezing"
+    ],
+    "answer": "Condensation",
+    "explanation": "This is how droplets form on a cold glass."
+  },
+  {
+    "category": "Earth Science",
+    "question": "What causes most ocean tides on Earth?",
+    "choices": [
+      "The Moon's gravity",
+      "Rain",
+      "Ocean waves",
+      "Earth's heat"
+    ],
+    "answer": "The Moon's gravity",
+    "explanation": "The Sun also contributes to tides."
+  },
+  {
+    "category": "Earth Science",
+    "question": "What type of rock forms when lava cools?",
+    "choices": [
+      "Sedimentary",
+      "Metamorphic",
+      "Limestone",
+      "Igneous"
+    ],
+    "answer": "Igneous",
+    "explanation": "Igneous rocks solidify from molten material."
+  },
+  {
+    "category": "Earth Science",
+    "question": "What is the outermost solid layer of Earth called?",
+    "choices": [
+      "Mantle",
+      "Outer core",
+      "Crust",
+      "Inner core"
+    ],
+    "answer": "Crust",
+    "explanation": "The thin crust lies above the mantle."
+  },
+  {
+    "category": "Earth Science",
+    "question": "Which gas makes up most of Earth's atmosphere?",
+    "choices": [
+      "Oxygen",
+      "Carbon dioxide",
+      "Nitrogen",
+      "Hydrogen"
+    ],
+    "answer": "Nitrogen",
+    "explanation": "About 78 percent of dry air is nitrogen."
+  },
+  {
+    "category": "Earth Science",
+    "question": "Which renewable energy source uses moving air?",
+    "choices": [
+      "Solar",
+      "Geothermal",
+      "Wind",
+      "Tidal"
+    ],
+    "answer": "Wind",
+    "explanation": "Moving air turns turbine blades."
+  },
+  {
+    "category": "Earth Science",
+    "question": "What is the movement of weathered sediment called?",
+    "choices": [
+      "Condensation",
+      "Fusion",
+      "Crystallization",
+      "Erosion"
+    ],
+    "answer": "Erosion",
+    "explanation": "Water, wind and ice can transport sediment."
+  },
+  {
+    "category": "Earth Science",
+    "question": "What does a seismometer detect?",
+    "choices": [
+      "Air humidity",
+      "Sunlight",
+      "Rainfall",
+      "Ground motion"
+    ],
+    "answer": "Ground motion",
+    "explanation": "It records vibrations such as earthquake waves."
+  },
+  {
+    "category": "Physics",
+    "question": "Which is fastest in a vacuum?",
+    "choices": [
+      "Light",
+      "A jet",
+      "A thrown ball",
+      "A train"
+    ],
+    "answer": "Light",
+    "explanation": "Light travels about 300,000 kilometers per second."
+  },
+  {
+    "category": "Physics",
+    "question": "What force opposes sliding between surfaces?",
+    "choices": [
+      "Gravity",
+      "Buoyancy",
+      "Friction",
+      "Magnetism"
+    ],
+    "answer": "Friction",
+    "explanation": "Friction acts against relative sliding."
+  },
+  {
+    "category": "Physics",
+    "question": "Which unit measures force?",
+    "choices": [
+      "Newton",
+      "Watt",
+      "Volt",
+      "Liter"
+    ],
+    "answer": "Newton",
+    "explanation": "One newton accelerates one kilogram at one meter per second squared."
+  },
+  {
+    "category": "Physics",
+    "question": "What happens to sound in a perfect vacuum?",
+    "choices": [
+      "It gets louder",
+      "It speeds up",
+      "It cannot travel",
+      "It changes color"
+    ],
+    "answer": "It cannot travel",
+    "explanation": "Sound needs a material to carry vibrations."
+  },
+  {
+    "category": "Physics",
+    "question": "What does a prism separate white light into?",
+    "choices": [
+      "Atoms",
+      "Sound waves",
+      "Magnets",
+      "Colors"
+    ],
+    "answer": "Colors",
+    "explanation": "Different wavelengths bend by different amounts."
+  },
+  {
+    "category": "Physics",
+    "question": "Which energy does a moving rover have because it moves?",
+    "choices": [
+      "Chemical",
+      "Nuclear",
+      "Elastic",
+      "Kinetic"
+    ],
+    "answer": "Kinetic",
+    "explanation": "Kinetic energy increases with speed."
+  },
+  {
+    "category": "Physics",
+    "question": "Which object stores elastic potential energy?",
+    "choices": [
+      "Rolling wheel",
+      "Burning candle",
+      "Stretched spring",
+      "Glowing LED"
+    ],
+    "answer": "Stretched spring",
+    "explanation": "A stretched spring can release energy as it returns."
+  },
+  {
+    "category": "Physics",
+    "question": "What is the bouncing of light off a mirror called?",
+    "choices": [
+      "Reflection",
+      "Refraction",
+      "Absorption",
+      "Evaporation"
+    ],
+    "answer": "Reflection",
+    "explanation": "The incoming and outgoing angles match."
+  },
+  {
+    "category": "Physics",
+    "question": "What property measures mass per unit volume?",
+    "choices": [
+      "Density",
+      "Speed",
+      "Temperature",
+      "Power"
+    ],
+    "answer": "Density",
+    "explanation": "Divide mass by volume to find density."
+  },
+  {
+    "category": "Physics",
+    "question": "Which unit measures power?",
+    "choices": [
+      "Joule",
+      "Watt",
+      "Meter",
+      "Kilogram"
+    ],
+    "answer": "Watt",
+    "explanation": "One watt is one joule of energy per second."
+  },
+  {
+    "category": "Chemistry",
+    "question": "What is the chemical symbol for gold?",
+    "choices": [
+      "Ag",
+      "Au",
+      "Fe",
+      "Go"
+    ],
+    "answer": "Au",
+    "explanation": "Au comes from the Latin word aurum."
+  },
+  {
+    "category": "Chemistry",
+    "question": "How many hydrogen atoms are in one water molecule?",
+    "choices": [
+      "Two",
+      "One",
+      "Three",
+      "Four"
+    ],
+    "answer": "Two",
+    "explanation": "The 2 in H2O counts hydrogen atoms."
+  },
+  {
+    "category": "Chemistry",
+    "question": "Which particle has a negative electric charge?",
+    "choices": [
+      "Proton",
+      "Electron",
+      "Neutron",
+      "Photon"
+    ],
+    "answer": "Electron",
+    "explanation": "Protons are positive and neutrons are neutral."
+  },
+  {
+    "category": "Chemistry",
+    "question": "Which element has atomic number one?",
+    "choices": [
+      "Oxygen",
+      "Hydrogen",
+      "Helium",
+      "Carbon"
+    ],
+    "answer": "Hydrogen",
+    "explanation": "Atomic number counts protons."
+  },
+  {
+    "category": "Chemistry",
+    "question": "Which gas is lighter than air?",
+    "choices": [
+      "Helium",
+      "Oxygen",
+      "Carbon dioxide",
+      "Argon"
+    ],
+    "answer": "Helium",
+    "explanation": "Helium is less dense than air."
+  },
+  {
+    "category": "Chemistry",
+    "question": "What does a pH of 3 indicate in water?",
+    "choices": [
+      "Acidic",
+      "Neutral",
+      "Basic",
+      "Always frozen"
+    ],
+    "answer": "Acidic",
+    "explanation": "A pH below 7 is acidic at room temperature."
+  },
+  {
+    "category": "Chemistry",
+    "question": "Which metal is liquid at ordinary room temperature?",
+    "choices": [
+      "Iron",
+      "Copper",
+      "Aluminum",
+      "Mercury"
+    ],
+    "answer": "Mercury",
+    "explanation": "Mercury melts far below room temperature."
+  },
+  {
+    "category": "Chemistry",
+    "question": "What is the chemical symbol for iron?",
+    "choices": [
+      "Ir",
+      "Fe",
+      "In",
+      "I"
+    ],
+    "answer": "Fe",
+    "explanation": "Fe comes from the Latin word ferrum."
+  },
+  {
+    "category": "Chemistry",
+    "question": "What are diamonds made of?",
+    "choices": [
+      "Carbon",
+      "Silver",
+      "Quartz",
+      "Calcium"
+    ],
+    "answer": "Carbon",
+    "explanation": "Carbon atoms form a strong crystal lattice."
+  },
+  {
+    "category": "Chemistry",
+    "question": "What happens when ice melts into water?",
+    "choices": [
+      "Nuclear reaction",
+      "Combustion",
+      "Physical change",
+      "Rusting"
+    ],
+    "answer": "Physical change",
+    "explanation": "The molecules are still H2O."
+  },
+  {
+    "category": "Engineering",
+    "question": "Which simple machine is a ramp?",
+    "choices": [
+      "Pulley",
+      "Lever",
+      "Inclined plane",
+      "Wheel and axle"
+    ],
+    "answer": "Inclined plane",
+    "explanation": "A longer ramp reduces the force needed to lift a load."
+  },
+  {
+    "category": "Engineering",
+    "question": "Which shape keeps its angles fixed with three rigid sides?",
+    "choices": [
+      "Square",
+      "Triangle",
+      "Pentagon",
+      "Hexagon"
+    ],
+    "answer": "Triangle",
+    "explanation": "Triangles help stiffen bridge trusses."
+  },
+  {
+    "category": "Engineering",
+    "question": "What is a lever's pivot point called?",
+    "choices": [
+      "Piston",
+      "Axle bearing",
+      "Rotor",
+      "Fulcrum"
+    ],
+    "answer": "Fulcrum",
+    "explanation": "The lever rotates around the fulcrum."
+  },
+  {
+    "category": "Engineering",
+    "question": "Two touching external gears turn in which directions?",
+    "choices": [
+      "The same",
+      "Both clockwise",
+      "Neither moves",
+      "Opposite"
+    ],
+    "answer": "Opposite",
+    "explanation": "Each gear pushes the other's teeth past the contact point."
+  },
+  {
+    "category": "Engineering",
+    "question": "Which material is normally used to insulate a wire?",
+    "choices": [
+      "Copper",
+      "Rubber",
+      "Silver",
+      "Aluminum"
+    ],
+    "answer": "Rubber",
+    "explanation": "Rubber resists the flow of electric current."
+  },
+  {
+    "category": "Engineering",
+    "question": "Which device converts electrical energy into rotation?",
+    "choices": [
+      "Solar panel",
+      "Battery",
+      "Microphone",
+      "Electric motor"
+    ],
+    "answer": "Electric motor",
+    "explanation": "The motor turns a shaft using magnetic forces."
+  },
+  {
+    "category": "Engineering",
+    "question": "What do ball bearings reduce in a spinning axle?",
+    "choices": [
+      "Voltage",
+      "Mass",
+      "Friction",
+      "Gravity"
+    ],
+    "answer": "Friction",
+    "explanation": "Rolling contact reduces sliding."
+  },
+  {
+    "category": "Engineering",
+    "question": "What does a fuse interrupt when current gets too high?",
+    "choices": [
+      "Gravity",
+      "The clock",
+      "Magnetic north",
+      "The circuit"
+    ],
+    "answer": "The circuit",
+    "explanation": "Its thin element melts and opens the circuit."
+  },
+  {
+    "category": "Engineering",
+    "question": "Which stress pulls a cable apart?",
+    "choices": [
+      "Compression",
+      "Tension",
+      "Pressure",
+      "Buoyancy"
+    ],
+    "answer": "Tension",
+    "explanation": "Tension stretches a material."
+  },
+  {
+    "category": "Engineering",
+    "question": "Which tool measures a shaft's diameter precisely?",
+    "choices": [
+      "Compass",
+      "Level",
+      "Calipers",
+      "Protractor"
+    ],
+    "answer": "Calipers",
+    "explanation": "The jaws measure the distance across the shaft."
+  },
+  {
+    "category": "Math",
+    "question": "What is three quarters of 20?",
+    "choices": [
+      "12",
+      "16",
+      "18",
+      "15"
+    ],
+    "answer": "15",
+    "explanation": "Divide by four and multiply by three."
+  },
+  {
+    "category": "Math",
+    "question": "A square has side length 6. What is its area?",
+    "choices": [
+      "36",
+      "12",
+      "24",
+      "18"
+    ],
+    "answer": "36",
+    "explanation": "Multiply length by width."
+  },
+  {
+    "category": "Math",
+    "question": "What is the sum of a triangle's angles on a flat map?",
+    "choices": [
+      "90 degrees",
+      "270 degrees",
+      "360 degrees",
+      "180 degrees"
+    ],
+    "answer": "180 degrees",
+    "explanation": "The angles together form a straight angle."
+  },
+  {
+    "category": "Math",
+    "question": "How many minutes are in 2.5 hours?",
+    "choices": [
+      "150",
+      "125",
+      "120",
+      "180"
+    ],
+    "answer": "150",
+    "explanation": "Two hours plus half an hour is 120 plus 30 minutes."
+  },
+  {
+    "category": "Math",
+    "question": "Which number is prime?",
+    "choices": [
+      "29",
+      "21",
+      "27",
+      "33"
+    ],
+    "answer": "29",
+    "explanation": "Only 1 and 29 divide 29 evenly."
+  },
+  {
+    "category": "Math",
+    "question": "What is 15 percent of 200?",
+    "choices": [
+      "15",
+      "20",
+      "30",
+      "45"
+    ],
+    "answer": "30",
+    "explanation": "Ten percent is 20 and five percent is 10."
+  },
+  {
+    "category": "Math",
+    "question": "Which fraction equals 0.625?",
+    "choices": [
+      "3/4",
+      "5/8",
+      "1/2",
+      "2/5"
+    ],
+    "answer": "5/8",
+    "explanation": "Dividing five by eight gives 0.625."
+  },
+  {
+    "category": "Math",
+    "question": "A rover travels 60 km in 3 hours. Its average speed is what?",
+    "choices": [
+      "15 km/h",
+      "20 km/h",
+      "30 km/h",
+      "180 km/h"
+    ],
+    "answer": "20 km/h",
+    "explanation": "Divide distance by time."
+  },
+  {
+    "category": "Math",
+    "question": "What is the median of 2, 4, 9, 12 and 20?",
+    "choices": [
+      "4",
+      "12",
+      "10",
+      "9"
+    ],
+    "answer": "9",
+    "explanation": "The median is the middle value in the sorted list."
+  },
+  {
+    "category": "Math",
+    "question": "What is the probability of rolling a 6 on a fair six-sided die?",
+    "choices": [
+      "1/2",
+      "1/3",
+      "5/6",
+      "1/6"
+    ],
+    "answer": "1/6",
+    "explanation": "Only one of six equally likely results is a 6."
+  },
+  {
+    "category": "Computing and Language",
+    "question": "How many bits make a byte on a Raspberry Pi?",
+    "choices": [
+      "8",
+      "2",
+      "4",
+      "16"
+    ],
+    "answer": "8",
+    "explanation": "Eight bits allow 256 different values."
+  },
+  {
+    "category": "Computing and Language",
+    "question": "What does the B in USB stand for?",
+    "choices": [
+      "Bus",
+      "Binary",
+      "Board",
+      "Battery"
+    ],
+    "answer": "Bus",
+    "explanation": "USB stands for Universal Serial Bus."
+  },
+  {
+    "category": "Computing and Language",
+    "question": "Which part of a computer is its working memory?",
+    "choices": [
+      "RAM",
+      "Keyboard",
+      "Monitor",
+      "Speaker"
+    ],
+    "answer": "RAM",
+    "explanation": "RAM holds data that running programs use."
+  },
+  {
+    "category": "Computing and Language",
+    "question": "What is a repeated set of programming instructions called?",
+    "choices": [
+      "Pixel",
+      "Folder",
+      "Loop",
+      "Port"
+    ],
+    "answer": "Loop",
+    "explanation": "A loop runs instructions multiple times."
+  },
+  {
+    "category": "Computing and Language",
+    "question": "Which file format stores a lossless image?",
+    "choices": [
+      "PNG",
+      "MP3",
+      "WAV",
+      "TXT"
+    ],
+    "answer": "PNG",
+    "explanation": "PNG preserves pixel data when saving."
+  },
+  {
+    "category": "Computing and Language",
+    "question": "Which word means the opposite of scarce?",
+    "choices": [
+      "Rare",
+      "Abundant",
+      "Limited",
+      "Sparse"
+    ],
+    "answer": "Abundant",
+    "explanation": "Abundant means available in large quantities."
+  },
+  {
+    "category": "Computing and Language",
+    "question": "Which word is a verb in The rover moves quickly?",
+    "choices": [
+      "Rover",
+      "Quickly",
+      "The",
+      "Moves"
+    ],
+    "answer": "Moves",
+    "explanation": "A verb can describe an action."
+  },
+  {
+    "category": "Computing and Language",
+    "question": "Which prefix means one thousand in metric units?",
+    "choices": [
+      "Centi",
+      "Milli",
+      "Kilo",
+      "Micro"
+    ],
+    "answer": "Kilo",
+    "explanation": "One kilometer is one thousand meters."
+  },
+  {
+    "category": "Computing and Language",
+    "question": "Which word is a synonym for rapid?",
+    "choices": [
+      "Swift",
+      "Silent",
+      "Heavy",
+      "Slow"
+    ],
+    "answer": "Swift",
+    "explanation": "Both rapid and swift mean fast."
+  },
+  {
+    "category": "Computing and Language",
+    "question": "Which punctuation mark ends a direct question?",
+    "choices": [
+      "Question mark",
+      "Comma",
+      "Apostrophe",
+      "Period"
+    ],
+    "answer": "Question mark",
+    "explanation": "It signals that the sentence asks a question."
+  }
+]

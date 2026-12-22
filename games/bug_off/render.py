@@ -57,8 +57,11 @@ PROMPT = {"rescue": "HOLD ACTION: FREE CAPTIVE", "upload": "PRESS ACTION: START 
 KIND_COL.update(drill_art.COLORS)
 import mission_art
 import operations
+import campaign
+import expeditions
+import field_art
 KIND_COL.update(hunt_art.COLORS)
-KIND_COL.update({k:v[2] for k,v in operations.MISSIONS.items()})
+KIND_COL.update({k:v[2] for k,v in {**operations.MISSIONS,**campaign.MISSIONS}.items()})
 KIND_COL["hive"] = (255,72,125)
 KIND_COL["ancient"] = (238,130,255)
 PROMPT.update({kind:"ACTION: "+data[0] for kind,data in drills.CATALOG.items()})
@@ -484,7 +487,9 @@ class Renderer:
                 age = g.t - st
                 c = shade(col, 0.55 if age < 20 else 0.45)
                 pygame.draw.ellipse(surf, c, (sx - cx - sr, sy - cy - sr * 0.7, sr * 2, sr * 1.4))
+        field_art.history(self,surf,g,cx,cy,t)
         self.draw_ground_objs(surf, g, cx, cy, t)
+        for o in g.objs:field_art.stage(self,surf,o,cx,cy,t)
         for x,y,state,left in g.plants:
             if -60<x-cx<width+60 and -60<y-cy<height+60:
                 landscapes.flytrap(surf,x-cx,y-cy,state,left,g.t)
@@ -619,6 +624,17 @@ class Renderer:
             x, y = q[0] - cx, q[1] - cy
             if 0 < x < width and 0 < y < height:
                 surf.fill(q[6], (x, y, q[7], q[7]))
+        for job in g.objs:
+            if job.kind=="blackout" and not job.done:
+                shade_key=(surf.get_size(),job.step)
+                if getattr(self,"dark_key",None)!=shade_key:
+                    self.dark_key=shade_key
+                    self.dark=pygame.Surface(surf.get_size(),pygame.SRCALPHA)
+                    alpha=168-48*job.step
+                    self.dark.fill((4,6,25,alpha))
+                    for i in range(12,0,-1):
+                        pygame.draw.circle(self.dark,(4,6,25,alpha*(i-1)//12),surf.get_rect().center,76+i*13)
+                surf.blit(self.dark,(p.x-cx-surf.get_width()/2,p.y-cy-surf.get_height()/2))
         if g.weather.phase=="active":
             self.draw_weather(surf,g,p,cx,cy)
         for mate in g.players:
@@ -917,6 +933,9 @@ class Renderer:
             if st=="open":
                 pygame.draw.circle(surf,GREEN,(x,y),G.BOARD_RADIUS,2)
         for o in g.objs:
+            if isinstance(o,expeditions.Expedition):
+                field_art.epic(self,surf,o,cx,cy,t)
+                continue
             if isinstance(o,operations.Operation):
                 mission_art.operation(self,surf,o,cx,cy,t)
                 continue
@@ -955,7 +974,7 @@ class Renderer:
                 if -60 < x < width + 60 and -60 < y < height + 60:
                     if not o.done:
                         surf.blit(self.captive_sprite(), (x - 11, y - 13))
-                        for k in range(-18, 19, 9):
+                        for k in (range(-18, 19, 9) if o.prog<1 else []):
                             pygame.draw.line(surf, (170, 176, 196), (x + k, y - 20), (x + k, y + 20), 2)
                         pygame.draw.rect(surf, (110, 116, 140), (x - 22, y - 22, 44, 44), 3)
                         if o.prog > 0:
@@ -972,7 +991,7 @@ class Renderer:
                     pygame.draw.circle(surf, shade((255, 200, 90), 0.6 + 0.4 * pulse), (dx_, dy_), 30, 1)
                     self.fonts.text(surf, "DEPOT", 8, (255, 190, 90), (dx_, dy_ - 4), "tc")
                 x, y = o.x - cx, o.y - cy
-                if o.carrier is None and -40 < x < width + 40 and -40 < y < height + 40:
+                if o.carrier is None and o.startup is None and -40 < x < width + 40 and -40 < y < height + 40:
                     pygame.draw.circle(surf, (90, 60, 20), (x, y), 14)
                     img = self.canister_sprite()
                     surf.blit(img, (x - img.get_width() // 2, y - img.get_height() // 2 + math.sin(t * 4) * 2))
@@ -1517,6 +1536,13 @@ class Renderer:
         mm = self.mm
         c.blit(mm, (mx, my))
         k = mm.get_width() / g.W
+        for job,a,b,_ in g.changes:
+            pygame.draw.rect(c,(97,172,153),(mx+a*k-1,my+b*k-1,3,3))
+        for job in g.objs:
+            if job.kind=="bridge":
+                a,b=mx+job.x*k,my+job.y*k
+                pygame.draw.rect(c,(20,11,33),(a-115*k,b-272*k,230*k,544*k))
+                if job.done:pygame.draw.line(c,YELLOW,(a-115*k,b),(a+115*k,b),2)
         if any(p.n("scanner") for p in g.players):
             for x,y,_ in g.salvage.pods:
                 u,v = round(mx+x*k),round(my+y*k)

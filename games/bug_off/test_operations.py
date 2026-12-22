@@ -61,8 +61,14 @@ class Fields(unittest.TestCase):
                     p.x,p.y = g.ex
                 if k in ("drill","rover"):
                     g.enemies.clear()
-                o.update(21)
-                o.update(.1)
+                for _ in range(250):
+                    if o.done:break
+                    if k in ("rover","drill"):
+                        p.x,p.y=o.x,o.y
+                        if not o.active:o.interact(p,True,True,.1)
+                    elif o.phase=="finale":
+                        p.x,p.y=o.anchor
+                    o.update(.5)
                 self.assertTrue(o.done)
                 self.assertEqual(g.ex_state,"ready")
 

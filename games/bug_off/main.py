@@ -72,6 +72,7 @@ class Store:
     def __init__(self):
         self.settings = json.loads(json.dumps(DEFAULTS))
         self.scores = []
+        self.worlds={}
         self.puzzle_bag = []
         try:
             with open(SAVE, "r", encoding="utf-8") as f:
@@ -79,12 +80,21 @@ class Store:
             for k, v in d.get("settings", {}).items():
                 if k in DEFAULTS and type(v) is type(DEFAULTS[k]):
                     self.settings[k] = v
+            import campaign
+            records=d.get("worlds",{})
+            for name,world in (records.items() if isinstance(records,dict) else []):
+                if not isinstance(world,dict) or not isinstance(world.get("name"),str):continue
+                sites=world.get("sites",[])
+                if isinstance(sites,list):
+                    self.worlds[name]={"name":world["name"],"sites":[p for p in sites if
+                        isinstance(p,list) and len(p)==3 and isinstance(p[0],str) and p[0] in campaign.LANDMARKS
+                        and all(isinstance(u,(float,int)) and 0<=u<=1 for u in p[1:])]}
             bag = d.get("puzzle_bag", [])
             if (isinstance(bag,list) and all(k in G.PUZZLES for k in bag)
                     and len(bag)==len(set(bag))):
                 if bag:
                     # Merge new lessons into an existing unfinished shuffle.
-                    previous = d.get("puzzle_catalog",[k for k in G.PUZZLES if k not in ("shape","flip","sequence")])
+                    previous = d.get("puzzle_catalog",[k for k in G.PUZZLES if k not in ("shape","flip","sequence",*drills.lab.LESSONS)])
                     if isinstance(previous,list):
                         for k in G.PUZZLES:
                             if k not in previous and k not in bag:
@@ -102,7 +112,7 @@ class Store:
         try:
             tmp = SAVE + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"settings": self.settings, "scores": self.scores, "puzzle_bag": self.puzzle_bag, "puzzle_catalog": G.PUZZLES}, f)
+                json.dump({"worlds":self.worlds,"settings": self.settings, "scores": self.scores, "puzzle_bag": self.puzzle_bag, "puzzle_catalog": G.PUZZLES}, f)
             os.replace(tmp, SAVE)
         except Exception:
             pass
@@ -329,6 +339,7 @@ class App:
         except Exception:
             pass
         self.store = Store()
+        self.archive_topic=0
         self.puzzle_bag = self.store.puzzle_bag
         self.windowed = windowed
         self.screen = self.make_window()
@@ -402,6 +413,12 @@ class App:
             elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_RETURN and not self.pad.block:
                 self.confirm_trooper(0)
             return
+        if self.mode=="academy" and self.lesson<len(G.LESSONS) and G.LESSONS[self.lesson]=="archive":
+            if ((ev.type==pygame.KEYDOWN and ev.key==pygame.K_TAB) or
+                (ev.type==pygame.JOYBUTTONDOWN and ev.button==4)):
+                self.archive_topic=(self.archive_topic+1)%len(drills.lab.CATEGORIES)
+                self.sfx("menu")
+                return
         if self.mode == "capture":
             return self.handle_capture(ev)
         if self.mode == "test":
@@ -530,7 +547,7 @@ class App:
             self.practice = self.saved_slides.pop(level)
             self.practice.terminal.interact(self.practice.player,False,True,0)
         else:
-            self.practice = G.Academy(kind,level,self.sfx)
+            self.practice = G.Academy(kind,level,self.sfx,drills.lab.CATEGORIES[getattr(self,"archive_topic",0)])
         self.pad.block = True
         self.mode = "practice"
 
@@ -591,7 +608,7 @@ class App:
         s = self.store.settings
         cpu = s["players"] == 1 and bool(s["cpu"])
         self.g = G.Game(2 if cpu else s["players"], s["diff"], bool(s["ff"]), self.sfx, cpu=cpu,
-                        puzzle_bag=getattr(self,"puzzle_bag",None))
+                        puzzle_bag=getattr(self,"puzzle_bag",None),history=self.store.worlds,save_world=self.store.save)
         for p in self.g.players:
             p.suit = self.suits[p.i]
         self.mode = "play"
@@ -830,13 +847,14 @@ class App:
             if guide:
                 fieldbook.highlight(c,42,58,391,28)
             f.text(c,"ITEM GUIDE",12,render.DARK if guide else render.YELLOW,(96,66),shadow=False)
-            for i,key in enumerate(G.LESSONS):
-                y = 96+i*21
+            first = 0 if guide else min(max(0,self.lesson-8),len(G.LESSONS)-18)
+            for i,key in enumerate(G.LESSONS[first:first+18],first):
+                y = 96+(i-first)*21
                 if i==self.lesson:
                     pygame.draw.rect(c,(35,53,80),(42,y-4,391,20))
                 f.text(c,f"{i+1:02d}",8,render.KIND_COL[key],(56,y+4))
                 f.text(c,render.MINI_TITLE[key],12,render.WHITE if i==self.lesson else render.GREY,(96,y))
-            f.text(c,"UP / DOWN TO BROWSE",8,render.GREY,(237,490),"mc")
+            f.text(c,f"UP / DOWN   {first+1}-{first+18} OF {len(G.LESSONS)}",8,render.GREY,(237,490),"mc")
             if guide:
                 self.panel(c,"ITEM GUIDE",(469,18,467,500))
                 box = c.subsurface((469,18,467,500))
@@ -866,6 +884,8 @@ class App:
         for i,text in enumerate(("WASD / STICK       MOVE","I J K L            FIRE U L D R",
                                  "K = FIRE DOWN      L = FIRE RIGHT","HOLD ACTION OR ESC TO LEAVE")):
             f.text(c,text,8,render.WHITE,(498,324+i*18))
+        if kind=="archive" and self.mode=="academy":
+            f.text(c,"TAB / LB   "+drills.lab.CATEGORIES[self.archive_topic].upper(),10,col,(702,404),"mc")
         f.text(c,"NO ENEMIES   /   NO SCORES",8,render.GREEN,(702,424),"mc")
         if self.mode=="academy":
             f.text(c,"LEFT / RIGHT   CHANGE DIFFICULTY",8,render.GREY,(702,455),"mc")

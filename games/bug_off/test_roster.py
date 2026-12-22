@@ -10,7 +10,7 @@ class RosterTests(unittest.TestCase):
         self.app = main.App.__new__(main.App)
         self.app.pad = Mock()
         self.app.sfx = Mock()
-        self.app.store = Mock()
+        self.app.store = Mock(worlds={})
         self.app.store.settings = dict(players=humans, cpu=cpu, diff=1, ff=False)
         self.app.start_game()
 

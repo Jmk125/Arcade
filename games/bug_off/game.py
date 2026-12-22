@@ -7,6 +7,8 @@ import drills
 import ecology
 import hive
 import operations
+import campaign
+import expeditions
 from salvage import Salvage
 from weather import Weather, FORECAST
 
@@ -98,7 +100,9 @@ OBJ_LABEL["ancient"] = "ANCIENT"
 OBJ_HINT["ancient"] = "ACTIVATE THE ANCIENT TERMINAL"
 OBJ_MIN["ancient"] = 3
 OBJ_KINDS.extend([*drills.CATALOG,"ancient",*operations.GENERAL])
-for key,(label,hint,color) in operations.MISSIONS.items():
+OBJ_KINDS.extend(k for k in campaign.MISSIONS if k!="bones")
+operations.LOCAL["BONEYARD"]="bones"
+for key,(label,hint,color) in {**operations.MISSIONS,**campaign.MISSIONS}.items():
     OBJ_LABEL[key],OBJ_HINT[key],OBJ_MIN[key] = label,hint,1
 OBJ_LABEL["hive"] = "HIVE"
 OBJ_HINT["hive"] = "DESTROY THE HIVE ORGANS"
@@ -286,7 +290,7 @@ class RescueObj(Obj):
         g.make_pack(x, y, 3 + g.level // 2, 330, near=(x, y), spread=120)
 
     def usable(self):
-        return not self.done
+        return not self.done and self.prog<1
 
     def interact(self, p, held, pressed, dt):
         if held:
@@ -294,10 +298,17 @@ class RescueObj(Obj):
             self.prog += dt / 2.2
             if self.prog >= 1.0:
                 self.prog = 1.0
-                self.finish()
+                self.evac=9
+                self.g.spawn_wave(self.x,self.y,4,220,305)
+                self.g.banner("CAGE OPEN - DEFEND RESCUE SHUTTLE")
 
     def update(self, dt):
         if not self.done:
+            if self.prog>=1:
+                if any(math.hypot(p.x-self.x,p.y-self.y)<175 for p in self.g.alive_players()):
+                    self.evac-=dt
+                if self.evac<=0:self.finish()
+                return
             if self.held_t > 0:
                 self.held_t -= dt
             else:
@@ -333,7 +344,12 @@ class UploadObj(Obj):
         g = self.g
         self.near = any(p.alive and math.hypot(p.x - self.x, p.y - self.y) < 170 for p in g.players)
         if self.near:
+            before=int(self.prog*3)
             self.prog += dt / (24.0 + 2 * g.level)
+            if before<int(self.prog*3) and self.prog<1:
+                g.explode(self.x,self.y,220,52,safe=True)
+                g.banner("PACKET SENT - DEFENSIVE PULSE")
+                g.spawn_wave(self.x,self.y,4,252,356)
             if self.prog >= 1.0:
                 self.prog = 1.0
                 self.finish()
@@ -354,6 +370,7 @@ class NestObj(Obj):
         super().__init__(g, x, y)
         n = 3 if g.level < 5 else 4
         self.nests = []
+        self.broken=set()
         for i in range(n):
             a = TAU * i / n + random.uniform(-0.3, 0.3)
             d = random.uniform(220, 320)
@@ -367,8 +384,16 @@ class NestObj(Obj):
         return [(e.x, e.y) for e in self.nests if not e.dead]
 
     def update(self, dt):
-        if not self.done and all(e.dead for e in self.nests):
-            self.finish()
+        if self.done:return
+        for i,e in enumerate(self.nests):
+            if e.dead and i not in self.broken:
+                self.broken.add(i)
+                self.g.explode(e.x,e.y,108,40,safe=True)
+                if len(self.broken)==self.total-1:
+                    self.g.banner("LAST SITE - REINFORCEMENTS INBOUND")
+                    for last in self.nests:
+                        if not last.dead:self.g.spawn_wave(last.x,last.y,5,115,175)
+        if len(self.broken)==self.total:self.finish()
 
     def status(self):
         left = sum(1 for e in self.nests if not e.dead)
@@ -389,6 +414,7 @@ class SampleObj(Obj):
             g.make_pack(sx, sy, 1 + g.level // 3, 280, near=(sx, sy), spread=90)
 
     def points(self):
+        if hasattr(self,"analysis") and not self.done:return [(self.x,self.y)]
         return [(s[0], s[1]) for s in self.items if not s[2]]
 
     def update(self, dt):
@@ -403,9 +429,15 @@ class SampleObj(Obj):
                     self.g.popup("SAMPLE!", s[0], s[1] - 20, (255, 255, 120))
                     break
         if not self.done and all(s[2] for s in self.items):
-            self.finish()
+            if not hasattr(self,"analysis"):
+                self.analysis=0
+                self.g.banner("RETURN SAMPLES TO THE ANALYZER")
+            if any(math.hypot(p.x-self.x,p.y-self.y)<95 for p in self.g.alive_players()):
+                self.analysis+=dt
+                if self.analysis>=5:self.finish()
 
     def status(self):
+        if hasattr(self,"analysis") and not self.done:return "SCAN %ds"%math.ceil(5-self.analysis)
         return "%d/4" % sum(1 for s in self.items if s[2])
 
 
@@ -579,6 +611,7 @@ class FuelObj(Obj):
         dx = max(200, min(g.W - 200, x + math.cos(a) * d))
         dy = max(400, min(g.H - 900, y + math.sin(a) * d))
         self.depot = g.free_point(dx, dy, 50)
+        self.startup=None
         self.carrier = None
         g.make_pack(x, y, 2 + g.level // 3, 300, near=(x, y), spread=140)
         g.make_pack(self.depot[0], self.depot[1], 2 + g.level // 3, 300, near=self.depot, spread=140)
@@ -586,7 +619,7 @@ class FuelObj(Obj):
     def points(self):
         if self.done:
             return []
-        return [self.depot] if self.carrier else [(self.x, self.y)]
+        return [self.depot] if self.carrier or self.startup is not None else [(self.x, self.y)]
 
     def drop(self):
         if self.carrier:
@@ -597,6 +630,12 @@ class FuelObj(Obj):
         if self.done:
             return
         g = self.g
+        if self.startup is not None:
+            if any(math.dist(self.depot,(p.x,p.y))<170 for p in g.alive_players()):
+                self.startup+=dt
+            if self.startup>=12:
+                self.finish()
+            return
         if self.carrier is None:
             for p in g.players:
                 if p.alive and not p.cpu and p.carry is None and math.hypot(p.x - self.x, p.y - self.y) < 34:
@@ -614,9 +653,13 @@ class FuelObj(Obj):
             if math.hypot(c.x - self.depot[0], c.y - self.depot[1]) < 55:
                 c.carry = None
                 self.carrier = None
-                self.finish()
+                self.startup=0
+                self.x,self.y=self.depot
+                g.banner("FUEL CONNECTED - DEFEND THE LAUNCH")
+                g.spawn_wave(*self.depot,5,225,330)
 
     def status(self):
+        if self.startup is not None and not self.done:return "DEFEND %ds"%math.ceil(12-self.startup)
         return "DONE" if self.done else ("CARRYING" if self.carrier else "FIND IT")
 
 
@@ -625,6 +668,7 @@ class PowerObj(Obj):
 
     def __init__(self, g, x, y):
         super().__init__(g, x, y)
+        self.center=(x,y)
         self.pads = [g.free_point(x - 85, y, 30), g.free_point(x + 85, y, 30)]
         self.on = False
         self.prog = 0.0
@@ -647,7 +691,7 @@ class PowerObj(Obj):
         if not self.on:
             return
         if self.occ >= self.need:
-            self.prog += dt / 7.0
+            self.prog += dt / 14.0
             if self.prog >= 1.0:
                 self.prog = 1.0
                 self.finish()
@@ -1111,7 +1155,8 @@ class DrillObj(MiniObj):
         super().__init__(g,x,y)
 
     def begin(self):
-        self.board = drills.Drill(self.kind,self.g.level)
+        if self.kind not in drills.lab.LESSONS or not hasattr(self,"board"):
+            self.board = drills.Drill(self.kind,self.g.level,getattr(self.g,"category","Mixed"))
 
     def result(self,ok):
         if ok is True:
@@ -1137,6 +1182,8 @@ OBJ_CLASS = {"slide": SlideObj, "math": MathObj, "memory": MemoryObj, "maze": Ma
 # ---------------------------------------------------------------------------------------------------------
 OBJ_CLASS.update({k:partial(DrillObj,kind=k) for k in drills.CATALOG})
 OBJ_CLASS["ancient"] = AncientObj
+for key in campaign.MISSIONS:
+    OBJ_CLASS[key]=partial(expeditions.Expedition,kind=key)
 for key in operations.MISSIONS:
     OBJ_CLASS[key] = partial(operations.Operation,kind=key)
 for key in HUNTS:
@@ -1145,7 +1192,8 @@ for key in HUNTS:
 
 class Academy:
     """Minimal terminal host. No planet, enemy list, scoring or save file."""
-    def __init__(self,kind,level,sfx):
+    def __init__(self,kind,level,sfx,category="Mixed"):
+        self.category=category
         self.level,self.sfx = level,sfx
         self.player = Player(0)
         self.terminal = OBJ_CLASS[kind](self,0,0)
@@ -1173,7 +1221,9 @@ class Academy:
 class Game:
     GUARD = True
 
-    def __init__(self, nplayers=2, diff=1, ff=False, sfx=None, seed=None, cpu=False, puzzle_bag=None):
+    def __init__(self, nplayers=2, diff=1, ff=False, sfx=None, seed=None, cpu=False, puzzle_bag=None, history=None, save_world=None):
+        self.history={} if history is None else history
+        self.save_world=save_world or (lambda:None)
         self.n = nplayers
         self.solo = nplayers == 1
         self.diff = diff
@@ -1265,11 +1315,13 @@ class Game:
             if self.theme_bag[-1] is self.theme:
                 self.theme_bag[0],self.theme_bag[-1] = self.theme_bag[-1],self.theme_bag[0]
         self.forecast = self.theme_bag[-1]
-        left = [n for n in PLANET_NAMES if n not in self.used_names] or PLANET_NAMES
+        left = [n for n in PLANET_NAMES if n not in self.used_names and n not in [v["name"] for v in self.history.values()]] or PLANET_NAMES
         self.pname = r.choice(left)
-        self.used_names.append(self.pname)
+
         self.W = 1900 + 160 * min(L, 10)
         self.H = 2700 + 240 * min(L, 10)
+        campaign.setup(self)
+        self.used_names.append(self.pname)
         self.seed = self.next_seed
         self.next_seed = r.randint(1,10**6)
         self.hpm = (1 + 0.2 * (L - 1)) * {0: 0.85, 1: 1.0, 2: 1.2}[self.diff]
@@ -1296,6 +1348,14 @@ class Game:
         pts = self.place_points(min(8, 1 + (L + 2) // 2), 600)
         kinds = self.pick_kinds(len(pts))
         self.exclude = [(self.start[0], self.start[1], 260), (self.ex[0], self.ex[1], 220)] + [(x, y, 360) for x, y in pts]
+        self.gorges=[pt for k,pt in zip(kinds,pts) if k=="bridge"]
+        # Reopen historic crossings where the new deployment leaves both banks free.
+        self.restored_gaps=[]
+        for k,x,y,_ in self.changes:
+            if k=="bridge" and all(math.dist((x,y),pt)>570 for pt in [self.ex,self.start,*pts,*self.restored_gaps]):
+                self.restored_gaps.append((x,y))
+        self.gorges.extend(self.restored_gaps)
+        self.exclude.extend((a,b,310 if k=="bridge" else 69) for k,a,b,_ in self.changes)
         self.hive = hive.Hive(self) if self.theme["name"]=="THE HIVE" else None
         self.ponds = ecology.ponds(self) if self.theme["name"]=="RAINMIRE" else []
         self.make_rocks()
@@ -1303,6 +1363,9 @@ class Game:
             self.objs.append(OBJ_CLASS[k](self, x, y))
         if self.hive:
             self.objs.append(self.hive)
+        for o in self.objs:
+            if o.kind=="rover":
+                o.plan_route()
         self.plants = ecology.plants(self)
         self.make_wild_packs()
         self.make_crates()
@@ -1340,6 +1403,9 @@ class Game:
                 continue
             if math.hypot(x - self.ex[0], y - self.ex[1]) < 800:
                 continue
+            if tries<700 and any(math.hypot(x-a,y-b)<(420 if k=="bridge" else 160)
+                                 for k,a,b,_ in self.changes):
+                continue
             if any(math.hypot(x - a, y - b) < sep for a, b in pts):
                 continue
             pts.append((x, y))
@@ -1376,10 +1442,12 @@ class Game:
             if not self.field_bag:
                 self.field_bag = [k for k in OBJ_KINDS if k not in PUZZLES+BOSSES]
                 self.rng.shuffle(self.field_bag)
-            pick = next((k for k in self.field_bag if k in action and k not in out),None)
+            major=any(k in campaign.MISSIONS for k in out)
+            eligible=[k for k in action if k not in out and not (major and k in campaign.MISSIONS)]
+            pick = next((k for k in self.field_bag if k in eligible),None)
             if pick is None:
                 # Leave locked and duplicate jobs for a later mission.
-                pick = self.rng.choice([k for k in action if k not in out])
+                pick = self.rng.choice(eligible)
             else:
                 self.field_bag.remove(pick)
             out.append(pick)
@@ -1437,6 +1505,9 @@ class Game:
         x = max(60, min(self.W - 60, x))
         y = max(60, min(self.H - 60, y))
         for i in range(30):
+            for a,b in self.gorges:
+                if abs(x-a)<120+r and abs(y-b)<277+r:
+                    x=a+(125+r if x>=a else -125-r)
             if not self.in_rock(x, y, r):
                 return x, y
             x += self.rng.uniform(-60, 60)
@@ -1515,6 +1586,7 @@ class Game:
 
     # ---- scoring / kill -----------------------------------------------------------------------------------------
     def objective_done(self, o):
+        campaign.complete(self,o)
         if o.kind == "grid":
             self.popup(f"OUTPUT {o.board.submitted}V",o.x,o.y-30,(92,246,163))
         if o.kind in BOSSES:
@@ -1745,6 +1817,7 @@ class Game:
             self.call_extraction(self.call_requested, dt)
         for o in self.objs:
             o.update(dt)
+        campaign.update(self,dt)
         ecology.update_plants(self,dt)
         self.upd_packs()
         self.upd_enemies(dt, grid)
@@ -1812,10 +1885,8 @@ class Game:
         spd = 168.0 * (1 + 0.08 * p.n("speed")) * (0.9 if (fx or fy) else 1.0) * (0.85 if p.carry else 1.0)
         if ecology.wading(self,p) and not p.n("fins"):
             spd *= .42 if ecology.flood_active(self) else .55
-        for o in self.objs:
-            if o.kind=="bridge" and abs(p.x-o.x)<43 and abs(p.y-o.y)<85:
-                if not o.done or abs(p.y-o.y)>23:
-                    spd *= .45
+        old_position = p.x,p.y
+
         a = min(1.0, 14 * dt)
         wx,wy = self.weather.drift(p)
         p.vx += (mx * spd + wx - p.vx) * a
@@ -1823,6 +1894,7 @@ class Game:
         p.x += p.vx * dt
         p.y += p.vy * dt
         p.x, p.y = self.push_rocks(p.x, p.y, 10)
+        campaign.block(self,p,old_position)
         p.x = max(14, min(self.W - 14, p.x))
         p.y = max(14, min(self.H - 14, p.y))
         p.moving = n > 0.1
@@ -2905,6 +2977,8 @@ class Game:
             return f"BOARD NOW! LIFTOFF IN {self.boarding_seconds}s"
         left = [o for o in self.objs if not o.done]
         for o in left:
+            if isinstance(o,expeditions.Expedition) and any(math.dist((p.x,p.y),pt)<400 for p in self.alive_players() for pt in o.points()):
+                return o.caption()
             if o.kind=="ancient" and not o.usable():
                 return "SHOOT THE EXPOSED HEAD" if o.phase=="head" else "DODGE THE RINGS AND DESTROY THE ARMS"
         return OBJ_HINT[left[0].kind] if left else ""

@@ -1,5 +1,6 @@
 """Controller-based terminal exercises shared by missions and Academy."""
 import math
+import lab
 import random
 from itertools import combinations
 from collections import Counter
@@ -20,6 +21,8 @@ CATALOG = {
     "flip": ("CIRCUIT FLIP","SWITCHES",1,"Turn off every light.","Fire Down flips a light and its four neighbors. Fire Right checks your work."),
     "sequence": ("SEQUENCE LOCK","PATTERN",1,"Find the next number in the pattern.","Look at the gaps between numbers. Move to choose. Fire Right checks your answer."),
 }
+
+CATALOG.update(lab.CATALOG)
 
 # Shape Match pieces. They can be turned but never mirrored, so L/J and S/Z differ.
 SHAPES = tuple(tuple((x,y) for y,row in enumerate(s.split()) for x,v in enumerate(row) if v=="1") for s in (
@@ -93,8 +96,13 @@ def grade(secret, guess):
 
 
 class Drill:
+    def __new__(cls,kind,level,category="Mixed"):
+        if kind in lab.LESSONS:
+            return lab.Lab(kind,level,category)
+        return super().__new__(cls)
+
     """All cursor movement uses the stick. Fire buttons edit or submit."""
-    def __init__(self,kind,level):
+    def __init__(self,kind,level,category="Mixed"):
         self.kind = kind
         self.tier = int(level>=3)+int(level>=6)
         self.n = 4 + self.tier

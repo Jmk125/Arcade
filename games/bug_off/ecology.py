@@ -91,6 +91,9 @@ def in_pond(g,x,y,r=0):
 
 
 def wading(g,p):
+    for kind,x,y,_ in getattr(g,"changes",()):
+        if kind=="bridge" and abs(x-p.x)<128 and abs(y-p.y)<32:return False
+        if kind in ("terra","pumps") and (p.x-x)**2+(p.y-y)**2<180**2:return False
     if g.theme["name"]=="RAINMIRE":
         return in_pond(g,p.x,p.y)
     return (g.theme["name"]=="OCEANIC" and
