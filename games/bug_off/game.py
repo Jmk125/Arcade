@@ -346,70 +346,6 @@ class UploadObj(Obj):
         return "DONE" if self.done else ("%d%%" % int(self.prog * 100) if self.on else "READY")
 
 
-class HackObj(Obj):
-    kind = "hack"
-
-    def __init__(self, g, x, y):
-        super().__init__(g, x, y)
-        self.hacker = None
-        self.seq = []
-        self.idx = 0
-        self.alarm = 0.0
-        self.alarmed = False
-        self.fail_t = 0.0
-        g.make_pack(x, y, 2 + g.level // 2, 300, near=(x, y), spread=180)
-
-    def usable(self):
-        return self.hacker is None and not self.done
-
-    def interact(self, p, held, pressed, dt):
-        if pressed and self.hacker is None:
-            n = min(8, 4 + self.g.level // 2)
-            self.seq = [random.choice("udlr") for _ in range(n)]
-            self.idx = 0
-            self.hacker = p
-            p.hack = self
-            self.g.sfx("beep", 1)
-            if not self.alarmed:
-                self.alarmed = True
-                self.alarm = 2.0
-
-    def key(self, d):
-        if not self.hacker:
-            return
-        if d == self.seq[self.idx]:
-            self.idx += 1
-            self.g.sfx("beep", 0.8)
-            if self.idx >= len(self.seq):
-                self.hacker.hack = None
-                self.hacker = None
-                self.finish()
-        else:
-            self.idx = 0
-            self.fail_t = 0.4
-            self.g.sfx("wrong", 1)
-
-    def cancel(self):
-        if self.hacker:
-            self.hacker.hack = None
-        self.hacker = None
-
-    def update(self, dt):
-        if self.fail_t > 0:
-            self.fail_t -= dt
-        if self.alarm > 0:
-            self.alarm -= dt
-            if self.alarm <= 0:
-                self.g.banner("ALARM TRIGGERED!", 2.0)
-                self.g.spawn_wave(self.x, self.y, 3 + self.g.level // 2, 380, 480)
-        h = self.hacker
-        if h and (not h.alive or math.hypot(h.x - self.x, h.y - self.y) > 120):
-            self.cancel()
-
-    def status(self):
-        return "DONE" if self.done else ("%d/%d" % (self.idx, len(self.seq)) if self.hacker else "LOCKED")
-
-
 class NestObj(Obj):
     kind = "nests"
     ekind = "nest"
@@ -884,6 +820,44 @@ class MathObj(MiniObj):
         return "DONE" if self.done else ("%d/%d" % (self.streak, self.need) if self.hacker else "LOCKED")
 
 
+class HackObj(MiniObj):
+    kind = "hack"
+
+    def __init__(self, g, x, y):
+        super().__init__(g, x, y)
+        self.seq = []
+        self.idx = 0
+        self.fail_t = 0.0
+
+    def begin(self):
+        n = min(8, 4 + self.g.level // 2)
+        self.seq = [random.choice("udlr") for _ in range(n)]
+        self.idx = 0
+
+    def key(self, d):
+        if not self.hacker:
+            return
+        if d == self.seq[self.idx]:
+            self.idx += 1
+            self.g.sfx("beep", 0.8)
+            if self.idx >= len(self.seq):
+                self.complete()
+        else:
+            self.idx = 0
+            self.fail_t = 0.4
+            self.g.sfx("wrong", 1)
+
+    def run(self, p, inp, dt):
+        for d in inp.get("fp", ()):
+            self.key(d)
+
+    def tick(self, dt):
+        self.fail_t = max(0.0, self.fail_t - dt)
+
+    def status(self):
+        return "DONE" if self.done else ("%d/%d" % (self.idx, len(self.seq)) if self.hacker else "LOCKED")
+
+
 class MemoryObj(MiniObj):
     kind = "memory"
     NOTE = {"u": "n2", "d": "n0", "l": "n1", "r": "n3"}
@@ -1192,16 +1166,7 @@ class Academy:
         o = self.terminal
         if not o.hacker:
             return
-        if o.kind=="hack":
-            o.bail = o.bail+dt if inp.get("act") else 0
-            if o.bail>=.8:
-                o.cancel()
-                return
-            for direction in inp.get("fp",()):
-                if o.hacker:
-                    o.key(direction)
-        else:
-            o.feed(self.player,inp,dt)
+        o.feed(self.player,inp,dt)
         o.update(dt)
 
 

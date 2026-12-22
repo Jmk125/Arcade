@@ -69,26 +69,28 @@ class NewWorldTests(unittest.TestCase):
         self.assertGreater(landscapes.hive_frame(.21),landscapes.hive_frame(.37))
         self.assertGreater(landscapes.hive_frame(.49),landscapes.hive_frame(.37))
 
-    def test_shape_tolerance_and_wrap(self):
+    def test_shape_pieces(self):
         for level in (1,3,6):
             b = drills.Drill("shape",level)
-            b.input(dict(fp=["l"]),.05)
-            self.assertEqual(b.cursor,len(b.choices)-1)
-            b.input(dict(fp=["r"]),.05)
-            self.assertEqual(b.cursor,0)
-            b.x,b.y = b.goal
-            correct = b.choices.index(b.target)
-            b.cursor = (correct+1)%len(b.choices)
-            b.input({},.05)
-            self.assertFalse(b.preview)
-            b.cursor = correct
-            b.x += b.tolerance+1
-            b.input({},.05)
-            self.assertFalse(b.preview)
-            b.x -= 2
-            b.input({},.05)
-            self.assertTrue(b.preview)
-            self.assertEqual((b.x,b.y),b.goal)
+            need = 3 if level<3 else 4
+            self.assertEqual(len(b.solution),need)
+            self.assertGreater(len(b.pieces),need)
+            parts = [drills.at(cells,*spot) for cells,spot in b.solution.values()]
+            self.assertEqual(set().union(*parts),b.target)
+            self.assertEqual(sum(map(len,parts)),len(b.target))
+            # selection wraps, four turns come back round, placed pieces lift again
+            b.input({"fp":["l"]},.01)
+            self.assertEqual(b.cursor,len(b.pieces)-1)
+            before = b.pieces[b.cursor]
+            b.input({"fp":["u"]*4},.01)
+            self.assertEqual(b.pieces[b.cursor],before)
+            index,(cells,spot) = next(iter(b.solution.items()))
+            b.cursor,b.pieces[index],(b.x,b.y) = index,cells,spot
+            self.assertEqual(b.input({"fp":["d"]},.01),"guess")
+            self.assertIn(index,b.placed)
+            b.cursor = index
+            b.input({"fp":["d"]},.01)
+            self.assertNotIn(index,b.placed)
 
     def test_upgrade_existing_bag(self):
         with tempfile.TemporaryDirectory(dir=".") as folder:

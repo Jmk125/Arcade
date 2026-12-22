@@ -13,6 +13,7 @@ import spectacle
 import hazards
 import deep
 import landforms
+import sortie_art
 import enemies
 from defs import *
 
@@ -141,6 +142,7 @@ class Renderer:
                 for dx in (ox - w, ox):
                     surf.blit(lay, (dx, oy))
         if g.site:g.site.scenery(surf,g)
+        sortie_art.scenery(surf,g,cx,cy,self.fonts)
         landforms.draw(surf,g,cx,cy)
         # tiles
         if g.tile_dirty:                                  # a bridge fell / a stone regrew / a door shut
@@ -153,6 +155,15 @@ class Renderer:
         for ci in range(c0, c1 + 1):
             for rj in range(r0, r1 + 1):
                 surf.blit(self.get_chunk(g, ci, rj), (ci * CHUNK * TILE - cx, rj * CHUNK * TILE - cy))
+        # Show the construction edges closing before the surface turns solid.
+        for (tx,ty),(kind,left) in g.rebuilding.items():
+            x,y = tx*TILE-cx,ty*TILE-cy
+            if left>.8 or x<-TILE or x>CW:
+                continue
+            span = max(2,int(16*(1-left/.8)))
+            for u in (x,x+TILE-span):
+                surf.fill(INK,(u,y,span,7))
+                surf.fill(CYAN,(u,y+1,span,2))
         # liquid
         frame = int(g.t * 4) % 4
         lq = self.liquid(biome, frame)
@@ -177,10 +188,14 @@ class Renderer:
                 pygame.draw.rect(surf, BIOMES[biome]["glow"], (x + L.w - 14, y + 10, 8, 3))
 
     def draw_entities(self, surf, g):
+        if g.biome=="array":
+            hazards.draw(surf,g)
         cx, cy = int(g.cam_x), int(g.cam_y)
         if g.shake > 0:
             cx += random.randint(-3, 3)
         t = g.t
+        if g.lv.relay:
+            self.draw_relay(surf,g,cx,cy)
         for it in g.items:
             img = art.capsule(it.kind, t)
             bob = int(math.sin(it.t * 6) * 2)
@@ -204,7 +219,10 @@ class Renderer:
             else:
                 g.boss.draw(surf,cx,cy,t)
                 encounter.draw(surf,g.boss,cx,cy,t)
+        sortie_art.vehicle(surf,g,cx,cy,self.fonts)
         for p in g.players:
+            if g.rover and p in g.rover.crew:
+                continue
             if p.alive and not (g.state=='clear' and g.st_t>3.54) and p.i not in getattr(g.boss,"trapped",{}):
                 self.draw_player(surf, p, cx, cy, t)
         # bullets
@@ -262,14 +280,59 @@ class Renderer:
                     if r<5:
                         pygame.draw.arc(surf,(138,218,203),(x-r,y-2,2*r+2,4),3.2,6.2)
         if g.biome=="hollow":deep.lighting(surf,g,cx,cy)
-        hazards.draw(surf,g)
+        if g.biome!="array":hazards.draw(surf,g)
         if g.state=='clear' and g.st_t>2.52:
             import orbit
             orbit.lift_off(surf,g,cx,cy)
         for f in g.floaters:
             self.fonts.text(surf, f[2], 8, f[3], (int(f[0] - cx), int(f[1] - cy)), "tc")
 
+    def draw_relay(self,s,g,cx,cy):
+        (u,v),guns = g.lv.relay
+        x,y = u-cx,v-cy
+        if x < -280 or x>CW+140:
+            return
+        d = pygame.draw
+        metal = BIOMES[g.biome]["plat"]
+        lit = (255,117,58) if not g.relay_down else (61,78,92)
+        for a,b in guns:
+            a,b = a-cx,b-cy
+            # Conduit elbows anchor to the two different deck heights.
+            path = [(x,y-12),(x+41,y-12),(x+41,b-10),(a,b-10)]
+            for color,width in ((INK,10),(metal,6),(lit,3)):
+                d.lines(s,color,False,path,width)
+            if not g.relay_down:
+                for start,end in zip(path,path[1:]):
+                    k = (g.t*2)%1
+                    d.rect(s,(255,245,164),(start[0]+(end[0]-start[0])*k-2,
+                                             start[1]+(end[1]-start[1])*k-2,5,5))
+        for offset in (-22,16):
+            s.fill(INK,(x+offset,y-35,8,35))
+            s.fill(metal,(x+offset+2,y-32,4,24))
+            s.fill(lit,(x+offset+1,y-34,6,5))
+        s.fill(INK,(x-25,y-7,50,7))
+        if not g.relay_down:
+            s.fill(INK,(x-45,y-59,90,16))
+            self.fonts.text(s,"SHOOT RELAY",8,YELLOW,(x,y-55),"tc")
+
     def draw_enemy(self, surf, e, x, y, t):
+        if e.role=="warden":
+            sortie_art.warden(surf,e,x,y,t,self.fonts)
+            return
+        if e.role=="node":
+            for radius,col in ((21,INK),(17,(109,135,166)),(13,INK),(10,RED),(5,WHITE)):
+                pygame.draw.circle(surf,col,(x,y-18),radius)
+            for i in range(3):
+                a=i*2*math.pi/3+3*t
+                pygame.draw.circle(surf,WHITE if e.hurt else YELLOW,(x+16*math.cos(a),y-18+16*math.sin(a)),3)
+            return
+        if e.extra=="relay":
+            for r,color in [(18,INK),(15,(125,141,170)),(12,(59,30,64)),(9,(255,96,39)),(5,WHITE)]:
+                pygame.draw.circle(surf,color,(x,y-19),r)
+            for i in range(4):
+                a=t*2+i*math.pi/2
+                pygame.draw.circle(surf,WHITE if e.hurt else YELLOW,(x+14*math.cos(a),y-19+14*math.sin(a)),2)
+            return
         if getattr(e,"spiderling",False):
             for side in (-1,1):
                 for i in range(4):
@@ -293,7 +356,7 @@ class Renderer:
             if e.state == 1 and int(t * 18) % 2:
                 pygame.draw.line(surf, (255, 70, 70), (x, y - 22), (x + math.cos(e.aim) * 700, y - 22 + math.sin(e.aim) * 700), 1)
         elif k == "pillbox":
-            img = art.enemy("pillbox", 0, 1, hurt, 1 if e.state else 0)
+            img = sortie_art.case(e.drop or "S",hurt)
             surf.blit(img, (x - img.get_width() // 2, y - img.get_height()))
         elif k == "spitter":
             img = art.enemy("spitter", 0, 1, hurt, e.state)
@@ -402,6 +465,8 @@ class Renderer:
                 u=x+91+k*6
                 surf.fill(col if k<p.armor else (58,69,97),(u,17,4,11))
             f.text(surf,WEAPONS[p.weapon]["name"],10,WEAPONS[p.weapon]["cap"],(x+57,40))
+            if p.reserve:
+                f.text(surf,"["+p.reserve[0]+"]",8,CYAN,(x+205,30),"tc")
             if p.barrier>0:
                 f.text(surf,"SHIELD",8,CYAN,(x+221,40),"tr")
             else:

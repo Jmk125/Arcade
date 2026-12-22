@@ -587,9 +587,11 @@ class Wall(Boss):
         return all(c["hp"] <= 0 for c in self.cn)
 
     def zones(self):
-        z = [(self.x - 28, self.cn[i]["y"] - 26, 56, 52, "c%d" % i) for i in range(3) if self.cn[i]["hp"] > 0]
-        z.append((self.x - 40, self.floor - 300, 80, 120, "core"))
-        z.append((self.x - 70, self.floor - 460, 140, 460, "wall"))
+        z = [(self.x - 36, self.cn[i]["y"] - 36, 72, 72, "c%d" % i) for i in range(3) if self.cn[i]["hp"] > 0]
+        # The backplate must sit behind the sockets, including for diagonal shots.
+        if self.open():
+            z.append((self.x - 46, self.floor - 286, 92, 92, "core"))
+        z.append((self.x + 48, self.floor - 460, 22, 460, "wall"))
         return z
 
     def vulnerable(self, tag):
@@ -1936,7 +1938,7 @@ class Skybreaker(WildBoss):
         self.x+=45
 
     def position(self,i):
-        return self.ax0+73+i*111+63*sin(self.t), self.floor-117+46*sin(self.t*2-i*.75)
+        return self.ax0+73+i*111+63*sin(self.t), self.floor-92+18*sin(self.t*2-i*.75)
 
     def zones(self):
         return [self.box("gun"+str(a.i),a.x+52,a.y+44,93,78) for a in self.decks
@@ -1988,7 +1990,7 @@ class Architect(WildBoss):
         self.next_loss=0
 
     def position(self,i):
-        return self.ax0+65+i*179+39*sin(self.t+i),self.floor-121+56*sin(self.t*1.4+i*2)
+        return self.ax0+65+i*179+39*sin(self.t+i),self.floor-90+20*sin(self.t*1.4+i*2)
 
     def rocks(self):
         for i in range(6):

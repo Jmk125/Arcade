@@ -26,14 +26,14 @@ from defs import *
 SAVE = os.path.join(HERE, "bugout_save.json")
 FONT = os.path.join(HERE, "assets", "font.ttf")
 DEFAULTS = {"players": 2, "diff": 1, "volume": 7, "fullscreen": True, "weapon": "R", "pads": {}}
-ACTIONS = ["left", "right", "up", "down", "jump", "fire", "lock"]
+ACTIONS = ["left", "right", "up", "down", "jump", "fire", "lock", "swap"]
 ACTION_LABEL = {"left": "MOVE LEFT", "right": "MOVE RIGHT", "up": "AIM UP", "down": "DOWN / PRONE", "jump": "JUMP",
-                "fire": "FIRE", "lock": "AIM LOCK (HOLD)"}
+                "fire": "FIRE", "lock": "AIM LOCK (HOLD)", "swap": "SWITCH GUN"}
 K = pygame
 KEYS = [
-    {"left": [K.K_a], "right": [K.K_d], "up": [K.K_w], "down": [K.K_s], "jump": [K.K_k], "fire": [K.K_j], "lock": [K.K_l]},
+    {"left": [K.K_a], "right": [K.K_d], "up": [K.K_w], "down": [K.K_s], "jump": [K.K_k], "fire": [K.K_j], "lock": [K.K_l], "swap": [K.K_i]},
     {"left": [K.K_LEFT], "right": [K.K_RIGHT], "up": [K.K_UP], "down": [K.K_DOWN], "jump": [K.K_KP2, K.K_PERIOD], "fire": [K.K_KP1, K.K_COMMA],
-     "lock": [K.K_KP3, K.K_SLASH]},
+     "lock": [K.K_KP3, K.K_SLASH], "swap": [K.K_KP0, K.K_RSHIFT]},
 ]
 CW, CH = render.CW, render.CH
 
@@ -48,7 +48,7 @@ def default_joy(dev, action):
         return [["a", dev, 1, -1], ["h", dev, 0, 0, 1]]
     if action == "down":
         return [["a", dev, 1, 1], ["h", dev, 0, 0, -1]]
-    btn = {"jump": [0], "fire": [2, 1], "lock": [4, 5]}[action]
+    btn = {"jump": [0], "fire": [2, 1], "lock": [4, 5], "swap": [3]}[action]
     return [["b", dev, b] for b in btn]
 
 
@@ -187,7 +187,7 @@ class Pad:
         for p in range(2):
             h, pr = self.held[p], self.pressed[p]
             res.append(dict(mx=int(h["right"]) - int(h["left"]), my=int(h["down"]) - int(h["up"]), fire=h["fire"], firep=pr["fire"],
-                            jump=h["jump"], jumpp=pr["jump"], lock=h["lock"]))
+                            jump=h["jump"], jumpp=pr["jump"], lock=h["lock"], swap=pr["swap"]))
         return res
 
     def bound_buttons(self):
@@ -478,7 +478,7 @@ class App:
             self.reward=orbit.REWARDS[event]
             if event==0:
                 gun=self.explore.choice("SLH")
-                for p in self.run.players[:self.run.n]:p.weapon,p.wl=gun,3
+                for p in self.run.players[:self.run.n]:p.equip_special(gun,3)
                 self.reward=WEAPONS[gun]["name"]+" LV3 SALVAGED"
                 orbit.record(self,"ARTIFACTS","NOVA CANNON")
             if event in (1,4):
@@ -533,14 +533,33 @@ class App:
             self.over_i = 0
 
     # ---- events ---------------------------------------------------------------------------------------------
+    def pause_source(self, ev):
+        if ev.type == pygame.KEYDOWN:
+            return ("keys", int(ev.key in (K.K_UP,K.K_DOWN,K.K_LEFT,K.K_RIGHT,K.K_KP_ENTER,K.K_BACKSPACE)))
+        if ev.type in (K.JOYBUTTONDOWN,K.JOYAXISMOTION,K.JOYHATMOTION,K.JOYDEVICEREMOVED):
+            return ("pad",getattr(ev,"instance_id",getattr(ev,"joy",0)))
+        return None
+
     def handle(self, ev):
         if ev.type == pygame.QUIT:
             self.quit()
         if ev.type in (pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED):
             self.pad.scan()
         m = self.mode
+        if m == "pause":
+            if self.pause_source(ev) != self.pause_owner:
+                return
+            if ev.type == K.JOYDEVICEREMOVED:
+                # Keep the game paused and allow keyboard recovery.
+                self.pause_owner = ("keys",0)
+                self.pause_label = "KEYBOARD"
+                self.pause_i = 0
+                return
         if m in ("run","flight"):
-            if (ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE) or (ev.type == pygame.JOYBUTTONDOWN and ev.button in (6, 7) and ev.button not in self.pad.bound_buttons()):
+            if (ev.type == pygame.KEYDOWN and ev.key in (K.K_ESCAPE,K.K_BACKSPACE)) or (ev.type == pygame.JOYBUTTONDOWN and ev.button in (6, 7) and ev.button not in self.pad.bound_buttons()):
+                self.pause_owner = self.pause_source(ev)
+                device,index = self.pause_owner
+                self.pause_label = ("PAD %d" % (self.pad_index(ev)+1) if device=="pad" else "P%d KEYS" % (index+1))
                 self.resume_mode=m
                 self.pause_i = 0
                 self.goto("pause")
@@ -871,7 +890,7 @@ class App:
                 ov = pygame.Surface((CW, CH), pygame.SRCALPHA)
                 ov.fill((0, 0, 0, 150))
                 c.blit(ov, (0, 0))
-                self.panel(c, "PAUSED", (300, 150, 360, 220))
+                self.panel(c, "PAUSED / "+self.pause_label, (300, 150, 360, 220))
                 self.menu_list(c, self.PAUSE_ITEMS, self.pause_i, 210)
         else:
             self.draw_backdrop(c)
@@ -901,8 +920,9 @@ class App:
         self.panel(c, "CONTROLS", (240, 70, 480, 300))
         self.menu_list(c, self.CTRL_ITEMS, self.ctrl_i, 130, gap=40)
         f.text(c, "PADS FOUND: %d" % len(self.pad.joys), 8, render.CYAN, (CW // 2, 340), "tc")
-        f.text(c, "P1 KEYS: WASD  J FIRE  K JUMP  L LOCK", 8, render.GREY, (CW // 2, 400), "tc")
-        f.text(c, "P2 KEYS: ARROWS  NUM1 FIRE  NUM2 JUMP  NUM3 LOCK", 8, render.GREY, (CW // 2, 420), "tc")
+        f.text(c, "PAD Y / BUTTON 3   SWAP RIFLE AND SPECIAL", 8, render.CYAN, (CW // 2, 380), "tc")
+        f.text(c, "P1 KEYS: WASD  J FIRE  K JUMP  L LOCK  I SWAP  ESC PAUSE", 8, render.GREY, (CW // 2, 400), "tc")
+        f.text(c, "P2 KEYS: ARROWS  NUM1 FIRE  NUM2 JUMP  NUM3 LOCK  NUM0 SWAP  BKSP PAUSE", 8, render.GREY, (CW // 2, 420), "tc")
 
     def draw_test(self, c):
         f = self.r.fonts
@@ -920,12 +940,12 @@ class App:
         for i, a in enumerate(ACTIONS):
             sel = i == self.remap_i
             col = render.YELLOW if sel else (170, 180, 220)
-            y = 100 + i * 36
+            y = 100 + i * 32
             f.text(c, ("> " if sel else "  ") + ACTION_LABEL[a], 8, col, (200, y))
             b = self.pad.binds(p, a)
             lbl = bind_label(b[0]) + (" +" if len(b) > 1 else "")
             f.text(c, lbl, 8, col, (760, y), "tr")
-        y = 100 + len(ACTIONS) * 36 + 6
+        y = 100 + len(ACTIONS) * 32 + 6
         for j, item in enumerate(["RESET TO DEFAULTS", "BACK"]):
             sel = self.remap_i == len(ACTIONS) + j
             f.text(c, ("> " if sel else "  ") + item, 8, render.YELLOW if sel else (170, 180, 220), (200, y + j * 28))

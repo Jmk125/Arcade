@@ -40,6 +40,8 @@ def setup(g):
                 while x<g.lv.arena_x0 and row[x]==ONEWAY:x+=1
                 if x-start>=4 and all(any(g.lv.tile(i,j)==SOLID for j in range(y+1,g.lv.h))
                                       for i in range(start,x)):
+                    if g.lv.relay and start<=g.lv.relay[0][0]//TILE<x:
+                        continue
                     if g.biome=="fracture":
                         g.lifts.append(Raft(start,y,x-start))
                         for i in range(start,x):row[i]=AIR
@@ -59,8 +61,15 @@ def shift(g):
                 g.tile_dirty.add((i,y))
 
 
+def sun_stop(lv,col):
+    for row in range(lv.h):
+        if lv.tile(col,row) in (SOLID,ONEWAY):
+            return row*TILE
+    return lv.h*TILE
+
+
 def sheltered(g,p):
-    return any(g.lv.tile(int(p.x//TILE),y) in (SOLID,ONEWAY) for y in range(int((p.y-20)//TILE)))
+    return sun_stop(g.lv,int(p.x//TILE))+TILE <= p.y-20
 
 
 def eclipse(g):

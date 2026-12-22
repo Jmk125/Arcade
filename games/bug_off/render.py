@@ -1449,6 +1449,12 @@ class Renderer:
             x, y = ox + (i % 3) * cs, oy + (i // 3) * cs
             if v == 8 and o.won <= 0:
                 pygame.draw.rect(surf, (20, 26, 40), (x + 2, y + 2, cs - 4, cs - 4))
+                # one triangle per neighbouring tile, sitting on its side of the gap
+                mid = cs // 2
+                for d, (dx, dy) in G.DIR_VEC.items():
+                    if 0 <= i % 3 - dx < 3 and 0 <= i // 3 - dy < 3:
+                        reach = 27 + int(t * 3) % 2 * 3
+                        self.arrow(surf, d, x + mid - dx * reach, y + mid - dy * reach, col)
                 continue
             surf.blit(pic, (x, y), ((v % 3) * cs, (v // 3) * cs, cs, cs))
             if o.won <= 0:

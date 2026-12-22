@@ -293,7 +293,18 @@ def enemy(kind, frame, face, hurt, extra=0):
         b = pygame.transform.flip(b,True,False)
     if hurt:
         b.fill((195,195,195,0),special_flags=pygame.BLEND_RGB_ADD)
-    _cache[key] = up(outline(b))
+    # A bright rim separates the carapace from dark, patterned backdrops.
+    if kind not in ("carrier","pillbox"):
+        for x in range(1,b.get_width()-1):
+            for y in range(b.get_height()):
+                pixel=b.get_at((x,y))
+                if pixel.a:
+                    if max(pixel[:3])>45:
+                        b.set_at((x,y),sh(pixel[:3],1.28))
+                    break
+    sprite=outline(b)
+    scale=2 if kind in ("carrier","pillbox") else 2.4
+    _cache[key]=pygame.transform.scale(sprite,(round(sprite.get_width()*scale),round(sprite.get_height()*scale)))
     return _cache[key]
 
 def capsule(letter, t):

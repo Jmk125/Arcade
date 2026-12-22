@@ -1,7 +1,7 @@
 """Level generator. Every level is built from the same small kit of PLATFORM STYLES, re-skinned per biome:
 
     FLOOR     solid ground slab            LEDGE   thin one-way platform (jump up through it, down+jump to drop)
-    BRIDGE    one-way span that collapses behind you     CRUMBLE  stepping stone that drops then regrows
+    BRIDGE    one-way span that collapses and regrows     CRUMBLE  stepping stone that drops then regrows
     LIFT      moving platform (a Lift entity)            PILLAR   solid cover block on the floor
     SPIKES    hazard strip on the floor    PIT     liquid-filled gap
 
@@ -9,6 +9,7 @@ Patterns below stamp those styles into a grid, always starting and ending on a f
 and every jump stays inside what the player can do (gaps <= 3 tiles, step-ups <= 2-3 rows). A stage is just a list of
 patterns picked by weight, then populated with enemies/pickups, then closed with a one-screen boss arena."""
 import random
+import sorties
 
 from defs import *
 
@@ -52,6 +53,8 @@ class Level:
         self.arena_x0 = w - ARENA_W
         self.start = (3 * TILE, 0)
         self.patterns = []
+        self.relay = None
+        self.sections = []
 
     def tile(self, x, y):
         if x < 0 or x >= self.w:
@@ -109,7 +112,7 @@ class Gen:
         self.rng = random.Random(seed)
         self.stage, self.biome, self.boss, self.diff = stage, biome, boss, diff
         n = min(360, 200 + 14 * stage)
-        self.lv = Level(n + 60 + ARENA_W, biome, stage, boss)
+        self.lv = Level(n + 160 + ARENA_W, biome, stage, boss)
         self.x = 0
         self.fr = 16
         self.n = n
@@ -199,10 +202,12 @@ class Gen:
         self.x += 4
         w = r.randint(8, 13)
         style_pit(lv, self.x, self.x + w)
-        x = self.x + 2
-        while x + 2 <= self.x + w - 1:
-            style_ledge(lv, x, x + 2, self.fr, CRUMBLE)
-            x += 4
+        if self.biome=="array":
+            # solar_shelters reinforces the sections beneath the sunshades.
+            style_ledge(lv,self.x,self.x+w,self.fr,CRUMBLE)
+        else:
+            for x in range(self.x+2,self.x+w-2,4):
+                style_ledge(lv,x,x+2,self.fr,CRUMBLE)
         self.x += w
         style_floor(lv, self.x, self.x + 5, self.fr)
         self.x += 5
@@ -293,13 +298,58 @@ class Gen:
         self.lv.spawns.append((kind, (x+18)*TILE+16, (row-3)*TILE, None))
         self.x += 24
 
-    def build(self, gauntlet=False):
+    def p_relay(self):
+        """Two players can split up or a solo player can take either route."""
+        lv,x,r = self.lv,self.x,self.fr
+        style_floor(lv,x,x+28,r)
+        style_ledge(lv,x+3,x+23,r-3)
+        style_pillar(lv,x+7,2,r-1,r)
+        style_pillar(lv,x+16,2,r-1,r)
+        # A relay feeds the turrets on the other lane. Vary which lane is safer.
+        top = self.stage%2 or self.stage==1
+        cell_row,gun_row = (r-3,r) if top else (r,r-3)
+        cell = ((x+13)*TILE+16,cell_row*TILE)
+        guns = [((x+20)*TILE+16,gun_row*TILE)]
+        if self.stage>=4:
+            guns.append(((x+10)*TILE+16,gun_row*TILE))
+        lv.relay = (cell,guns)
+        lv.spawns.append(("pillbox",*cell,"relay"))
+        for gun in guns:
+            lv.spawns.append(("turret",*gun,"linked"))
+        self.x += 28
+
+    def field_section(self,kind):
+        x,row,lv=self.x,self.fr,self.lv
+        self.x+=sorties.WIDTH[kind]
+        style_floor(lv,x,self.x,row)
+        if kind=="fortress":
+            style_ledge(lv,x+6,x+24,row-3)
+            style_ledge(lv,x+12,x+22,row-6)
+        elif kind=="warden":
+            for a in (5,21):
+                style_ledge(lv,x+a,x+a+6,row-3)
+        elif kind=="transport":
+            style_ledge(lv,x+5,x+11,row-3)
+            style_ledge(lv,x+22,x+27,row-3)
+        lv.sections.append((kind,x,row))
+
+    def build(self, gauntlet=False, sections=()):
         lv = self.lv
         style_floor(lv, 0, 12, self.fr)          # safe start
         self.x = 12
         last = None
-        while self.x < self.n:
-            if gauntlet:
+        added = 0
+        while self.x-added < self.n:
+            if sections and len(lv.sections)<len(sections):
+                index=len(lv.sections)
+                if self.x-added>=self.n*(.19,.70)[index]:
+                    kind=sections[index]
+                    self.field_section(kind)
+                    added+=sorties.WIDTH[kind]
+                    continue
+            if (gauntlet or self.stage%3==1) and not lv.relay and self.x-added>=self.n*.43:
+                name = "relay"
+            elif gauntlet:
                 name = ("bunker" if len(lv.patterns)%3 == 0 else
                         self.rng.choice(("flat", "pillars", "tiers", "bridge", "gaps")))
             else:
@@ -310,7 +360,8 @@ class Gen:
             x0 = self.x
             getattr(self, "p_" + name)()
             lv.patterns.append((name, x0, self.x, self.fr))
-            populate(self, name, x0, self.x)
+            if name!="relay":
+                populate(self, name, x0, self.x)
         self.goto_row(ARENA_ROW)
         ax = self.x
         w = ax + ARENA_W
@@ -349,16 +400,16 @@ ARENA_LEDGES = {
     "scarab":[(2,3,5),(23,3,5)],
     "horror":[(4,3,6),(12,6,6),(20,3,6)],
     "mimic":[(4,3,6),(20,3,6)],
-    "mandible": [(8, 4, 5), (17, 4, 5)],
-    "spore": [(4, 4, 6), (20, 4, 6), (12, 7, 6)],
-    "worm": [(6, 4, 5), (19, 4, 5)],
-    "moth": [(3, 4, 5), (22, 4, 5), (12, 4, 6)],
-    "colossus": [(9, 4, 4), (18, 4, 4)],
-    "tank": [(5, 4, 5), (20, 4, 5)],
-    "wall": [(14, 4, 6), (8, 7, 5)],
-    "scorpion": [(7, 4, 5), (18, 4, 5)],
-    "leviathan": [(4, 4, 5), (12, 6, 6), (21, 4, 5)],
-    "overmind": [(3, 4, 5), (22, 4, 5), (12, 7, 6)],
+    "mandible": [(8, 3, 5), (17, 3, 5)],
+    "spore": [(4, 3, 6), (20, 3, 6), (12, 6, 6)],
+    "worm": [(6, 3, 5), (19, 3, 5)],
+    "moth": [(3, 3, 5), (22, 3, 5), (12, 3, 6)],
+    "colossus": [(9, 3, 4), (18, 3, 4)],
+    "tank": [(5, 3, 5), (20, 3, 5)],
+    "wall": [(14, 3, 6), (8, 6, 5), (14, 8, 6), (8, 10, 5)],
+    "scorpion": [(7, 3, 5), (18, 3, 5)],
+    "leviathan": [(4, 3, 5), (12, 6, 6), (21, 3, 5)],
+    "overmind": [(3, 3, 6), (21, 3, 6), (12, 6, 6)],
 }
 
 
@@ -416,8 +467,41 @@ def populate(gen, name, x0, x1):
         lv.spawns.append(("pillbox", x * TILE + 16, r * TILE, "+"))
 
 
-def generate(stage, biome, boss, seed, diff=1, mode="run"):
-    lv = Gen(stage, biome, boss, seed, diff).build(mode == "gauntlet")
+def solar_shelters(lv):
+    """Place a sunshade every eight tiles, with a permanent perch over long pits."""
+    for start in range(6,lv.arena_x0,8):
+        end = min(start+4,lv.arena_x0)
+        floors = [next((y for y in range(lv.h) if lv.tile(x,y)==SOLID),None)
+                  for x in range(start,end)]
+        ground = [y for y in floors if y is not None]
+        if ground:
+            row = min(ground)
+        else:
+            # Use the height of the nearest bank, even for moving lifts.
+            row = next((y for dist in range(1,16) for x in (start-dist,end-1+dist)
+                        if 0<=x<lv.w for y in range(lv.h) if lv.tile(x,y)==SOLID),ARENA_ROW)
+        if len(ground)<end-start:
+            # Flare refuges cannot collapse while a player waits underneath.
+            for x in range(start,end):
+                if lv.tile(x,row) in (AIR,BRIDGE,CRUMBLE):
+                    lv.set(x,row,ONEWAY)
+        # Keep a two-tile landing past the lip so dropping off a canopy
+        # doesn't funnel the player straight into a pit.
+        if ground and end+1<lv.arena_x0:
+            for x in range(end,end+2):
+                if lv.tile(x,lv.liquid_row)==LIQUID and lv.tile(x,row)==AIR:
+                    lv.set(x,row,CRUMBLE)
+        style_ledge(lv,start,end,max(1,row-3))
+
+
+def generate(stage, biome, boss, seed, diff=1, mode="run", campaign_seed=None):
+    sections=sorties.schedule(seed if campaign_seed is None else campaign_seed,stage)
+    lv = Gen(stage, biome, boss, seed, diff).build(mode == "gauntlet",sections)
+    # Give the first threat space, then a breather to regroup before the arena.
+    lv.spawns = [sp for sp in lv.spawns if sp[1]<(lv.arena_x0-9)*TILE or sp[0] in ("pillbox","carrier")]
+    if stage==1:
+        lv.spawns = [sp for sp in lv.spawns if sp[1]>=23*TILE or sp[0] in ("pillbox","carrier")]
+        lv.spawns.append(("crawler",11*TILE,lv.start[1],None))
     lv.spawns.sort(key=lambda s: s[1])
     if stage == 1:                                    # a gift near the start so the first minute is fun
         sp = stands(lv, 26, 34)
@@ -425,4 +509,6 @@ def generate(stage, biome, boss, seed, diff=1, mode="run"):
             x, r, t = sp[0]
             lv.spawns.append(("pillbox", x * TILE + 16, r * TILE, "S"))
             lv.spawns.sort(key=lambda s: s[1])
+    if biome=="array":
+        solar_shelters(lv)
     return lv

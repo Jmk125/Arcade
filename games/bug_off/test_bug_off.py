@@ -99,14 +99,17 @@ def solve(academy):
     b = o.board
     if k=="shape":
         for _ in range(b.rounds):
-            for _ in range(b.choices.index(b.target)):
-                fire("r")
-            for _ in range(60):
-                if b.preview:
-                    break
-                dx,dy = b.goal[0]-b.x,b.goal[1]-b.y
-                academy.update(.05,dict(mx=0 if abs(dx)<4 else (1 if dx>0 else -1),
-                                         my=0 if abs(dy)<4 else (1 if dy>0 else -1)))
+            academy.update(.01,{})
+            for index,(cells,spot) in b.solution.items():
+                while b.cursor!=index:
+                    fire("r")
+                while b.pieces[index]!=cells:
+                    fire("u")
+                while b.x!=spot[0]:
+                    move("r" if spot[0]>b.x else "l")
+                while b.y!=spot[1]:
+                    move("d" if spot[1]>b.y else "u")
+                fire("d")
             wait()
         return
     if k=="sequence":
@@ -126,9 +129,10 @@ def solve(academy):
                     continue
                 if p+delta<b.n*b.n and p+delta not in b.walls:
                     yield d,p+delta
+        academy.update(.01,{})
         for d in path(0,b.n*b.n-1,edges):
-            fire(d)
-        move("r")
+            move(d)
+        fire("r")
         wait()
         wait()
         return

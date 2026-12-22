@@ -9,6 +9,7 @@ import landforms
 import deep
 import levelgen
 import weapons
+import sorties
 from defs import *
 from enemies import Enemy
 
@@ -27,8 +28,20 @@ class Player:
         self.suit = i
         self.reset_run()
 
+    def equip_special(self, gun, level):
+        if self.weapon=="R":
+            self.reserve = ("R",self.wl)
+        elif not self.reserve:
+            self.reserve = ("R",1)
+        self.weapon,self.wl = gun,level
+
+    def switch_gun(self):
+        if self.reserve:
+            (self.weapon,self.wl),self.reserve = self.reserve,(self.weapon,self.wl)
+
     def reset_run(self, weapon="R"):
         self.weapon, self.wl = weapon, 1
+        self.reserve = ("R",1) if weapon!="R" else None
         self.perks = {}
         self.score = 0
         self.kills = 0
@@ -162,14 +175,18 @@ class Game:
         self.biome, self.boss_kind = biome, boss
         self.scale = (1 + .11 * (self.stage - 1)) * DIFF_ENEMY[run.diff]
         self.mode = "gauntlet" if mode=="gauntlet" else "run"
-        self.lv = levelgen.generate(self.stage, biome, boss, run.rng.randrange(1 << 30), run.diff, mode)
+        self.lv = levelgen.generate(self.stage, biome, boss, run.rng.randrange(1 << 30), run.diff, mode, run.seed)
+        self.sections=[sorties.Section(*spec) for spec in self.lv.sections]
+        self.rover=next((s.rover for s in self.sections if s.rover),None)
         self.vertical = self.lv.vertical
         self.weather = hazards.Weather(biome,run.seed,self.stage)
         self.players = run.players
         self.lifts = self.lv.lifts
         self.bullets, self.ebullets, self.enemies, self.items = [], [], [], []
         self.parts, self.floaters = [], []
-        self.timers = {}                  # (tx,ty) -> [kind, t]
+        self.timers = {}                  # unstable tile -> [kind, elapsed]
+        self.relay_down = False
+        self.rebuilding = {}              # missing tile -> (original kind, time left)
         self.tile_dirty = set()
         self.si = 0
         self.t = 0.0
@@ -357,6 +374,8 @@ class Game:
         while self.si < len(sp) and sp[self.si][1] <= edge:
             kind, x, y, extra = sp[self.si]
             self.si += 1
+            if extra=="linked" and self.relay_down:
+                continue
             if kind == "flyer" or kind == "carrier":
                 e = Enemy(kind, self.cam_x + CW + 30, y, extra, self.scale)
                 e.base_y = y
@@ -384,7 +403,19 @@ class Game:
         self.boom(e.x, e.cy, 1.5 if e.kind in ("brute", "nest") else .8, (255, 200, 90))
         if hasattr(e, "parent"):
             e.parent.kids = max(0, e.parent.kids - 1)
-        if e.kind in ("carrier", "pillbox"):
+        if e.field and e.field.killed(self,e):
+            return
+        if e.extra=="relay":
+            self.relay_down = True
+            for gun in self.enemies:
+                if gun.extra=="linked" and not gun.dead:
+                    gun.dead=True
+                    self.boom(gun.x,gun.cy,1.25)
+            self.float_text(e.x,e.y-58,"GRID OFFLINE  +500",(100,245,255))
+            self.add_score(500)
+            self.drop_item("+",e.x,e.cy)
+            self.sfx("capsule")
+        elif e.kind in ("carrier", "pillbox"):
             self.drop_item(e.drop or random.choice(DROP_WEAPONS), e.x, e.cy)
             self.sfx("capsule")
         elif e.kind != "gnat":
@@ -417,6 +448,9 @@ class Game:
     def hurt_player(self, p, pit=False):
         if not p.alive or (not pit and (p.inv > 0 or p.barrier > 0)):
             return
+        if self.rover and p in self.rover.crew:
+            self.rover.damage(self)
+            return
         if not pit:
             self.stats[p.i]['taken']+=1
             p.armor -= 1
@@ -441,8 +475,11 @@ class Game:
         self.shake = .3
         if not p.perks.get("memory"):
             p.weapon, p.wl = "R", 1
-        elif p.wl > 1:
-            p.wl -= 1
+            p.reserve = None
+        else:
+            p.wl = max(1,p.wl-1)
+            if p.reserve:
+                p.reserve = (p.reserve[0],max(1,p.reserve[1]-1))
         if self.run.lives > 0:
             self.run.lives -= 1
         else:
@@ -482,24 +519,33 @@ class Game:
         self.stats[p.i]['pickups']+=1
         k = it.kind
         if k in WEAPONS:
+            if p.reserve and p.reserve[0]==k:
+                p.switch_gun()
             if p.weapon == k:
                 p.wl = max(p.wl,it.stored_level) if it.stored_level else min(3,p.wl+1)
+            elif k=="R":
+                p.reserve = (p.weapon,p.wl)
+                p.weapon,p.wl = "R",it.stored_level or 1
             else:
-                old = Item(p.weapon,p.x,p.y-12)
-                old.stored_level,old.source = p.wl,p
-                # Prefer a landing behind the player, then try the other side.
-                old.vx = -p.face*104
-                for offset in (-p.face*48,p.face*48,-p.face*30,p.face*30):
-                    target = p.x+offset
-                    row = int(p.y//TILE)
-                    if self.cam_x+15<=target<=self.cam_x+CW-15 and any(
-                            self.lv.tile(int(target//TILE),r) in STANDS for r in range(row,row+3)):
-                        old.vx = offset*2
-                        break
-                old.vy = -300
-                old.life = 10.
-                self.items.append(old)
-                p.weapon, p.wl = k, it.stored_level or 1
+                if p.weapon=="R" and p.reserve:
+                    p.switch_gun()
+                if p.weapon!="R":
+                    # Throw opposite actual travel, even when aiming backwards.
+                    back = -p.face if abs(p.vx)<10 else (-1 if p.vx>0 else 1)
+                    old = Item(p.weapon,p.x,p.y-12)
+                    old.stored_level,old.source = p.wl,p
+                    old.vx,old.vy = back*150,-300
+                    for distance in (72,48,32):
+                        target = p.x+back*distance
+                        row = int(p.y//TILE)
+                        if self.cam_x+15<=target<=self.cam_x+CW-15 and any(
+                                self.lv.tile(int(target//TILE),r) in STANDS for r in range(row,row+3)):
+                            old.vx = back*distance*2
+                            break
+                    old.life = 10.
+                    self.items.append(old)
+                p.equip_special(k,it.stored_level or 1)
+
             self.float_text(p.x, p.y - 56, WEAPONS[k]["name"] + (" L%d" % p.wl if p.wl > 1 else ""), WEAPONS[k]["cap"])
         elif k == "+":
             if p.armor < p.maxarmor:
@@ -538,6 +584,9 @@ class Game:
         frozen = self.state in ("intro", "clear")
         if frozen:
             inp = dict(mx=0, my=0, fire=False, jump=False, jumpp=False, lock=False)
+        if inp.get("swap") and p.reserve:
+            p.switch_gun()
+            self.sfx("pickup")
         mx, my, lock = inp["mx"], inp["my"], inp["lock"]
         spd = RUN * (1 + .12 * perks.get("boots", 0))
         # stance
@@ -614,7 +663,8 @@ class Game:
                 if self.biome=="wreck":
                     while col>0 and self.lv.tile(col-1,row)==ONEWAY:col-=1
                     if landforms.live(self,col,row) and (self.t+col*.4+row)%9>8.65:self.hurt_player(p)
-                elif self.state=="play" and col<self.lv.arena_x0:
+                elif (self.state=="play" and col<self.lv.arena_x0 and
+                      not (self.lv.relay and self.lv.relay[0][0]//TILE-10<=col<self.lv.relay[0][0]//TILE+10)):
                     self.lv.set(col,row,CRUMBLE)
                     self.tile_dirty.add((col,row))
                     self.timers[col,row]=[CRUMBLE,0]
@@ -694,32 +744,29 @@ class Game:
                 for col in range(key[0]+1,key[0]+5):
                     self.lv.set(col,key[1],AIR)
                     self.tile_dirty.add((col,key[1]))
-        for key in list(self.timers):
-            kind, t = self.timers[key]
-            t += dt
-            lim = .55 if kind == CRUMBLE else .3
-            if self.biome=="magma" and kind==CRUMBLE:lim=.85
-            if t >= lim and kind != "gone":
-                tx, ty = key
-                self.lv.set(tx, ty, AIR)
-                self.tile_dirty.add(key)
-                self.spark(tx * TILE + 16, ty * TILE + 8, BIOMES[self.biome]["rock"][1], 6)
-                self.sfx("crumble", .3)
-                if kind == CRUMBLE:
-                    self.timers[key] = ["gone", 0.0]
-                else:
-                    del self.timers[key]
+        for key,(kind,left) in list(self.rebuilding.items()):
+            left -= dt
+            if left>0:
+                self.rebuilding[key] = (kind,left)
                 continue
-            if kind == "gone":
-                if t >= 3.2:
-                    tx, ty = key
-                    blocked = any(p.alive and abs(p.x - (tx * TILE + 16)) < 24 and abs(p.y - ty * TILE) < 40 for p in self.players)
-                    if not blocked:
-                        self.lv.set(tx, ty, CRUMBLE)
-                        self.tile_dirty.add(key)
-                        del self.timers[key]
-                        continue
-            self.timers[key][1] = t
+            # Both tile types are one-way. Restoring beneath a jumping player
+            # is safe, and waiting at the edge must not block the next tile.
+            self.lv.set(*key,kind)
+            self.tile_dirty.add(key)
+            del self.rebuilding[key]
+        for key,(kind,t) in list(self.timers.items()):
+            t += dt
+            limit = .3 if kind==BRIDGE else (.85 if self.biome=="magma" else .55)
+            if t < limit:
+                self.timers[key][1] = t
+                continue
+            tx,ty = key
+            self.lv.set(tx,ty,AIR)
+            self.tile_dirty.add(key)
+            self.spark(tx*TILE+16,ty*TILE+8,BIOMES[self.biome]["rock"][1],6)
+            self.sfx("crumble",.3)
+            self.rebuilding[key] = (kind,2.5 if kind==BRIDGE else 3.2)
+            del self.timers[key]
 
     # ---- main step ----
     def update(self, dt, inputs):
@@ -731,7 +778,12 @@ class Game:
                 self.state, self.st_t = "play", 0
         for L in self.lifts:
             L.update(dt)
+        if self.state=="play" and not self.site:
+            for section in self.sections:
+                section.update(self,dt,inputs)
         for i, p in enumerate(self.players):
+            if self.rover and p in self.rover.crew:
+                continue
             inp = inputs[i]
             if p.out and not p.alive and inp.get("firep") and self.try_join(i):
                 continue
@@ -754,8 +806,6 @@ class Game:
                 self.boss = bosses.make(self.boss_kind, self)
                 self.boss_start = True
                 self.run.encounter(self.biome,self.boss_kind)
-        if getattr(self,"irradiated",False) and self.state=="play":
-            self.weather.left=min(6,self.weather.left)
         self.weather.update(self,dt)
         if self.bridges:deep.shift(self)
         self.update_tiles(dt)
@@ -812,6 +862,14 @@ class Game:
                 e.frozen=False
                 e.thawed=True
                 self.spark(e.x,e.cy,(117,218,250),13)
+            if e.role=="warden":
+                e.field.guard(self,e,dt)
+                continue
+            if e.role in ("node","battery") and e.x>cx1:
+                continue
+            if e.role=="node" or e.extra=="relay":
+                # The power cell is fixed to its mount and always vulnerable.
+                continue
             enemies.THINK[e.kind](self, e, dt)
             if self.shafts and e.kind in ("crawler","runner","hopper","flyer") and deep.lit(self,e.x):
                 x=min((u for u in self.shafts if self.shafts[u]),key=lambda u:abs(e.x-u))
@@ -848,10 +906,16 @@ class Game:
             for e in self.enemies:
                 if e.dead or not e.awake:
                     continue
-                if abs(e.x - b.x) > e.w / 2 + 14 or abs(e.cy - b.y) > e.h / 2 + 14:
+                # Let shots catch the enlarged armor without increasing contact damage.
+                rr = b.r * b.size
+                pad = 0 if e.kind in ("pillbox","carrier") or e.role=="warden" else 4
+                if abs(e.x-b.x)>e.w/2+pad+rr or abs(e.cy-b.y)>e.h/2+2*pad+rr:
                     continue
                 rx, ry, rw, rh = e.rect()
-                rr = b.r * b.size
+                rx -= pad
+                ry -= pad if e.kind in enemies.FLYING else 2*pad
+                rw += 2*pad
+                rh += 2*pad
                 if rx - rr < b.x < rx + rw + rr and ry - rr < b.y < ry + rh + rr:
                     if e.invuln:
                         if b.kind != "flame":
@@ -935,6 +999,9 @@ class Game:
             if self.lv.tile(int(b.x // TILE), int(b.y // TILE)) == SOLID:
                 self.spark(b.x, b.y, (255, 160, 100), 3)
                 continue
+            if self.rover and self.rover.crew and abs(b.x-self.rover.x)<57 and abs(b.y-self.rover.y+28)<29:
+                self.rover.damage(self)
+                continue
             hit = False
             for p in self.players:
                 if p.alive:
@@ -965,11 +1032,11 @@ class Game:
                 it.vx = 0
             self.phys_move(it, dt, 10, 18)
             if it.wall:
-                it.vx = -it.vx
+                it.vx = 0 if it.source else -it.vx
             if it.source:
                 if not it.ground:
                     it.x = clamp(it.x,self.cam_x+16,self.cam_x+CW-16)
-                if abs(it.source.x-it.x)>24 or (it.ground and abs(it.source.cy-it.y)>36):
+                if it.ground and (abs(it.source.x-it.x)>24 or abs(it.source.cy-it.y)>36):
                     it.separated = True
             if it.ground and it.vy == 0 and it.t < .6 and not it.source:
                 it.vy = -220

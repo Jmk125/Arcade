@@ -35,6 +35,7 @@ class Enemy:
         self.ground = False
         self.rider = None
         self.wall = 0
+        self.field = self.role = None
         self.awake = False
         self.state = 0
         self.timer = random.uniform(.4, 1.6)
@@ -277,13 +278,7 @@ def think_nest(g, e, dt):
 
 
 def think_pillbox(g, e, dt):
-    e.t += dt
-    e.timer -= dt
-    on = abs(g.cam_x + CW / 2 - e.x) < CW / 2
-    if e.timer <= 0:
-        e.state = 1 - e.state if on else 0
-        e.timer = 1.1 if e.state else 1.4
-    e.invuln = not e.state
+    # Supply cases are always shootable.
     e.vy = min(900, e.vy + 1800 * dt)
     g.phys_move(e, dt, e.w / 2, e.h)
 

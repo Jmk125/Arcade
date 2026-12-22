@@ -299,6 +299,7 @@ def wall(b,s,cx,cy,t):
         a.joint((170,48,99),47,114,25)
         a.eye(CYAN if b.exposed else RED,47,114,14+round(2*sin(t*7)))
     for c in b.cn:
+        if b.open() and c is b.cn[1]:continue
         v=234+(c['y']-b.floor)/2
         if c['hp']<=0:
             a.joint((58,34,59),47,v,14)

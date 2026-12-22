@@ -16,21 +16,66 @@ CATALOG = {
     "mines": ("MINEFIELD SCANNER","SCANNER",1,"Flag every hidden mine using the numbered cells.","Count all eight neighbors, including diagonals."),
     "drone": ("PROGRAM THE DRONE","DRONE",1,"Queue a route from the robot to the green socket.","Plan one turn at a time. A crash leaves your program editable."),
     "code": ("ALIEN CODEBREAKER","CODE",1,"Deduce the hidden code from the feedback.","Exact means right place. Misplaced means a correct digit in the wrong slot."),
-    "shape": ("SHAPE MATCH","SHAPES",1,"Fit the matching piece into the outline.","Fire Left / Right changes pieces. Move with the stick. Close fits snap into place."),
+    "shape": ("SHAPE MATCH","SHAPES",1,"Pick the pieces that fill the cutout together.","Fire Left / Right picks, Up turns, Down places or lifts. Some pieces are decoys."),
     "flip": ("CIRCUIT FLIP","SWITCHES",1,"Turn off every light.","Fire Down flips a light and its four neighbors. Fire Right checks your work."),
     "sequence": ("SEQUENCE LOCK","PATTERN",1,"Find the next number in the pattern.","Look at the gaps between numbers. Move to choose. Fire Right checks your answer."),
 }
 
-SHAPES = (
-    ("11111","11111","01110","01110","00100"),
-    ("01110","11111","11011","11011","11011"),
-    ("11000","11000","11000","11111","11111"),
-    ("00100","01110","11111","01110","00100"),
-    ("00100","00100","11111","00100","00100"),
-    ("11111","11111","01110","01110","01110"),
-    ("10001","11011","01110","11011","10001"),
-    ("00100","01110","11111","11011","10001"),
-)
+# Shape Match pieces. They can be turned but never mirrored, so L/J and S/Z differ.
+SHAPES = tuple(tuple((x,y) for y,row in enumerate(s.split()) for x,v in enumerate(row) if v=="1") for s in (
+    "111", "11 10",                                             # 3 squares
+    "1111", "11 11", "111 010", "111 100", "111 001", "011 110", "110 011",   # 4
+    "11 11 10", "11 11 01", "111 010 010", "101 111", "1111 1000", "100 100 111",   # 5
+))
+SHAPE_BOARD = 7
+
+
+def turn(cells):
+    """Quarter turn clockwise, shifted back to start at 0,0."""
+    out = [(-y,x) for x,y in cells]
+    left,top = min(x for x,y in out),min(y for x,y in out)
+    return tuple(sorted((x-left,y-top) for x,y in out))
+
+
+def extent(cells):
+    return max(x for x,y in cells)+1,max(y for x,y in cells)+1
+
+
+def at(cells,x,y):
+    return {(x+i,y+j) for i,j in cells}
+
+
+def make_cutout(count):
+    """Pack `count` different pieces tightly together. Returns (shape ids, [(cells,x,y)])."""
+    n = SHAPE_BOARD
+    while True:
+        ids = random.sample(range(len(SHAPES)),count)
+        used,spots = set(),[]
+        for i in ids:
+            cells = tuple(sorted(SHAPES[i]))
+            for _ in range(random.randrange(4)):
+                cells = turn(cells)
+            w,h = extent(cells)
+            options = []
+            for y in range(n-h+1):
+                for x in range(n-w+1):
+                    part = at(cells,x,y)
+                    if part&used:
+                        continue
+                    touch = sum((a+dx,b+dy) in used for a,b in part for dx,dy in DIR.values())
+                    if used and touch<2:
+                        continue
+                    # first piece near the middle, later ones hugging what is there
+                    score = touch if used else -abs(x+w/2-n/2)-abs(y+h/2-n/2)
+                    options.append((score+random.random()*1.5,x,y))
+            if not options:
+                break
+            _,x,y = max(options)
+            used |= at(cells,x,y)
+            spots.append((cells,x,y))
+        if len(spots)==count:
+            return ids,spots
+
 
 DIR = {"u":(0,-1),"r":(1,0),"d":(0,1),"l":(-1,0)}
 VECTORS = list(DIR.values())
@@ -67,9 +112,7 @@ class Drill:
         k,t = self.kind,self.tier
         if k=="shape":
             self.round = 1
-            self.rounds = 1+t
-            self.tolerance = 15-2*t
-            self.targets = random.sample(range(len(SHAPES)),self.rounds)
+            self.rounds = 1+(t==2)
             self.new_shape()
         elif k=="flip":
             self.n = self.cols = self.rows = 3+t
@@ -133,6 +176,7 @@ class Drill:
                 self.make_laser()
             elif k=="drone":
                 self.program = []
+                self.ready = False   # ignore a stick still held from walking up
                 self.pos = 0
                 self.limit = 2*(self.n-1)
                 path = list("rd"*(self.n-1))
@@ -151,28 +195,85 @@ class Drill:
             if i//self.n==j//self.n or i%self.n==j%self.n})
 
     def new_shape(self):
-        self.target = self.targets[self.round-1]
-        self.choices = random.sample([i for i in range(len(SHAPES)) if i!=self.target],
-                                     2 if not self.tier else 3)
-        self.choices.insert(random.randrange(len(self.choices)+1),self.target)
+        need,decoys = ((3,2),(4,2),(4,3))[self.tier]
+        ids,spots = make_cutout(need)
+        self.target = set().union(*(at(*spot) for spot in spots))
+        others = random.sample([i for i in range(len(SHAPES)) if i not in ids],decoys)
+        tray = [(cells,(x,y)) for cells,x,y in spots]+[(tuple(sorted(SHAPES[i])),None) for i in others]
+        random.shuffle(tray)
+        self.pieces,self.solution = [],{}
+        for index,(cells,spot) in enumerate(tray):
+            if spot:
+                self.solution[index] = (cells,spot)
+            for _ in range(random.randrange(4)):   # every piece starts turned at random
+                cells = turn(cells)
+            self.pieces.append(cells)
+        self.placed = {}
         self.cursor = 0
-        self.x,self.y = 89,237
-        self.goal = (random.randint(219,331),random.randint(165,307))
+        self.x = self.y = 1
+        self.ready = False
+        self.last = None
+
+    def clamp(self):
+        w,h = extent(self.pieces[self.cursor])
+        self.x = min(SHAPE_BOARD-w,max(0,self.x))
+        self.y = min(SHAPE_BOARD-h,max(0,self.y))
+
+    def filled(self):
+        return set().union(set(),*(at(self.pieces[i],*spot) for i,spot in self.placed.items()))
+
+    def fits(self):
+        part = at(self.pieces[self.cursor],self.x,self.y)
+        return part<=self.target and not part&self.filled()
 
     def align(self,inp,dt):
+        """Stick moves square by square. Fire left/right picks, up turns, down drops or lifts."""
+        mx,my = inp.get("mx",0),inp.get("my",0)
+        d = None
+        if max(abs(mx),abs(my))>.3:
+            d = ("r" if mx>0 else "l") if abs(mx)>=abs(my) else ("d" if my>0 else "u")
+        self.delay -= dt
+        if d is None:
+            self.ready = True
+        elif self.ready and self.cursor not in self.placed and (d!=self.last or self.delay<=0):
+            self.delay = .28 if d!=self.last else .12
+            self.x += DIR[d][0]
+            self.y += DIR[d][1]
+            self.clamp()
+            self.note = ""
+        self.last = d
+        result = None
         for key in inp.get("fp",()):
             if key in ("l","r"):
-                self.cursor = (self.cursor+(1 if key=="r" else -1))%len(self.choices)
-        dx,dy = inp.get("mx",0),inp.get("my",0)
-        step = 144*dt/max(1,math.hypot(dx,dy))
-        self.x = min(355,max(65,self.x+step*dx))
-        self.y = min(314,max(160,self.y+step*dy))
-        nearby = math.dist((self.x,self.y),self.goal)<=self.tolerance
-        self.note = "TRY ANOTHER SHAPE" if nearby else ""
-        if nearby and self.choices[self.cursor]==self.target:
-            self.x,self.y = self.goal
-            self.note = "PERFECT FIT"
-            self.preview = .38
+                self.cursor = (self.cursor+(1 if key=="r" else -1))%len(self.pieces)
+                self.note = ""
+            elif key=="u" and self.cursor not in self.placed:
+                w,h = extent(self.pieces[self.cursor])
+                self.pieces[self.cursor] = turn(self.pieces[self.cursor])
+                self.x += (w-h)//2          # turn about the middle
+                self.y += (h-w)//2
+                self.note = ""
+            elif key=="d" and self.cursor in self.placed:
+                self.x,self.y = self.placed.pop(self.cursor)
+                self.note = ""
+            elif key=="d":
+                self.clamp()
+                if not self.fits():
+                    self.note = "IT DOESN'T FIT THERE"
+                    continue
+                self.placed[self.cursor] = (self.x,self.y)
+                result = "guess"
+                if self.filled()==self.target:
+                    self.note = "PERFECT FIT"
+                    self.preview = .7
+                    break
+                self.note = ""
+                count = len(self.pieces)
+                self.cursor = next((self.cursor+i)%count for i in range(1,count+1)
+                                   if (self.cursor+i)%count not in self.placed)
+            if self.cursor not in self.placed:
+                self.clamp()
+        return result
 
     def make_mines(self):
         n = self.n
@@ -278,29 +379,17 @@ class Drill:
         k = self.kind
         if k=="shape":
             return self.align(inp,dt)
+        if k=="drone":
+            return self.steer(inp)
         mx,my = inp.get("mx",0),inp.get("my",0)
         d = ("r" if mx>0 else "l") if mx else ("d" if my>0 else "u") if my else None
         self.delay -= dt
         if d and (d!=self.last or self.delay<=0):
             self.delay = .30 if d!=self.last else .15
-            if k=="drone":
-                if d=="l" and self.program:
-                    self.program.pop()
-                    self.pos = 0
-                if d=="r" and d!=self.last and self.program:
-                    self.running = True
-                    self.pos = self.step_time = self.index = 0
-            else:
-                self.move(d)
+            self.move(d)
             self.note = ""
         self.last = d
         for button in inp.get("fp",()):
-            if k=="drone":
-                if len(self.program)<self.limit and not self.running:
-                    self.program.append(button)
-                    self.pos = 0
-                    self.note = ""
-                continue
             if button=="r" or (button=="d" and k in ("alien","code")):
                 return self.check()
             if button!="d":
@@ -320,6 +409,30 @@ class Drill:
                 self.marked.symmetric_difference_update({i})
                 if k=="grid":
                     self.submitted = None
+
+    def steer(self,inp):
+        """One movement press queues one step. Fire right runs the route, fire left undoes."""
+        mx,my = inp.get("mx",0),inp.get("my",0)
+        d = None
+        if max(abs(mx),abs(my))>.3:
+            d = ("r" if mx>0 else "l") if abs(mx)>=abs(my) else ("d" if my>0 else "u")
+        if d is None:
+            self.ready = True
+        elif self.ready and d!=self.last and len(self.program)<self.limit:
+            self.program.append(d)
+            self.pos = 0
+            self.note = ""
+        self.last = d
+        for button in inp.get("fp",()):
+            if button=="l" and self.program:
+                self.program.pop()
+                self.pos = 0
+                self.note = ""
+            elif button=="r" and self.program:
+                self.running = True
+                self.pos = self.step_time = self.index = 0
+                self.note = ""
+                return
 
     def check(self):
         k = self.kind

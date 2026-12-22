@@ -781,6 +781,10 @@ class RunFlowTests(unittest.TestCase):
         app.t=3
         app.draw()
         app.menu_action("ok")
+        if app.mode=="story":
+            self.assertTrue(app.message)
+            app.t=1
+            app.menu_action("ok")
         self.assertEqual(app.mode, "perk")
         for i in range(2):
             app.pad.pressed[i] = {a: a == "fire" for a in main.ACTIONS}
@@ -841,6 +845,244 @@ class FakeJoy:
 
     def get_hat(self, i):
         return self.hat
+
+
+class FieldEncounterTests(unittest.TestCase):
+    def section(self,kind,n=2):
+        import sorties
+        seed=next(i for i in range(100) if kind in sorties.schedule(i,2))
+        g=make_game("wreck","wall",stage=2,n=n,seed=seed)
+        g.state="play"
+        z=next(z for z in g.sections if z.kind==kind)
+        g.cam_x,g.cam_y=z.x,z.y-330
+        g.lv.spawns=[]
+        for p in g.players:
+            p.x,p.y=z.x+146-p.i*36,z.y
+            p.inv=0
+            p.ground=True
+        return g,z
+
+    def test_rotation(self):
+        import sorties
+        for seed in range(40):
+            seen=set()
+            for stage in range(1,4):
+                g=make_game(seed=seed,stage=stage)
+                pair=[s.kind for s in g.sections]
+                self.assertEqual(len(set(pair)),2)
+                seen.update(pair)
+                self.assertLess(g.sections[-1].end,g.lv.arena_x0*TILE)
+            self.assertEqual(seen,set(sorties.WIDTH))
+
+    def test_shell_hits_do_not_expand_contact(self):
+        g=make_game()
+        e=enemies.Enemy("crawler",300,400)
+        e.awake=True
+        g.enemies=[e]
+        before=e.rect()
+        g.bullets=[weapons.Bullet(300,400-e.h-6,0,0,1,1,0,"bullet",(255,255,255))]
+        g.update_bullets(.01)
+        self.assertLess(e.hp,e.mhp)
+        self.assertEqual(e.rect(),before)
+
+    def test_drive_gun_exit(self):
+        g,z=self.section("rover")
+        r=z.rover
+        inputs=[dict(NOINPUT,lock=True,my=1) for _ in range(2)]
+        g.update(.016,inputs)
+        self.assertEqual(r.crew,g.players)
+        self.assertEqual(r.aim,0)
+        x=r.x
+        g.update(.016,[dict(NOINPUT,mx=1,fire=True),dict(NOINPUT,my=-1,fire=True)])
+        self.assertGreater(r.x,x)
+        self.assertEqual(g.bullets[0].owner,1)
+        self.assertLess(g.bullets[0].vy,0)
+        self.assertEqual(g.stats[0]["shots"],0)
+        g.update(.016,[dict(NOINPUT,jump=True,jumpp=True),NOINPUT])
+        self.assertEqual(r.crew,[g.players[1]])
+        r.cool=0
+        g.update(.016,[NOINPUT,dict(NOINPUT,mx=1,fire=True)])
+        self.assertEqual(g.stats[1]["shots"],2)
+        r.hp=1
+        r.damage(g)
+        self.assertTrue(r.done)
+        self.assertFalse(r.crew)
+        self.assertTrue(g.players[1].alive)
+
+    def test_solo_rover_run(self):
+        g,z=self.section("rover",1)
+        g.update(.016,[dict(NOINPUT,lock=True,my=1),NOINPUT])
+        self.assertEqual(z.rover.crew,[g.players[0]])
+        for _ in range(450):
+            g.update(1/60,[dict(NOINPUT,mx=1,fire=True),NOINPUT])
+            if z.rover.done:break
+        self.assertTrue(z.rover.done)
+        self.assertGreater(z.rover.hp,0)
+        self.assertFalse(z.rover.crew)
+        self.assertGreater(g.stats[0]["kills"],0)
+
+    def test_transport_and_collapse(self):
+        for kind in ("transport","collapse"):
+            g,z=self.section(kind)
+            for _ in range(270):g.update(1/60,idle())
+            if kind=="transport":
+                self.assertEqual(len(z.units),4)
+            else:
+                self.assertEqual(z.wave,3)
+                self.assertEqual(g.lv.tile(z.x//TILE+13,z.y//TILE-6),ONEWAY)
+                self.assertEqual(g.lv.tile(z.x//TILE+13,z.y//TILE),SOLID)
+
+    def test_fort_and_warden(self):
+        for kind in ("fortress","warden"):
+            g,z=self.section(kind)
+            g.update(.016,idle())
+            for e in z.units[:]:
+                if e.role in ("node","warden"):
+                    self.assertFalse(z.down)
+                    g.damage_enemy(e,10000,0)
+            self.assertTrue(z.down)
+            if kind=="fortress":
+                self.assertTrue(all(e.dead for e in z.units))
+                self.assertEqual(g.items[-1].kind,"W")
+            else:
+                case=z.units[-1]
+                self.assertEqual(case.kind,"pillbox")
+                for _ in range(140):
+                    enemies.think_pillbox(g,case,1/60)
+                    self.assertFalse(case.invuln)
+                g.damage_enemy(case,100,0)
+                self.assertEqual(g.items[-1].kind,z.cache)
+
+
+class CoopTerrainTests(unittest.TestCase):
+    def test_bridge_rebuilds_for_second_player(self):
+        g=make_game(seed=3)
+        _,start,end,row=next(p for p in g.lv.patterns if p[0]=="bridge")
+        span=[x for x in range(start,end) if g.lv.tile(x,row)==BRIDGE]
+        self.assertGreaterEqual(len(span),8)
+        for p in g.players:
+            p.x,p.y=(span[0]-1)*TILE,row*TILE
+            for _ in range(int((len(span)+3)*TILE*60/engine.RUN)):
+                p.vx,p.vy=engine.RUN,35
+                g.phys_move(p,1/60,engine.PW,engine.PH)
+                g.update_tiles(1/60)
+                self.assertTrue(p.ground)
+            self.assertGreater(p.x,(span[-1]+1)*TILE)
+            self.assertTrue(all(g.lv.tile(x,row)==AIR for x in span))
+            for _ in range(155):g.update_tiles(1/60)
+            self.assertTrue(all(g.lv.tile(x,row)==BRIDGE for x in span))
+            self.assertFalse(g.rebuilding)
+
+    def test_relay_shuts_down_present_and_incoming_guns(self):
+        for stage in (1,4):
+            g=make_game("wreck","wall",stage=stage)
+            (x,y),guns=g.lv.relay
+            g.cam_x=x-CW+60
+            g.spawn_due()
+            relay=next(e for e in g.enemies if e.extra=="relay")
+            g.damage_enemy(relay,relay.hp,0)
+            self.assertTrue(g.relay_down)
+            g.cam_x=x
+            g.spawn_due()
+            self.assertFalse(any(e.extra=="linked" and not e.dead for e in g.enemies))
+            self.assertEqual(g.items[-1].kind,"+")
+
+    def test_weather_recovery(self):
+        g=make_game()
+        g.state="play"
+        self.assertGreaterEqual(g.weather.left,28)
+        g.weather.phase,g.weather.left="active",.01
+        g.weather.update(g,.02)
+        self.assertEqual(g.weather.phase,"clear")
+        self.assertGreaterEqual(g.weather.left,55)
+
+
+class ArcadeFixes(unittest.TestCase):
+    def test_pause_owner(self):
+        app = main.App(windowed=True)
+        app.store.settings["pads"] = {}
+        for mode in ("run","flight"):
+            app.goto(mode)
+            for device,button in [(11,7),(25,0)]:
+                app.handle(pygame.event.Event(pygame.JOYBUTTONDOWN, instance_id=device, button=button))
+            app.handle(pygame.event.Event(pygame.JOYHATMOTION,instance_id=25,value=(0,-1)))
+            app.handle(pygame.event.Event(pygame.KEYDOWN,key=pygame.K_ESCAPE))
+            self.assertEqual((app.mode,app.pause_i),("pause",0))
+            app.handle(pygame.event.Event(pygame.JOYBUTTONDOWN,instance_id=11,button=0))
+            self.assertEqual(app.mode,mode)
+            app.handle(pygame.event.Event(pygame.KEYDOWN,key=pygame.K_BACKSPACE))
+            app.handle(pygame.event.Event(pygame.KEYDOWN,key=pygame.K_w))
+            self.assertEqual(app.pause_i,0)
+            app.handle(pygame.event.Event(pygame.KEYDOWN,key=pygame.K_KP_ENTER))
+            self.assertEqual(app.mode,mode)
+
+    def test_holster_and_drop(self):
+        g=make_game(n=1)
+        g.state="play"
+        p=g.players[0]
+        p.wl=2
+        for _ in range(2):g.give_item(p,engine.Item("F",p.x,p.y))
+        self.assertFalse(g.items)
+        g.update_player(p,dict(NOINPUT,swap=True),1/60)
+        self.assertEqual((p.weapon,p.wl,p.reserve),("R",2,("F",2)))
+        p.face,p.vx=-1,200
+        g.give_item(p,engine.Item("S",p.x,p.y))
+        old,=g.items
+        self.assertLess(old.vx,0)
+        self.assertEqual((old.kind,old.stored_level),("F",2))
+        self.assertEqual(p.reserve,("R",2))
+        for _ in range(45):
+            p.x+=3
+            g.update_items(1/60)
+        self.assertEqual(p.weapon,"S")
+
+    def test_arena_paths(self):
+        # Three tiles up with up to three tiles of horizontal clearance.
+        for boss,ledges in levelgen.ARENA_LEDGES.items():
+            reached = [(0,0,ARENA_W)]
+            for _ in ledges:
+                for x,h,w in ledges:
+                    if (x,h,w) not in reached and any(0<h-u<=3 and x-a-width<=3 and a-x-w<=3
+                                                       for a,u,width in reached):
+                        reached.append((x,h,w))
+            self.assertFalse(set(ledges)-set(reached),boss)
+
+    def test_rifle_hits_wall_from_ledges(self):
+        g=make_game("array","wall",n=1)
+        g.cam_x=g.max_cam
+        g.state="boss"
+        g.boss=b=bosses.make("wall",g)
+        b.state="idle"
+        p=g.players[0]
+        p.ground=True
+        for target,up in [(2,3),(1,6),(0,10),(None,6)]:
+            x,_,w=next(row for row in levelgen.ARENA_LEDGES["wall"] if row[1]==up)
+            p.x,p.y=b.ax0+(x+w/2)*TILE,b.floor-up*TILE
+            if target is not None:b.cn[target]["hp"]=1
+            weapons.fire(g,p)
+            for _ in range(60):g.update_bullets(1/60)
+            if target is not None:self.assertLessEqual(b.cn[target]["hp"],0)
+            else:self.assertLess(b.core_hp,b.core_mhp)
+
+    def test_solar_pulse(self):
+        import deep,hazards
+        g=make_game("array","wall")
+        g.state="play"
+        p,q=g.players
+        p.x=7*TILE
+        for player in (p,q):player.inv=player.barrier=0
+        g.weather.phase="active"
+        g.weather.strikes=[[q.x,q.y,.01]]
+        g.weather.cool=1
+        self.assertTrue(deep.sheltered(g,p))
+        self.assertFalse(deep.sheltered(g,q))
+        g.weather.update(g,.02)
+        self.assertEqual((p.armor,q.armor),(2,1))
+        s=pygame.Surface((CW,CH))
+        hazards.draw(s,g)
+        y=deep.sun_stop(g.lv,7)-round(g.cam_y)
+        self.assertNotEqual(s.get_at((7*TILE+6,y-5))[:3],(0,0,0))
+        self.assertEqual(s.get_at((7*TILE+6,y+32))[:3],(0,0,0))
 
 
 class PadTests(unittest.TestCase):

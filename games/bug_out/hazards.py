@@ -3,13 +3,13 @@ import math
 import random
 from functools import lru_cache
 import pygame as pg
-from defs import CW, CH
+from defs import CW, CH, TILE, ONEWAY
 
 EVENTS = {
     "hollow":("IMPACT TREMORS","AVOID FALLING ROCKS"),
     "rogue":("GEOTHERMAL VENTS","LEAVE THE MARKED VENTS"),
     "fracture":("GRAVITY SURGE","WATCH THE DEBRIS"),
-    "array":("SOLAR FLARE","SHELTER UNDER A PLATFORM"),
+    "array":("SOLAR FLARE","GET BELOW CYAN PLATFORMS"),
     "archive":("MEMORY STORM","EVADE ECHOES"),
     "rainforest": ("CANOPY STRIKES","DODGE THE LIGHTNING"),
     "isles": ("JET STREAM","CROUCH TO BRACE"),
@@ -39,7 +39,7 @@ class Weather:
         self.kind = biome
         self.rng = random.Random(seed ^ (stage*7019))
         self.phase = "clear"
-        self.left = self.rng.uniform(8,14)
+        self.left = self.rng.uniform(28,42)
         self.direction = 1
         self.strikes = []
         self.cool = 0
@@ -56,6 +56,8 @@ class Weather:
             self.phase = "clear"
             self.strikes.clear()
             return
+        if self.phase=="clear" and getattr(g,"irradiated",False):
+            self.left = min(22,self.left)
         self.left -= dt
         if self.left<=0:
             if self.phase=="clear":
@@ -67,7 +69,7 @@ class Weather:
                 self.age = self.cool = 0
                 return
             else:
-                self.phase,self.left = "clear",self.rng.uniform(16,27)
+                self.phase,self.left = "clear",self.rng.uniform(55,85)
                 self.strikes.clear()
         if self.phase!="active":
             return
@@ -94,7 +96,7 @@ class Weather:
                     if hit:
                         g.hurt_player(p)
                 if self.kind=="hollow":g.shake=.42
-                g.spark(x,y,TINT[self.kind],14)
+                if self.kind!="array":g.spark(x,y,TINT[self.kind],14)
                 g.sfx("boom_s",.6)
             if strike[2]<-.32:
                 self.strikes.remove(strike)
@@ -108,8 +110,43 @@ def veil(kind):
     return s
 
 
+def draw_sun(s,g):
+    from deep import sun_stop,sheltered
+    w = g.weather
+    left = w.strikes[0][2] if w.strikes else LEAD
+    pulse = left <= 0
+    gold = (255,231,146)
+    cyan = (90,255,239)
+    for col in range(int(g.cam_x//TILE),min(g.lv.w,int(g.cam_x//TILE)+CW//TILE+2)):
+        world_y = sun_stop(g.lv,col)
+        x,y = col*TILE-round(g.cam_x),world_y-round(g.cam_y)
+        if g.lv.tile(col,world_y//TILE)==ONEWAY:
+            s.fill(cyan,(x,y+7,TILE,3))
+            pg.draw.lines(s,cyan,False,[(x+10,y+14),(x+16,y+19),(x+22,y+14)],2)
+        if y<=0:
+            continue
+        if pulse:
+            s.blit(veil("array"),(x,0),(0,0,TILE,min(CH,y)))
+        if w.strikes:
+            end = min(y,round(CH*(1-max(0,left)/LEAD)))
+            for dx in (6,22):
+                s.fill(gold,(x+dx,0,3 if pulse else 1,end))
+            s.fill(gold,(x,end-3,TILE,3))
+    for p in g.alive_players():
+        x,y = round(p.x-g.cam_x),round(p.y-g.cam_y)-53
+        pg.draw.circle(s,(11,15,35),(x,y),11)
+        if sheltered(g,p):
+            pg.draw.lines(s,cyan,True,[(x-8,y-6),(x+8,y-6),(x+6,y+3),(x,y+8),(x-6,y+3)],2)
+        else:
+            s.fill(gold,(x-2,y-8,4,10))
+            s.fill(gold,(x-2,y+5,4,4))
+
+
 def draw(s,g):
     w = g.weather
+    if w.kind=="array" and w.phase!="clear":
+        draw_sun(s,g)
+        return
     if w.phase!="active":
         return
     kind = w.kind
@@ -132,10 +169,6 @@ def draw(s,g):
     for x,y,left in w.strikes:
         x,y = round(x-g.cam_x),round(y-g.cam_y)
         u = max(0,left/LEAD)
-        if kind=="array":
-            if left<=0:s.blit(veil(kind),(0,0))
-            else:d.line(s,color,(0,round(540*(1-u))),(960,round(540*(1-u))),4)
-            continue
         if kind=="rogue" and left<=0:
             for j in range(13):
                 d.circle(s,color,(x+33*math.sin(j*3),y+33-j*11),9)
@@ -180,6 +213,8 @@ def banner(s,g,fonts):
         size = 12
     else:
         text = f"{name}   {math.ceil(w.left)}s"
+        if w.kind=="array":
+            text += "   /   " + tip
         size = 10
     width = len(text)*size+50
     box = pg.Rect((CW-width)//2,66,width,26)

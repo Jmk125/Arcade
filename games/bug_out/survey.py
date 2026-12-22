@@ -142,6 +142,8 @@ def art_dark():
 def start(a,index):
     g=a.g=engine.Game(a.run,BIOS[index],"mandible",a.audio)
     g.site=Survey(index)
+    g.sections=[]
+    g.rover=None
     g.crystals={}
     g.shafts={}
     g.lv=levelgen.Level(30,g.biome,g.stage,"mandible")
@@ -175,7 +177,7 @@ def finish(a):
         if i==3:g.add_score(5000)
         for p in a.run.players[:a.run.n]:
             if i in (0,6):
-                p.weapon,p.wl=("L" if i==6 else "H"),3
+                p.equip_special("L" if i==6 else "H",3)
                 if i==6:p.perks["nova"]=1
             if i in (4,5,7):a.apply_perk(p,{4:"dmg",5:"ward",7:"plate"}[i])
         if i in (4,5,6):orbit.record(a,"ARTIFACTS",{4:"STAR LENS",5:"AEGIS",6:"NOVA CANNON"}[i])

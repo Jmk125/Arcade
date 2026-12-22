@@ -111,16 +111,17 @@ in trouble, hold Action to leave the terminal.
   Balance the Cargo   Toggle crates between sides. Match mass times arm.
   Security Laser      Rotate the mirrors to guide the beam to OUT.
   Minefield Scanner   Flag the mines. Clues include diagonal neighbors.
-  Program the Drone   Fire directions append instructions. Move left to
-                      undo and right to execute. X marks a blocked tile.
+  Program the Drone   Each tap of the movement stick adds one step. Fire
+                      Right runs it, Fire Left undoes. X marks a blocked tile.
   Alien Codebreaker   Move left/right to select a digit, up/down to edit.
                       Fire Right to submit. The solution has no duplicates.
                       Exact = right slot. Misplaced = right digit, wrong slot.
   Decrypt             Fire toward the correct arithmetic answer.
   Signal              Repeat the pattern with the fire buttons.
   Power Maze          Navigate the maze to the opposite corner.
-  Shape Match         Fire Left/Right cycles pieces. Move the piece into
-                      the gold outline. A close fit snaps into place.
+  Shape Match         The cutout is several pieces put together. Stick moves,
+                      Fire Left/Right picks a piece, Fire Up turns it, Fire
+                      Down places or lifts it. Some pieces are decoys.
   Circuit Flip        Fire Down toggles a light and its neighbors above,
                       below, left and right. Fire Right checks for all off.
   Sequence Lock       Pick the next number. Use Fire Right to submit.

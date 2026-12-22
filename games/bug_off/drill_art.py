@@ -32,35 +32,41 @@ def panel(renderer,surf,o,t):
 
     controls = "MOVE SELECT   FIRE DOWN EDIT   FIRE RIGHT CHECK"
     if k=="shape":
-        def piece(shape,x,y,size,color,outline=False):
-            cells = drills.SHAPES[shape]
-            left,top = round(x)-size*5//2,round(y)-size*5//2
-            for j,row in enumerate(cells):
-                for i,v in enumerate(row):
-                    if v=="0":
-                        continue
-                    u,h = left+i*size,top+j*size
-                    if not outline:
-                        surf.fill(color,(u,h,size,size))
-                        continue
-                    for dx,dy in drills.VECTORS:
-                        if 0<=i+dx<5 and 0<=j+dy<5 and cells[j+dy][i+dx]=="1":
-                            continue
-                        surf.fill(color,(u+(size-2 if dx==1 else 0),h+(size-2 if dy==1 else 0),
-                                         2 if dx else size,2 if dy else size))
-        label(f"FIT THE SILHOUETTE    {b.round} / {b.rounds}",104,WHITE,10)
-        box((27,122,366,230))
-        for x in range(40,390,15):
-            for y in range(134,350,15):
-                surf.fill(EDGE,(x,y,2,2))
-        piece(b.target,*b.goal,13,INK)
-        piece(b.choices[b.cursor],b.x,b.y,13,OK if b.preview else BLUE)
-        piece(b.target,*b.goal,13,WHITE if b.preview else GOLD,True)
-        for i,shape in enumerate(b.choices):
-            x = 210+(2*i-len(b.choices)+1)*40
-            box((x-33,361,66,55),i==b.cursor)
-            piece(shape,x,388,8,BLUE if i==b.cursor else MUTED)
-        controls = "FIRE LEFT / RIGHT   PIECE     STICK   MOVE"
+        tints = (BLUE,PINK,OK,(255,156,84),(208,143,255),(120,191,255),(241,183,109))
+        size,left,top = 32,98,116
+
+        def piece(cells,x,y,side,color,edge=None,inset=0):
+            for i,j in cells:
+                u,v = x+i*side,y+j*side
+                surf.fill(color,(u+inset,v+inset,side-inset*2,side-inset*2))
+                if edge is None:
+                    continue
+                for dx,dy in drills.VECTORS:   # outline only the outside of the shape
+                    if (i+dx,j+dy) not in cells:
+                        surf.fill(edge,(u+(side-3 if dx==1 else 0),v+(side-3 if dy==1 else 0),
+                                        3 if dx else side,3 if dy else side))
+
+        label(f"BUILD THE CUTOUT    {b.round} / {b.rounds}",101,WHITE,10)
+        box((left-6,top-6,size*7+12,size*7+12))
+        for x in range(8):
+            for y in range(8):
+                surf.fill(EDGE,(left+x*size-1,top+y*size-1,2,2))
+        hole = set(b.target)
+        piece(hole,left,top,size,INK,WHITE if b.preview else GOLD)
+        for i,(x,y) in b.placed.items():
+            piece(set(b.pieces[i]),left+x*size,top+y*size,size,tints[i],
+                  WHITE if i==b.cursor else INK)
+        if b.cursor not in b.placed and not b.preview:
+            piece(set(b.pieces[b.cursor]),left+b.x*size,top+b.y*size,size,tints[b.cursor],
+                  OK if b.fits() else BAD,5)
+        count = len(b.pieces)
+        for i,cells in enumerate(b.pieces):
+            x = 210+(2*i-count+1)*26
+            box((x-24,351,48,50),i==b.cursor,i in b.placed)
+            w,h = drills.extent(cells)
+            piece(set(cells),x-w*4,376-h*4,8,MUTED if i in b.placed else tints[i])
+        label("LIT PIECES ARE IN PLACE",413,MUTED)
+        controls = "L/R PICK   UP TURN   DOWN PLACE/LIFT"
     elif k=="sequence":
         label("WHAT COMES NEXT?",131,GOLD,14)
         for i,value in enumerate(b.series+["?"]):
@@ -171,8 +177,8 @@ def panel(renderer,surf,o,t):
         elif k=="mines":
             label(f"FLAG {len(b.mines)} MINES   NUMBERS COUNT ALL 8 SIDES",115,GOLD)
         elif k=="drone":
-            label("FIRE DIRECTIONS TO PROGRAM THE DRONE",115)
-            controls = "MOVE LEFT UNDO   MOVE RIGHT RUN"
+            label("TAP MOVE TO PROGRAM THE DRONE",115)
+            controls = "FIRE LEFT UNDO   FIRE RIGHT RUN"
         else:
             label("CONNECT THE COOLANT" if k=="pipe" else "REFLECT THE BEAM",115,col)
             label("IN",xy(0,b.entry)[1],BLUE,8,37)
