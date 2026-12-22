@@ -11,6 +11,10 @@ os.chdir(HERE)
 sys.path.insert(0, HERE)
 
 import pygame
+try:
+    from pygame._sdl2 import controller
+except ImportError:
+    controller = None
 
 import game as G
 import troopers
@@ -125,7 +129,16 @@ class Pad:
         self.scan()
 
     def scan(self):
+        for pad in getattr(self, "controllers", {}).values():
+            pad.quit()
+        self.controllers = {}
+        self.raw_sticks = {}
         self.joys = []
+        if controller:
+            try:
+                controller.init()
+            except pygame.error:
+                pass
         try:
             for i in range(pygame.joystick.get_count()):
                 j = pygame.joystick.Joystick(i)
@@ -134,6 +147,18 @@ class Pad:
                 except Exception:
                     pass
                 self.joys.append(j)
+                try:
+                    if controller and controller.get_init() and controller.is_controller(i):
+                        self.controllers[i] = controller.Controller(i)
+                        continue
+                    # Generic USB pads without an SDL mapping. Avoid idle triggers.
+                    axes = j.get_numaxes()
+                    if axes >= 4:
+                        pair = (3,4) if axes >= 6 and j.get_axis(2)<-.85 and j.get_axis(5)<-.85 else (2,3)
+                        if all(abs(j.get_axis(a)) < .35 for a in pair):
+                            self.raw_sticks[i] = pair
+                except pygame.error:
+                    continue
         except Exception:
             pass
 
@@ -220,13 +245,34 @@ class Pad:
             out.append(any(k[key] for key in KEYS[p][a]) or any(self.active(b) for b in self.binds(p, a)))
         return out
 
+    def stick_aim(self, p):
+        if self.block:
+            return 0,0
+        # Follow remapped movement controls when players swap pads.
+        dev = self.binds(p, "right")[0][1]
+        try:
+            if dev in self.controllers:
+                pad = self.controllers[dev]
+                x = pad.get_axis(pygame.CONTROLLER_AXIS_RIGHTX)/32768
+                y = pad.get_axis(pygame.CONTROLLER_AXIS_RIGHTY)/32768
+            elif dev in self.raw_sticks:
+                x,y = (self.joys[dev].get_axis(a) for a in self.raw_sticks[dev])
+            else:
+                return 0,0
+        except pygame.error:
+            return 0,0
+        return (x,y) if math.hypot(x,y) >= .30 else (0,0)
+
     def inputs(self, n):
         res = []
         for p in range(n):
             h, pr = self.held[p], self.pressed[p]
+            fx,fy = int(h["fr"])-int(h["fl"]), int(h["fd"])-int(h["fu"])
+            if not any(h[a] for a in FIRE_LETTER):
+                fx,fy = self.stick_aim(p)
             res.append(dict(
                 mx=float(h["right"]) - float(h["left"]), my=float(h["down"]) - float(h["up"]),
-                fx=int(h["fr"]) - int(h["fl"]), fy=int(h["fd"]) - int(h["fu"]),
+                fx=fx, fy=fy,
                 act=h["act"], actp=pr["act"], fp=[FIRE_LETTER[a] for a in FIRE_LETTER if pr[a]], wpnp=pr["wpn"]))
         return res
 
@@ -861,7 +907,7 @@ class App:
             for j, item in enumerate(["RESET TO DEFAULTS", "BACK"]):
                 sel = self.remap_i == len(ACTIONS) + j
                 f.text(c, ("> " if sel else "  ") + item, 8, render.YELLOW if sel else (170, 180, 220), (200, y + j * 28))
-            f.text(c, "FOUR BUTTONS FIRE UP/DOWN/LEFT/RIGHT - PRESS TWO FOR DIAGONALS", 8, render.GREY, (CW // 2, 450), "tc")
+            f.text(c, "RIGHT STICK AIM + FIRE   /   ABXY FIRE - TWO FOR DIAGONALS", 8, render.GREY, (CW // 2, 450), "tc")
             f.text(c, "PUSH THE STICK TO SET A MOVE DIRECTION. ESC CANCELS.", 8, render.GREY, (CW // 2, 470), "tc")
 
     def draw_pause(self, c):

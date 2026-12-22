@@ -6,6 +6,11 @@ undoes your confirmation or returns to the title if you haven't confirmed.
 Both players can choose the same suit. P1 wears blue and P2 wears orange.
 The CPU picks randomly each run. All suits have identical stats.
 
+TWIN-STICK FIRE
+Move with the left stick or D-pad. Point the right stick to aim and fire
+in any direction. Release it to stop. ABXY still fires in eight directions
+and takes priority over the stick. Use the buttons for terminal puzzles.
+
 GRENADE RANGE
 Away from interactions, tap Action for a short toss. Hold to extend the
 arc and release to throw in your facing direction. Range tops out at

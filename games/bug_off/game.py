@@ -1872,11 +1872,9 @@ class Game:
             fx = fy = 0
         p.firing = bool(fx or fy)
         if fx or fy:
-            if (fx, fy) == p.fdir:
-                p.ft += dt
-            else:
-                p.fdir = (fx, fy)
-                p.ft = 0.0
+            # Analog samples change every frame. Delay only the start of a burst.
+            p.ft = p.ft + dt if p.fdir != (0, 0) else 0.0
+            p.fdir = (fx, fy)
             m = math.hypot(fx, fy)
             p.face = (fx / m, fy / m)
         else:
