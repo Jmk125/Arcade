@@ -539,7 +539,7 @@ class App:
         self.mode = "update"
         self.upd_sel = 0
         self.snd("start")
-        if not self.upd_busy and self.upd.get("state") != "available":
+        if not self.upd_busy:                  # always look again: an earlier answer may be out of date
             self.upd_start(updater.check, "checking")
 
     def upd_labels(self):

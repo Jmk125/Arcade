@@ -96,11 +96,17 @@ def apply(root):
     ok, why = enabled(root)
     if not ok:
         return dict(state="disabled", msg=why)
+    # Ask GitHub again first: the last check can be hours old, and newer releases may be out since.
+    latest = check(root)
+    if latest["state"] not in ("current", "available"):
+        return latest
     rc, head = git(root, "rev-parse", "HEAD", timeout=10)
     if rc != 0:
         return dict(state="error", msg=short(head))
     rc, files = git(root, "diff", "--name-only", "HEAD", "origin/" + BRANCH, timeout=20)
     changed = [f for f in files.splitlines() if f.strip()] if rc == 0 else []
+    if latest["state"] == "current":
+        return latest                      # nothing to do, and keep the undo point we already have
     rc, out = git(root, "reset", "--hard", "origin/" + BRANCH, timeout=120)
     if rc != 0:
         return dict(state="error", msg=short(out))
