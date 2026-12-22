@@ -62,6 +62,36 @@ def update_plants(g,dt):
             plant[2:] = ["idle",0]
 
 
+def ponds(g):
+    rng = random.Random(g.seed ^ 98653)
+    pools = []
+    for j in range(235,g.H-150,480):
+        for i in range(235,g.W-150,530):
+            x,y = i+rng.randint(-60,60),j+rng.randint(-65,65)
+            a,b = rng.choice(((148,94),(115,80),(177,109)))
+            if any(math.dist((x,y),pt)<a+112 for pt in [g.start,g.ex]+[(u,v) for u,v,_ in g.exclude[2:]]):
+                continue
+            pools.append((x,y,a,b))
+    return pools
+
+
+def shoreline(angle,a):
+    return .875+.08*math.sin(angle*3+a)+.045*math.cos(angle*5-a)
+
+
+def in_pond(g,x,y,r=0):
+    for u,v,a,b in g.ponds:
+        if abs(x-u)>a+r or abs(y-v)>b+r:
+            continue
+        dx,dy = (x-u)/a,(y-v)/b
+        # Keep hard cover clear of the entire shoreline envelope.
+        if r or math.hypot(dx,dy)<=shoreline(math.atan2(dy,dx),a):
+            return True
+    return False
+
+
 def wading(g,p):
+    if g.theme["name"]=="RAINMIRE":
+        return in_pond(g,p.x,p.y)
     return (g.theme["name"]=="OCEANIC" and
             ocean_cell(int(p.x)//TILE,int(p.y)//TILE,flood_active(g))=="water")

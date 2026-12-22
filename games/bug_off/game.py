@@ -32,6 +32,12 @@ THEMES = [
          edge=(39,7,29), glow=(255,92,107)),
     dict(name="OCEANIC", weather="flood", ground=(226,208,142), g2=(240,223,159), rock=(90,135,103),
          edge=(12,70,109), glow=(84,240,229)),
+    dict(name="RAINMIRE", ground=(24,63,63), g2=(32,78,69), rock=(79,110,83),
+         edge=(10,34,47), glow=(108,244,206)),
+    dict(name="BONEYARD", weather="wind", ground=(132,86,69), g2=(150,99,78), rock=(196,150,99),
+         edge=(70,40,46), glow=(255,218,148)),
+    dict(name="PRISM", weather="fog", ground=(31,40,79), g2=(41,52,98), rock=(86,105,176),
+         edge=(17,17,51), glow=(109,238,255)),
 ]
 PLANET_NAMES = ["GLORP", "BARF-9", "SNOOT", "KRAKTUS", "MOIST", "ZORBLAX", "PLONK", "GRUBBO", "SQUELCH", "NARF",
                 "BLORT", "FLUBB", "YEET-7", "GNARLO", "WUMBO", "BOOGERON", "DINGLE", "SPROCKET", "GOOP", "FRUMP"]
@@ -1326,6 +1332,7 @@ class Game:
         kinds = self.pick_kinds(len(pts))
         self.exclude = [(self.start[0], self.start[1], 260), (self.ex[0], self.ex[1], 220)] + [(x, y, 360) for x, y in pts]
         self.hive = hive.Hive(self) if self.theme["name"]=="THE HIVE" else None
+        self.ponds = ecology.ponds(self) if self.theme["name"]=="RAINMIRE" else []
         self.make_rocks()
         for k, (x, y) in zip(kinds, pts):
             self.objs.append(OBJ_CLASS[k](self, x, y))
@@ -1437,6 +1444,10 @@ class Game:
             x = self.rng.uniform(40, self.W - 40)
             y = self.rng.uniform(40, self.H - 40)
             r = self.rng.choice([18, 22, 26, 30, 36, 44])
+            if self.theme["name"] in ("RAINMIRE","BONEYARD","PRISM") and self.in_rock(x,y,r+6):
+                continue
+            if self.ponds and ecology.in_pond(self,x,y,r):
+                continue
             if self.theme["name"]=="OCEANIC" and any(
                 ecology.ocean_cell(int(x+dx)//64,int(y+dy)//64,True)!="island"
                 for dx in (-r,0,r) for dy in (-r,0,r)):
@@ -2767,6 +2778,8 @@ class Game:
         # Give each player one relevant countermeasure alongside two regular offers.
         event = self.forecast.get("weather")
         gear = FORECAST[event][1] if event else None
+        if self.forecast["name"]=="RAINMIRE":
+            gear = "fins"
         ordinary = [k for k in UPGRADES if k not in ("anchors","visor","plating","fins")
                     and not (k=="scanner" and any(q.n("scanner") for q in self.players))
                     and not (k=="reinf" and self.reinf>=9)]

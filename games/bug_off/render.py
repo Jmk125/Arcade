@@ -13,6 +13,7 @@ import debrief
 import approach
 import landing
 import landscapes
+import scenery
 import ecology
 import hunt_art
 from salvage import SHORT
@@ -241,6 +242,10 @@ class Renderer:
         key = ("rk", r, var, self.th["name"])
         s = self.cache.get(key)
         if s is None:
+            prop = scenery.prop(self.th,r,var)
+            if prop is not None:
+                self.cache[key] = prop
+                return prop
             rng = random.Random(r * 31 + var)
             size = 2 * r + 12
             s = S(size, size)
@@ -400,6 +405,8 @@ class Renderer:
                     if cell!="island":
                         s.fill((12,73,99) if cell=="water" else (205,163,87),
                                (int(x*k),int(y*k),int((x+64)*k)-int(x*k),int((y+64)*k)-int(y*k)))
+        for x,y,a,b in g.ponds:
+            pygame.draw.ellipse(s,(20,108,146),(int((x-a)*k),int((y-b)*k),int(2*a*k),int(2*b*k)))
         for rx, ry, rr, _ in g.rock_list:
             s.fill(shade(g.theme["rock"], 0.8), (int(rx * k), int(ry * k), max(1, int(rr * k * 1.4)), max(1, int(rr * k * 1.4))))
         pygame.draw.rect(s, shade(g.theme["glow"], 0.8), s.get_rect(), 1)
@@ -425,6 +432,12 @@ class Renderer:
         self.draw_view_hud(surf,g,p,t)
 
     def draw_world(self, surf, g, p, t):
+        cx,cy = self._draw_world(surf,g,p,t)
+        if g.theme["name"]=="RAINMIRE":
+            scenery.rain(surf,t,cx,cy)
+        return cx,cy
+
+    def _draw_world(self, surf, g, p, t):
         th = g.theme
         width,height = surf.get_size()
         cx, cy = self.camera(g, p, (width,height))
@@ -464,6 +477,7 @@ class Renderer:
             landscapes.cliff(surf,g,cx,cy,self.stars)
         if g.hive:
             mission_art.terrain(surf,g.hive,cx,cy)
+        scenery.terrain(surf,g,cx,cy,self.cache)
         # splats
         for sx, sy, sr, col, st in g.splats:
             if -40 < sx - cx < width + 40 and -40 < sy - cy < height + 40:

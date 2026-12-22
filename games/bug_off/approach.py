@@ -221,7 +221,7 @@ class Approach:
         self.space(c,g,renderer)
         f = renderer.fonts.text
         event = g.forecast.get("weather")
-        forecast = FORECAST[event][0] if event else "CLEAR SKIES"
+        forecast = FORECAST[event][0] if event else ("STEADY RAIN" if g.forecast["name"]=="RAINMIRE" else "CLEAR SKIES")
         f(c,f'INBOUND   /   MISSION {g.level+1:02}',13,ICE,(30,24))
         f(c,"CHOOSE UPGRADE",27,(132,56,29),(30,58))
         f(c,"CHOOSE UPGRADE",27,GOLD,(30,54))
