@@ -888,14 +888,7 @@ class App:
         kind = G.LESSONS[len(G.STANDARD) if shortcut else 0 if guide or journal else self.lesson]
         col = render.KIND_COL[kind]
         title = render.MINI_TITLE[kind]
-        basics = {
-            "hack": ("Enter the displayed sequence in order.","Use the fire directions. A mistake restarts the sequence."),
-            "math": ("Solve each equation and build a streak.","Press the fire button pointing toward the answer."),
-            "memory": ("Watch the signal and play it back in order.","Use the four fire directions. Each round adds one signal."),
-            "maze": ("Lead the power line to the opposite corner.","Use movement or fire directions. Backtrack to undo moves."),
-            "slide": ("Rebuild the image by sliding tiles into the gap.","Press the direction a tile should move, not the gap."),
-        }
-        goal,tip = basics[kind] if kind in basics else drills.CATALOG[kind][3:]
+        goal,tip = G.lesson_info(kind)
         level = ("CADET","FIELD","VETERAN")[self.training_i]
         if self.mode=="academy":
             self.panel(c,"ACADEMY",(24,18,427,500))

@@ -1397,9 +1397,30 @@ class Renderer:
         else:
             self.mini_maze(surf, o, r, t)
         bail = min(1.0, o.bail / 0.8)
-        f.text(surf, "HOLD ACTION TO QUIT" if bail == 0 else "QUITTING...", 8, GREY if bail == 0 else RED, (VW // 2, r.bottom - 16), "tc")
+        footer = "HOLD ACTION TO QUIT"
+        if not isinstance(o.g,G.Academy) and o.hacker:
+            key = "KP ." if o.hacker.i else "O"
+            footer = ("LB / "+key+"  "+("CLOSE HQ" if o.radio else "RADIO HQ")+"    "+footer)
+            if o.radio:
+                self.radio_tip(surf,o,t)
+        f.text(surf, "QUITTING..." if bail else footer,8,RED if bail else CYAN,(VW//2,r.bottom-16),"tc")
         if bail > 0:
             pygame.draw.rect(surf, RED, (r.x + 20, r.bottom - 6, int((r.w - 40) * bail), 3))
+
+    def radio_tip(self,surf,o,t):
+        # Replace only the title, keeping the working puzzle visible and live.
+        f = self.fonts
+        rect = pygame.Rect(9,5,VW-18,81)
+        surf.fill((6,23,37),rect)
+        pygame.draw.rect(surf,CYAN,rect,2)
+        for j in range(5):
+            h = 3+int(9*abs(math.sin(t*7+j)))
+            surf.fill(GREEN,(23+4*j,23-h,2,h))
+        f.text(surf,"HQ  /  FIELD TIP",10,CYAN,(52,12))
+        f.text(surf,MINI_TITLE[o.kind],8,GREY,(VW-20,13),"tr")
+        lines = self.wrap(G.lesson_info(o.kind)[1].upper(),31)
+        for i,line in enumerate(lines):
+            f.text(surf,line,12,WHITE,(VW//2,31+i*16),"tc")
 
     def pad_arrow(self, surf, d, cx, cy, size, col, fill=None):
         box = pygame.Rect(cx - size, cy - size, size * 2, size * 2)
@@ -1850,7 +1871,15 @@ class Renderer:
                 self.fonts.text(c,"LIFTOFF",10,WHITE,(CW//2,9),"mc")
                 self.fonts.text(c,f"{left:02}s",18,color,(CW//2,27),"mc")
         # banner
-        if g.banner_t and not (single_view(g) and g.players[0].hack):
+        if g.banner_t and not single_view(g) and any(p.hack for p in g.players):
+            # Keep alerts between the terminals so neither player's puzzle is obscured.
+            lines = self.wrap(g.banner_t[0],13)
+            rect = pygame.Rect(VW+3,58,MIDW-6,16+13*len(lines))
+            c.fill((6,4,18),rect)
+            pygame.draw.rect(c,YELLOW,rect,1)
+            for i,line in enumerate(lines):
+                self.fonts.text(c,line,8,YELLOW,(CW//2,68+i*13),"tc")
+        elif g.banner_t and not (single_view(g) and g.players[0].hack):
             text, left, tot = g.banner_t
             a = min(1.0, left / 0.4, (tot - left) / 0.2 + 0.2)
             size = (12 if len(text)<=31 else 8) if single_view(g) else 16

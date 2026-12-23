@@ -92,6 +92,21 @@ OBJ_MIN = {"rescue": 1, "samples": 1, "upload": 1, "hack": 1, "nests": 2, "fuel"
 STANDARD = ("math","memory","maze","slide",*(k for k in drills.CATALOG if k not in remote_ops.ROMS),"hack")
 PUZZLES = (*STANDARD,*remote_ops.ROMS)
 LESSONS = PUZZLES
+BASIC_LESSONS = {
+    "hack": ("Enter the displayed sequence in order.","Use the fire directions. A mistake restarts the sequence."),
+    "math": ("Solve each equation and build a streak.","Press the fire button pointing toward the answer."),
+    "memory": ("Watch the signal and play it back in order.","Use the four fire directions. Each round adds one signal."),
+    "maze": ("Lead the power line to the opposite corner.","Use movement or fire directions. Backtrack to undo moves."),
+    "slide": ("Rebuild the image by sliding tiles into the gap.","Press the direction a tile should move, not the gap."),
+}
+
+
+def lesson_info(kind):
+    if kind in BASIC_LESSONS:return BASIC_LESSONS[kind]
+    entry = remote_ops.VAULT if kind=="vintage" else drills.CATALOG[kind]
+    return entry[3:]
+
+
 HUNTS = {"ironhorn": ("IRONHORN", "DODGE THE CHARGE THEN FIRE"),
          "prism": ("PRISM WEAVER", "FIRE FROM INSIDE THE CYAN RING"),
          "splitter": ("SPLITTER", "DESTROY EVERY SPLIT FORM")}
@@ -728,6 +743,7 @@ class MiniObj(Obj):
     def __init__(self, g, x, y):
         super().__init__(g, x, y)
         self.hacker = None
+        self.radio = False
         self.alarm = 0.0
         self.alarmed = False
         self.bail = 0.0
@@ -756,8 +772,12 @@ class MiniObj(Obj):
         if self.hacker:
             self.hacker.hack = None
         self.hacker = None
+        self.radio = False
 
     def feed(self, p, inp, dt):
+        if inp.get("wpnp") and not isinstance(self.g,Academy):
+            self.radio = not self.radio
+            self.g.sfx("beep" if self.radio else "back",.8)
         if inp.get("act"):
             if self.armed:
                 self.bail += dt

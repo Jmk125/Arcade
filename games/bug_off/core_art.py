@@ -164,21 +164,26 @@ def cave(r,s,o,t):
     mask = r.darkness
     mask.fill((0,0,0))
     sprites = []
+    humans = []
     for p in o.crew:
         w = o.walkers[p.i]
         x,y = center(w.cell)
         a,b = center(w.target)
         x,y = round(x+(a-x)*w.fraction),round(y+(b-y)*w.fraction)
         mask.blit(r.lamp,(x-154,y-154),special_flags=pg.BLEND_RGB_MAX)
-        if len(o.crew)>1 and all(q.cell==w.cell for q in o.walkers.values()):
-            x += 9 if p.i else -9
+        if not p.cpu:humans.append((x,y))
         sprites.append((p,w,x,y))
     s.blit(mask,(0,0),special_flags=pg.BLEND_RGB_MULT)
+    # Separate overlapping suits gradually. Never feed display offsets into the camera.
+    separation = 0
+    if len(sprites)==2:
+        distance = math.dist(sprites[0][2:],sprites[1][2:])
+        separation = round(10*max(0,1-distance/30))
     for p,w,x,y in sprites:
+        x += separation if p.i else -separation
         img = r.player_sprite(p.i,w.face,w.steps,False,p.suit)
         s.blit(img,img.get_rect(center=(x,y)))
         r.fonts.text(s,p.name,8,p.COLORS[p.i],(x,y-27),"mc")
-    humans = [(x,y) for p,w,x,y in sprites if not p.cpu]
     if len(humans)==1:
         x,y = humans[0]
         view = pg.Rect(x-240,y-135,480,270).clamp(s.get_rect())
