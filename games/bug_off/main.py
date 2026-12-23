@@ -21,6 +21,8 @@ import troopers
 import title
 import fieldbook
 import drills
+import biosphere
+import bio_art
 import render
 from audio import Audio
 
@@ -86,7 +88,11 @@ class Store:
                 if not isinstance(world,dict) or not isinstance(world.get("name"),str):continue
                 sites=world.get("sites",[])
                 if isinstance(sites,list):
-                    self.worlds[name]={"name":world["name"],"sites":[p for p in sites if
+                    seen=world.get("seen",{})
+                    if not isinstance(seen,dict):seen={}
+                    self.worlds[name]={"name":world["name"],
+                        "seen":{key:rank for key,rank in seen.items() if key in biosphere.BOOK and rank in (1,2)},
+                        "sites":[p for p in sites if
                         isinstance(p,list) and len(p)==3 and isinstance(p[0],str) and p[0] in campaign.LANDMARKS
                         and all(isinstance(u,(float,int)) and 0<=u<=1 for u in p[1:])]}
             bag = d.get("puzzle_bag", [])
@@ -94,7 +100,7 @@ class Store:
                     and len(bag)==len(set(bag))):
                 if bag:
                     # Merge new lessons into an existing unfinished shuffle.
-                    previous = d.get("puzzle_catalog",[k for k in G.PUZZLES if k not in ("shape","flip","sequence",*drills.lab.LESSONS)])
+                    previous = d.get("puzzle_catalog",[k for k in G.PUZZLES if k not in ("shape","flip","sequence",*drills.lab.LESSONS,*drills.remote_ops.ROMS)])
                     if isinstance(previous,list):
                         for k in G.PUZZLES:
                             if k not in previous and k not in bag:
@@ -523,9 +529,30 @@ class App:
         elif a in ("up","down"):
             self.book_index = self.menu_move(a,self.book_index,len(fieldbook.GROUPS[self.book_section]))
 
+    def nav_xenobiology(self,a):
+        if a=="back":
+            self.mode="academy"
+            self.sfx("back")
+        elif a in ("left","right","up","down"):
+            self.bio_index=(self.bio_index+{"left":-7,"right":7,"up":-1,"down":1}[a])%len(biosphere.BOOK)
+            self.sfx("menu")
+
     def nav_academy(self,a):
         if a in ("up","down"):
-            self.lesson = self.menu_move(a,self.lesson,len(G.LESSONS)+1)
+            # The guide and the remote operations shortcut sit above the lesson list.
+            entries=[len(G.LESSONS),len(G.LESSONS)+2,len(G.LESSONS)+1,*range(len(G.LESSONS))]
+            self.lesson=entries[self.menu_move(a,entries.index(self.lesson),len(entries))]
+        elif self.lesson==len(G.LESSONS)+2:
+            if a=="ok":
+                self.bio_index=getattr(self,"bio_index",0)
+                self.mode="xenobiology"
+                self.sfx("select")
+            elif a=="back":self.mode="title"
+        elif self.lesson==len(G.LESSONS)+1:
+            if a=="ok":
+                self.lesson=len(G.STANDARD)
+                self.sfx("select")
+            elif a=="back":self.mode="title"
         elif self.lesson == len(G.LESSONS):
             if a == "ok":
                 self.sfx("select")
@@ -794,6 +821,8 @@ class App:
         m = self.mode
         if m == "roster":
             troopers.draw_roster(c, self.r, self.suits, self.ready, self.humans, self.t)
+        elif m=="xenobiology":
+            bio_art.journal(self,c)
         elif m == "guide":
             fieldbook.draw_guide(self,c)
         elif m in ("academy","practice"):
@@ -830,7 +859,10 @@ class App:
         f = self.r.fonts
         c.fill((6,9,23))
         guide = self.lesson == len(G.LESSONS)
-        kind = G.LESSONS[0 if guide else self.lesson]
+        journal=self.lesson==len(G.LESSONS)+2
+        shortcut=self.lesson==len(G.LESSONS)+1
+        remote=len(G.STANDARD)<=self.lesson<len(G.LESSONS)
+        kind = G.LESSONS[len(G.STANDARD) if shortcut else 0 if guide or journal else self.lesson]
         col = render.KIND_COL[kind]
         title = render.MINI_TITLE[kind]
         basics = {
@@ -847,14 +879,33 @@ class App:
             if guide:
                 fieldbook.highlight(c,42,58,391,28)
             f.text(c,"ITEM GUIDE",12,render.DARK if guide else render.YELLOW,(96,66),shadow=False)
-            first = 0 if guide else min(max(0,self.lesson-8),len(G.LESSONS)-18)
-            for i,key in enumerate(G.LESSONS[first:first+18],first):
-                y = 96+(i-first)*21
-                if i==self.lesson:
-                    pygame.draw.rect(c,(35,53,80),(42,y-4,391,20))
+            if journal:fieldbook.highlight(c,42,85,391,25)
+            f.text(c,"XENOBIOLOGY FIELD GUIDE",12,render.DARK if journal else render.GREEN,(96,91),shadow=False)
+            if shortcut:fieldbook.highlight(c,42,110,391,25)
+            f.text(c,"REMOTE OPERATIONS  >",12,render.DARK if shortcut else render.CYAN,(96,116),shadow=False)
+            base=len(G.STANDARD) if remote or shortcut else 0
+            keys=G.LESSONS[base:] if base else G.STANDARD
+            first=0 if shortcut or guide or journal else max(0,min(self.lesson-base-7,len(keys)-16))
+            for i,key in enumerate(keys[first:first+16],first):
+                y=148+(i-first)*20
+                selected=i+base==self.lesson
+                if selected:pygame.draw.rect(c,(35,53,80),(42,y-4,391,20))
                 f.text(c,f"{i+1:02d}",8,render.KIND_COL[key],(56,y+4))
-                f.text(c,render.MINI_TITLE[key],12,render.WHITE if i==self.lesson else render.GREY,(96,y))
-            f.text(c,f"UP / DOWN   {first+1}-{first+18} OF {len(G.LESSONS)}",8,render.GREY,(237,490),"mc")
+                f.text(c,render.MINI_TITLE[key],12,render.WHITE if selected else render.GREY,(96,y))
+            section="REMOTE OPS" if base else "TRAINING"
+            f.text(c,f"{section}   {first+1}-{first+16} OF {len(keys)}    UP / DOWN",8,render.GREY,(237,486),"mc")
+            if journal:
+                self.panel(c,"XENOBIOLOGY",(469,18,467,500),render.GREEN)
+                count=len({key for world in self.store.worlds.values() for key in world.get("seen",{})})
+                f.text(c,f"{count} / {len(biosphere.BOOK)} SPECIES SCANNED",12,render.WHITE,(702,165),"mc")
+                f.text(c,"A / ENTER   OPEN FIELD GUIDE",10,render.YELLOW,(702,300),"mc")
+                return
+            if shortcut:
+                self.panel(c,"REMOTE OPERATIONS",(469,18,467,500),render.CYAN)
+                f.text(c,"16 VEHICLE AND ARCADE SIMS",12,render.WHITE,(702,165),"mc")
+                f.text(c,"A / ENTER   BROWSE CARTRIDGES",10,render.YELLOW,(702,300),"mc")
+                return
+
             if guide:
                 self.panel(c,"ITEM GUIDE",(469,18,467,500))
                 box = c.subsurface((469,18,467,500))
@@ -881,12 +932,13 @@ class App:
             for i,line in enumerate(self.r.wrap(txt.upper(),33)):
                 f.text(c,line,12,render.WHITE,(498,y+18+i*17))
         f.text(c,"P1 CONTROLS",8,col,(498,302))
-        for i,text in enumerate(("WASD / STICK       MOVE","I J K L            FIRE U L D R",
-                                 "K = FIRE DOWN      L = FIRE RIGHT","HOLD ACTION OR ESC TO LEAVE")):
+        controls=("WASD / STICK       MOVE","ANY FIRE BUTTON    CONNECT","HOLD ACTION OR ESC TO LEAVE") if remote else ("WASD / STICK       MOVE","I J K L            FIRE U L D R",
+                                 "K = FIRE DOWN      L = FIRE RIGHT","HOLD ACTION OR ESC TO LEAVE")
+        for i,text in enumerate(controls):
             f.text(c,text,8,render.WHITE,(498,324+i*18))
         if kind=="archive" and self.mode=="academy":
             f.text(c,"TAB / LB   "+drills.lab.CATEGORIES[self.archive_topic].upper(),10,col,(702,404),"mc")
-        f.text(c,"NO ENEMIES   /   NO SCORES",8,render.GREEN,(702,424),"mc")
+        f.text(c,"SIMULATION   /   NO SCORES" if remote else "NO ENEMIES   /   NO SCORES",8,render.GREEN,(702,424),"mc")
         if self.mode=="academy":
             f.text(c,"LEFT / RIGHT   CHANGE DIFFICULTY",8,render.GREY,(702,455),"mc")
             f.text(c,"A / ENTER   START     B / ESC   BACK",8,render.YELLOW,(702,485),"mc")

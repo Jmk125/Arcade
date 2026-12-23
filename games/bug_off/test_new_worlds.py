@@ -98,6 +98,6 @@ class NewWorldTests(unittest.TestCase):
                 with open(main.SAVE,"w") as f:
                     json.dump({"puzzle_bag":["maze","grid"]},f)
                 store = main.Store()
-                self.assertCountEqual(store.puzzle_bag,["maze","grid","shape","flip","sequence",*drills.lab.LESSONS])
+                self.assertCountEqual(store.puzzle_bag,["maze","grid","shape","flip","sequence",*drills.lab.LESSONS,*drills.remote_ops.ROMS])
                 store.save()
                 self.assertEqual(store.puzzle_bag,main.Store().puzzle_bag)

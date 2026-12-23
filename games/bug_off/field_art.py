@@ -131,7 +131,7 @@ def machine(s,k,x,y,t,c,live=True):
             for a,b in ((-9,0),(10,0),(0,-15)):
                 d.circle(s,(29,105,81),(u+a,v+b-28),15)
                 d.circle(s,c,(u+a,v+b-32),9)
-    elif k in ("evac","rescue","fuel","scientists"):
+    elif k in ("lander","evac","rescue","fuel","scientists"):
         d.circle(s,RIM,(x,y),52)
         d.circle(s,c,(x,y),47,3)
         for h in (-15,15):d.line(s,WHITE,(x+h,y-22),(x+h,y+22),6)
@@ -218,7 +218,7 @@ def history(r,s,g,cx,cy,t):
             if start>=0 or (a,b) in g.restored_gaps:gorge(s,x,y,1)
             else:
                 for i in range(-6,7):plate(s,x+12*i,y,9,49,STEEL)
-        elif k in ("orbital","demo","orbitalgun","satellite","breach","charges","eggs","roots","nests","towers"):
+        elif k in ("botrun","bombing","orbital","demo","orbitalgun","satellite","breach","charges","eggs","roots","nests","towers"):
             for i,col in enumerate(((78,46,52),(51,31,44),INK)):
                 d.ellipse(s,col,(x-109+15*i,y-74+12*i,218-30*i,148-24*i))
             for i in range(30):

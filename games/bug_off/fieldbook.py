@@ -128,7 +128,7 @@ def draw_guide(app,c):
                     c.fill(ICE,(437+col*9,99+row*9,9,9))
     elif section==1:
         img = app.r.crate_sprite(key if key in ("health","grenade") else "weapon",key)
-        c.blit(pg.transform.scale(img,(72,72)),(432,94))
+        c.blit(pg.transform.scale(img,(72,56)),(432,102))
     else:
         f(c,G.UPGRADES[key][2],20,ICE,(467,130),"mc")
     f(c,name,18,WHITE,(530,100))

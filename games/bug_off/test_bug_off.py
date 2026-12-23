@@ -221,7 +221,8 @@ class Tests(unittest.TestCase):
         random.seed(228)
 
     def test_academy(self):
-        for k in G.LESSONS:
+        # Real-time cartridges have separate input and completion tests in test_remote.
+        for k in G.STANDARD:
             for level in (1,3,6):
                 for _ in range(8):
                     with self.subTest(kind=k,level=level):

@@ -18,6 +18,55 @@ class SalvageTests(unittest.TestCase):
         self.g.salvage.pods = [(self.b.x,self.b.y,kind)]
         self.g.salvage.collect(self.g)
 
+    def test_regular_supplies(self):
+        g=self.g
+        self.b.x,self.b.y=self.a.x,self.a.y
+        self.a.hp=self.a.mhp
+        self.b.hp=self.b.mhp-8
+        self.a.grenades=self.a.gcap()-1
+        self.b.grenades=self.b.gcap()
+        sounds=[]
+        g.sfx=lambda name,volume:sounds.append(name)
+        g.pickups=[dict(x=self.a.x,y=self.a.y,age=0,kind=k,crate=True) for k in ("health","grenade")]
+        g.upd_pickups(.016)
+        self.assertEqual([(ev[-2],ev[-1]) for ev in g.supply_fx],[(1,"+8 HP"),(0,"+1 GRENADE")])
+        self.assertFalse(g.pickups)
+        self.assertEqual(sounds,["take_health","take_grenade"])
+        g.t+=1
+        g.upd_pickups(.016)
+        self.assertFalse(g.supply_fx)
+        g.pickups=[dict(kind="weapon",w="laser",x=self.a.x,y=self.a.y,age=0)]
+        g.upd_pickups(.016)
+        self.assertEqual(self.a.weapon,"laser")
+        self.assertEqual(sounds.count("take_weapon"),1)
+        swap=dict(kind="weapon",w="rocket",x=self.a.x,y=self.a.y,age=0)
+        g.pickups.append(swap)
+        g.swap(self.a,swap)
+        self.assertEqual(g.pickups[0]["w"],"laser")
+        self.assertEqual(g.supply_fx[-1][-1],"ROCKETS SWAP")
+        self.assertEqual(sounds.count("take_weapon"),2)
+
+    def test_shared_opening(self):
+        g=self.g
+        self.a.x,self.a.y=self.b.x,self.b.y
+        sounds=[]
+        g.sfx=lambda name,volume:sounds.append(name)
+        self.find("shield")
+        g.salvage.collect(g)
+        self.assertEqual(g.salvage.timers["shield"],15)
+        self.assertEqual(len(g.salvage.opened),1)
+        self.assertFalse(g.salvage.pods)
+        pygame.font.init()
+        r=render.Renderer("assets/font.ttf")
+        screen=pygame.Surface((960,540))
+        for _ in range(18):
+            g.salvage.tick(g,.1)
+            r.draw(screen,g,1)
+        self.assertEqual(sounds,["hatch","pickup"])
+        self.assertGreaterEqual(g.salvage.opened[0][3],1.5)
+        g.next_planet()
+        self.assertFalse(g.salvage.opened)
+
     def test_shared_lives(self):
         g = self.g
         g.reinf = 0

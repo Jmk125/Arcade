@@ -8,6 +8,9 @@ import ecology
 import hive
 import operations
 import campaign
+import frontier
+import biosphere
+import remote_ops
 import expeditions
 from salvage import Salvage
 from weather import Weather, FORECAST
@@ -41,7 +44,8 @@ THEMES = [
     dict(name="PRISM", weather="fog", ground=(31,40,79), g2=(41,52,98), rock=(86,105,176),
          edge=(17,17,51), glow=(109,238,255)),
 ]
-PLANET_NAMES = ["GLORP", "BARF-9", "SNOOT", "KRAKTUS", "MOIST", "ZORBLAX", "PLONK", "GRUBBO", "SQUELCH", "NARF",
+THEMES.extend(frontier.THEMES)
+PLANET_NAMES = ["SOLARA","BRONT","NEBULA","ALTAIR","KOI","SILT","ONYX","AURORA","ORPHEUS","VENTUS","GLORP", "BARF-9", "SNOOT", "KRAKTUS", "MOIST", "ZORBLAX", "PLONK", "GRUBBO", "SQUELCH", "NARF",
                 "BLORT", "FLUBB", "YEET-7", "GNARLO", "WUMBO", "BOOGERON", "DINGLE", "SPROCKET", "GOOP", "FRUMP"]
 
 WEAPONS = {
@@ -72,6 +76,8 @@ ENEMY = {
     "tower": dict(hp=170, spd=0, r=20, dmg=0, pts=500),
 }
 
+ENEMY.update(biosphere.STATS)
+
 OBJ_KINDS = ["rescue", "upload", "hack", "nests", "samples", "boss", "fuel", "power", "towers", "math", "memory", "maze", "slide"]
 OBJ_LABEL = {"rescue": "RESCUE", "upload": "UPLOAD", "hack": "HACK", "nests": "NESTS", "samples": "SAMPLES", "boss": "BOSS",
              "fuel": "FUEL", "power": "POWER", "towers": "TOWERS", "math": "DECRYPT", "memory": "SIGNAL", "maze": "ROUTING", "slide": "PUZZLE"}
@@ -81,7 +87,8 @@ OBJ_HINT = {"rescue": "FREE THE CAPTIVE", "upload": "UPLOAD DATA", "hack": "HACK
             "math": "DECRYPT THE TERMINAL", "memory": "REPEAT THE SIGNAL", "maze": "SOLVE THE POWER MAZE", "slide": "SOLVE THE PUZZLE"}
 OBJ_MIN = {"rescue": 1, "samples": 1, "upload": 1, "hack": 1, "nests": 2, "fuel": 2, "boss": 2, "power": 3, "towers": 3, "math": 1, "memory": 1, "maze": 1, "slide": 1}
 
-PUZZLES = ("math","memory","maze","slide",*drills.CATALOG,"hack")
+STANDARD = ("math","memory","maze","slide",*(k for k in drills.CATALOG if k not in remote_ops.ROMS),"hack")
+PUZZLES = (*STANDARD,*remote_ops.ROMS)
 LESSONS = PUZZLES
 HUNTS = {"ironhorn": ("IRONHORN", "DODGE THE CHARGE THEN FIRE"),
          "prism": ("PRISM WEAVER", "FIRE FROM INSIDE THE CYAN RING"),
@@ -1155,8 +1162,10 @@ class DrillObj(MiniObj):
         super().__init__(g,x,y)
 
     def begin(self):
-        if self.kind not in drills.lab.LESSONS or not hasattr(self,"board"):
+        if not hasattr(self,"board") or self.kind not in drills.lab.LESSONS and not isinstance(self.board,remote_ops.Remote):
             self.board = drills.Drill(self.kind,self.g.level,getattr(self.g,"category","Mixed"))
+            if isinstance(self.board,remote_ops.Remote):
+                self.board.sound=self.g.sfx
 
     def result(self,ok):
         if ok is True:
@@ -1188,6 +1197,19 @@ for key in operations.MISSIONS:
     OBJ_CLASS[key] = partial(operations.Operation,kind=key)
 for key in HUNTS:
     OBJ_CLASS[key] = partial(HuntObj,kind=key)
+
+
+class VintageObj(DrillObj):
+    """Optional, unmarked cabinet. Never occupies an extraction objective slot."""
+    def finish(self):
+        if self.done:return
+        self.done=True
+        g=self.g
+        g.salvage.timers["shield"]+=30
+        g.salvage.timers["drone"]+=90
+        g.salvage.ammo=True
+        g.banner("RELIC CACHE - SHIELDS + DRONES + INFINITE AMMO",4)
+        g.sfx("pickup",1)
 
 
 class Academy:
@@ -1356,9 +1378,12 @@ class Game:
                 self.restored_gaps.append((x,y))
         self.gorges.extend(self.restored_gaps)
         self.exclude.extend((a,b,310 if k=="bridge" else 69) for k,a,b,_ in self.changes)
+        frontier.setup(self)
+        biosphere.setup(self)
         self.hive = hive.Hive(self) if self.theme["name"]=="THE HIVE" else None
-        self.ponds = ecology.ponds(self) if self.theme["name"]=="RAINMIRE" else []
+        self.ponds = ecology.ponds(self) if self.theme["name"] in ("RAINMIRE","TEMPEST") else []
         self.make_rocks()
+        biosphere.wildlife(self)
         for k, (x, y) in zip(kinds, pts):
             self.objs.append(OBJ_CLASS[k](self, x, y))
         if self.hive:
@@ -1369,7 +1394,17 @@ class Game:
         self.plants = ecology.plants(self)
         self.make_wild_packs()
         self.make_crates()
+        self.supply_fx=[]
         self.salvage.scatter(self)
+        self.vintage=None
+        relic_rng=random.Random(self.seed^0xCA81)
+        if relic_rng.random()<.02:
+            for _ in range(120):
+                x,y=relic_rng.randrange(150,self.W-150),relic_rng.randrange(150,self.H-150)
+                if self.in_rock(x,y,65) or any(math.hypot(x-a,y-b)<r+70 for a,b,r in self.exclude):continue
+                if any(math.hypot(x-a,y-b)<180 for a,b,_ in self.salvage.pods):continue
+                self.vintage=VintageObj(self,x,y,"vintage")
+                break
         # players
         for i, p in enumerate(self.players):
             p.reset_pos(self.start[0] + (i - (self.n - 1) / 2) * 60, self.start[1])
@@ -1479,9 +1514,10 @@ class Game:
             r = self.rng.choice([18, 22, 26, 30, 36, 44])
             if self.theme["name"] in ("RAINMIRE","BONEYARD","PRISM") and self.in_rock(x,y,r+6):
                 continue
+            if self.sky_gaps and frontier.void(self,x,y,r+18):continue
             if self.ponds and ecology.in_pond(self,x,y,r):
                 continue
-            if self.theme["name"]=="OCEANIC" and any(
+            if self.theme["name"] in ("OCEANIC","CORALLIA") and any(
                 ecology.ocean_cell(int(x+dx)//64,int(y+dy)//64,True)!="island"
                 for dx in (-r,0,r) for dy in (-r,0,r)):
                 continue
@@ -1492,7 +1528,8 @@ class Game:
             self.rock_list.append(rock)
             cnt += 1
 
-    def in_rock(self, x, y, r=0):
+    def in_rock(self, x, y, r=0,ground=True):
+        if ground and self.sky_gaps and frontier.void(self,x,y,r):return True
         cx, cy = int(x) >> 7, int(y) >> 7
         for gx in (cx - 1, cx, cx + 1):
             for gy in (cy - 1, cy, cy + 1):
@@ -1505,6 +1542,12 @@ class Game:
         x = max(60, min(self.W - 60, x))
         y = max(60, min(self.H - 60, y))
         for i in range(30):
+            if self.sky_gaps and frontier.void(self,x,y,r):
+                for u,v in self.sky_gaps:
+                    if abs(x-u)<152+r and abs(y-v)<=180+r:
+                        if r<25:y=v
+                        else:x=u+(154+r)*(1 if x>u else -1)
+                        break
             for a,b in self.gorges:
                 if abs(x-a)<120+r and abs(y-b)<277+r:
                     x=a+(125+r if x>=a else -125-r)
@@ -1521,7 +1564,10 @@ class Game:
         out = []
         for _ in range(n):
             r = self.rng.random()
-            if L >= 3 and r < 0.10:
+            if self.next_native or self.bio_rng.random()<min(.30,.19+.011*L):
+                out.append(self.native)
+                self.next_native=False
+            elif L >= 3 and r < 0.10:
                 out.append("bomber")
             elif L >= 2 and r < 0.10 + min(0.14, 0.04 * L):
                 out.append("brute")
@@ -1533,6 +1579,7 @@ class Game:
 
     def add_enemy(self, kind, x, y, pack, hp_mult_extra=1.0):
         e = Enemy(kind, x, y, self.hpm * hp_mult_extra, self.spm, pack)
+        if kind in biosphere.SPEC:biosphere.prepare(self,e)
         self.enemies.append(e)
         return e
 
@@ -1587,6 +1634,12 @@ class Game:
     # ---- scoring / kill -----------------------------------------------------------------------------------------
     def objective_done(self, o):
         campaign.complete(self,o)
+        if o.kind=="lander":
+            x,y=self.free_point(o.x+88,o.y,28)
+            self.salvage.pods.append((x,y,"shield"))
+            self.popup("SUPPLY POD",x,y-22)
+        if o.kind in ("bombing","botrun"):
+            self.explode(o.x,o.y,175,180,safe=True)
         if o.kind == "grid":
             self.popup(f"OUTPUT {o.board.submitted}V",o.x,o.y-30,(92,246,163))
         if o.kind in BOSSES:
@@ -1607,6 +1660,7 @@ class Game:
         if e.dead:
             return
         e.dead = True
+        biosphere.death(self,e)
         d = ENEMY[e.kind]
         self.add_score(d["pts"] * (1 + 0.1 * (self.level - 1)))
         self.kills += 1
@@ -1617,6 +1671,7 @@ class Game:
         self.combo += 1
         self.combo_t = 3.4
         col = (140,244,255) if e.frozen else (110, 200, 70) if e.kind != "bomber" else (255, 150, 60)
+        if e.kind in biosphere.SPEC:col=biosphere.SPEC[e.kind].col
         n = 6 if e.kind in ("crawler", "spitter", "bomber") else 18
         if e.kind == "nest":
             n = 30
@@ -1650,6 +1705,7 @@ class Game:
             e.pack.members.remove(e)
 
     def drop(self, x, y, force=False):
+        if self.sky_gaps and frontier.void(self,x,y):x,y=self.free_point(x,y,12)
         r = self.rng.random()
         kind = "health" if r < 0.45 else "weapon" if r < 0.8 else "grenade"
         self.pickups.append(dict(x=x, y=y, kind=kind, w=self.rng.choice(WEAPON_ORDER), age=0.0, crate=False))
@@ -1720,6 +1776,9 @@ class Game:
     def dmg_enemy(self, e, dmg, pi=-1, kb=None):
         if e.dead or (e.kind in ("tendril","abyss") and e.t < .6):
             return
+        if e.kind in biosphere.SPEC:
+            dmg=biosphere.hit(self,e,dmg,pi)
+            if dmg<=0:return
         if getattr(e,"specimen",False):
             if e.hp<=e.mhp*.3:
                 return
@@ -1803,6 +1862,7 @@ class Game:
             self.combo_t -= dt
             if self.combo_t <= 0:
                 self.combo = 0
+        biosphere.tick(self,dt)
         self.salvage.tick(self,dt)
         self.weather.update(self,dt)
         grid = self.build_grid()
@@ -1817,6 +1877,7 @@ class Game:
             self.call_extraction(self.call_requested, dt)
         for o in self.objs:
             o.update(dt)
+        if self.vintage:self.vintage.update(dt)
         campaign.update(self,dt)
         ecology.update_plants(self,dt)
         self.upd_packs()
@@ -1886,14 +1947,19 @@ class Game:
         if ecology.wading(self,p) and not p.n("fins"):
             spd *= .42 if ecology.flood_active(self) else .55
         old_position = p.x,p.y
-
-        a = min(1.0, 14 * dt)
+        if p.snared:spd*=.24
+        a = min(1.0, (2.3 if p.slide else 14) * dt)
         wx,wy = self.weather.drift(p)
+        if self.theme["name"]=="FERRUM" and not p.hack and not p.pod:
+            wx+=frontier.belt(p.y)*42
         p.vx += (mx * spd + wx - p.vx) * a
         p.vy += (my * spd + wy - p.vy) * a
         p.x += p.vx * dt
         p.y += p.vy * dt
         p.x, p.y = self.push_rocks(p.x, p.y, 10)
+        if self.sky_gaps and frontier.void(self,p.x,p.y):
+            if frontier.void(self,p.x,old_position[1]):p.x=old_position[0]
+            if frontier.void(self,p.x,p.y):p.y=old_position[1]
         campaign.block(self,p,old_position)
         p.x = max(14, min(self.W - 14, p.x))
         p.y = max(14, min(self.H - 14, p.y))
@@ -1979,6 +2045,9 @@ class Game:
         if p.hack:
             return None
         best, bd = None, 1e9
+        if self.vintage and self.vintage.usable() and not p.cpu:
+            d=math.hypot(p.x-self.vintage.x,p.y-self.vintage.y)
+            if d<self.vintage.use_r:best,bd=self.vintage,d
         for o in self.objs:
             if o.done or not o.usable():
                 continue
@@ -2160,14 +2229,14 @@ class Game:
                 e.face += math.sin(e.anim * 0.7 + e.wob) * dt
                 continue
             lured = False
-            if k in ("crawler","spitter","brute","bomber"):
+            if k in biosphere.COMMON or k in biosphere.SPEC:
                 for q in act:
                     if q.decoy and math.hypot(q.decoy[0]-e.x,q.decoy[1]-e.y)<230:
                         tx,ty = q.decoy
                         dist = math.hypot(tx-e.x,ty-e.y)
                         lured = True
                         break
-            if not lured and k=="crawler":
+            if not lured and (k=="crawler" or k in biosphere.SPEC):
                 for obj in defenses:
                     distance = math.hypot(obj.x-e.x,obj.y-e.y)
                     if distance<min(320,dist+80):
@@ -2178,6 +2247,11 @@ class Game:
             dx, dy = tx - e.x, ty - e.y
             d = dist or 1.0
             ux, uy = dx / d, dy / d
+            if k in biosphere.SPEC:
+                if not e.windup and not e.brace:e.face=math.atan2(uy,ux)
+                if dist<185 and not lured:biosphere.discover(self,k,e.elite)
+                biosphere.update(self,e,tp,d,ux,uy,dt,grid,Bullet,lured)
+                continue
             e.face = math.atan2(uy, ux)
             sp = e.spd
             if self.hive and k in ("crawler","brute","spitter","bomber"):
@@ -2366,6 +2440,11 @@ class Game:
         mx = my = 0.0
         if goal is not None and not hold:
             gx, gy = goal[0] - p.x, goal[1] - p.y
+            for u,v in self.sky_gaps:
+                if abs(p.x-u)<185 and abs(p.y-v)<180 and (p.x-u)*(goal[0]-u)<0:
+                    if abs(p.y-v)>16:gx,gy=0,v-p.y
+                    else:gy=0
+                    break
             gd = math.hypot(gx, gy) or 1.0
             mx, my = gx / gd, gy / gd
         # keep away from close enemies (unless holding a pad / terminal)
@@ -2640,7 +2719,7 @@ class Game:
                 if b.life <= 0 or not (0 < b.x < self.W and 0 < b.y < self.H):
                     dead = True
                     break
-                if self.in_rock(b.x, b.y, 0 if b.w != "flame" else -4):
+                if self.in_rock(b.x, b.y, 0 if b.w != "flame" else -4,ground=False):
                     dead = True
                     break
                 if b.enemy:
@@ -2704,7 +2783,14 @@ class Game:
                 keep.append(g)
         self.nades = keep
 
+    def supply_event(self,p,it,label):
+        kind=it["kind"]
+        self.supply_fx.append((self.t,it["x"],it["y"],kind,it.get("w"),
+                               it.get("crate",False),p.i,label))
+        self.sfx("take_"+kind,.9)
+
     def upd_pickups(self, dt):
+        self.supply_fx=[event for event in self.supply_fx if self.t-event[0]<.94]
         keep = []
         for it in self.pickups:
             it["age"] += dt
@@ -2772,40 +2858,40 @@ class Game:
         p.ammo = it.get("ammo") or cap
         p.ammo_max = max(cap, p.ammo)
         self.pickups.append(dict(x=p.x, y=p.y, kind="weapon", w=old_w, ammo=old_ammo, age=0.0, crate=False))
-        self.popup(WEAPONS[w]["name"] + "!", p.x, p.y - 22, WEAPONS[w]["col"])
-        self.sfx("pickup", 0.9)
+        self.supply_event(p,it,WEAPONS[w]["name"]+" SWAP")
 
     def take(self, p, it):
         if not self.can_take(p,it):
             return False
         k = it["kind"]
         if k == "health":
+            before=p.hp
             p.hp = min(p.mhp, p.hp + 40)
-            self.popup("+HEALTH", p.x, p.y - 22, (255, 120, 140))
+            label=f"+{math.ceil(p.hp-before)} HP"
         elif k == "grenade":
+            before=p.grenades
             p.grenades = min(p.gcap(), p.grenades + 2)
-            self.popup("+GRENADES", p.x, p.y - 22, (255, 220, 120))
+            label=f"+{p.grenades-before} GRENADE"+("S" if p.grenades-before>1 else "")
         else:
             w = it["w"]
             cap = self.ammo_cap(p, w)
             am = it.get("ammo") or cap
-            col = WEAPONS[w]["col"]
             q = next((e for e in p.queue if e[0] == w), None)
             if p.weapon == w:
                 p.ammo = max(p.ammo, am)
                 p.ammo_max = max(cap, p.ammo)
-                self.popup(WEAPONS[w]["name"] + " REFILL", p.x, p.y - 22, col)
+                label=WEAPONS[w]["name"]+" REFILL"
             elif q:
                 q[1] = max(q[1], am)
                 q[2] = max(cap, q[1])
-                self.popup(WEAPONS[w]["name"] + " REFILL", p.x, p.y - 22, col)
+                label=WEAPONS[w]["name"]+" REFILL"
             elif p.weapon == "blaster":
                 p.weapon, p.ammo, p.ammo_max = w, am, max(cap, am)
-                self.popup(WEAPONS[w]["name"] + "!", p.x, p.y - 22, col)
+                label=WEAPONS[w]["name"]+"!"
             else:
                 p.queue.append([w, am, max(cap, am)])
-                self.popup(WEAPONS[w]["name"] + " QUEUED", p.x, p.y - 22, col)
-        self.sfx("pickup", 0.9)
+                label=WEAPONS[w]["name"]+" QUEUED"
+        self.supply_event(p,it,label)
         return True
 
     # -- roguelike upgrades between planets ---
@@ -2815,6 +2901,7 @@ class Game:
         gear = FORECAST[event][1] if event else None
         if self.forecast["name"]=="RAINMIRE":
             gear = "fins"
+        if self.forecast["name"] in ("ABYSS","THE HOLLOW"):gear="visor"
         ordinary = [k for k in UPGRADES if k not in ("anchors","visor","plating","fins")
                     and not (k=="scanner" and any(q.n("scanner") for q in self.players))
                     and not (k=="reinf" and self.reinf>=9)]
@@ -2826,6 +2913,7 @@ class Game:
             if gear=="visor" and (p.n("visor") or p.cpu):
                 offer = "anchors" if event in ("snow","sand") else None
             choices = self.rng.sample([k for k in ordinary if k!=offer],2 if offer else 3)
+            if self.forecast["name"]=="TEMPEST" and not p.n("fins"):choices[0]="fins"
             # Don't offer both players the same one-time team unlock.
             if "scanner" in choices:
                 ordinary.remove("scanner")

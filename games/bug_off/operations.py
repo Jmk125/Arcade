@@ -1,5 +1,6 @@
 """Rotating field objectives. All sites live in the mission's reserved clearing."""
 import math
+import biosphere
 
 # Map label, instructions and beacon color.
 MISSIONS = {
@@ -290,7 +291,7 @@ class Operation:
             self.wave = 4.2
             g.spawn_wave(self.x,self.y,3,200,285)
         for e in g.enemies:
-            if e.kind in ("crawler","brute","spitter") and not e.dead and not e.frozen and near(e,(self.x,self.y),e.r+25):
+            if e.kind in ("crawler","brute","spitter",*biosphere.SPEC) and not e.dead and not e.frozen and near(e,(self.x,self.y),e.r+25):
                 self.hp -= 10*dt
         if self.hp<=0:
             self.hp,self.elapsed,self.active = 100,0,False

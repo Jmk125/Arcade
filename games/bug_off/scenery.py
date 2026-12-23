@@ -1,5 +1,6 @@
 """Cached field props, drawn on a small pixel grid."""
 import ecology
+import frontier
 import math
 import random
 import pygame as pg
@@ -24,6 +25,8 @@ KINDS = {
     "OCEANIC": ("coral","palm","palm"),
 }
 
+
+KINDS.update(frontier.PROPS)
 
 def tint(c,k):
     return tuple(min(255,int(i*k)) for i in c)
@@ -135,6 +138,7 @@ def prop(th,r,var):
                 oval(x,y+dy,w,h,c)
             oval(x-3,y-5,4,2,glow)
             oval(x+5,y-2,2,2,glow)
+    frontier.prop(s,kind,th,var)
     if var>=3:
         s = pg.transform.flip(s,True,False)
     return pg.transform.scale(s,(2*r+10,2*r+10))
@@ -179,7 +183,7 @@ def terrain(s,g,cx,cy,cache):
             x,y = i*96+20+z%55,j*96+21+(z>>9)%54
             if not (20<x<g.W-20 and 20<y<g.H-20) or z%5==0:
                 continue
-            if th["name"]=="OCEANIC" and ecology.ocean_cell(x//64,y//64,True)!="island":
+            if th["name"] in ("OCEANIC","CORALLIA") and ecology.ocean_cell(x//64,y//64,True)!="island":
                 continue
             key = ("debris",z%11)
             if key not in cache:
@@ -192,7 +196,7 @@ def terrain(s,g,cx,cy,cache):
                     if th["name"] in ("VERDANT","RAINMIRE","SLUDGE","OVERGROWTH"):
                         for dx in (-4,1,4):
                             d.line(patch,color,(u,v),(u+dx,v-rng.randint(4,10)),2)
-                    elif th["name"]=="OCEANIC":
+                    elif th["name"] in ("OCEANIC","CORALLIA"):
                         d.arc(patch,(255,240,203),(u-4,v-6,9,8),0,math.pi,3)
                     elif th["name"] in ("PRISM","VIOLET","FROSTBITE","CALDERA") and z%11<6:
                         d.polygon(patch,color,[(u-3,v),(u+2,v-8),(u+3,v)])

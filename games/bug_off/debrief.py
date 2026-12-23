@@ -4,6 +4,7 @@ import random
 import pygame as pg
 
 import dropship
+import frontier
 import landscapes
 import game as G
 import troopers
@@ -29,6 +30,8 @@ BIOMES = {
 }
 
 
+BIOMES.update(frontier.BIOMES)
+
 def mix(a,b,k):
     return tuple(round(x+(y-x)*k) for x,y in zip(a,b))
 
@@ -49,7 +52,7 @@ def terrain(theme,rng):
                     special_flags=pg.BLEND_RGB_ADD)
     palette = [water,mix(water,coast,.32),coast,theme["ground"],theme["g2"],high,theme["rock"]]
     levels = [98,115,122,137,148,167]
-    if name=="OCEANIC":
+    if name in ("OCEANIC","CORALLIA"):
         palette = [water,(15,109,190),(31,165,206),coast,theme["ground"],high,theme["rock"]]
         levels = [100,144,157,164,169,191]
     elif name=="THE HIVE":
@@ -101,6 +104,7 @@ def backdrop(theme,seed):
         d.circle(sky,col,(sx,sy+4),r)
     for off,w,col in [(-6,27,GOLD),(-3,43,WHITE),(1,34,GOLD)]:
         d.line(sky,col,(sx-w,sy+off),(sx+w,sy+off))
+    if theme["name"]=="ECLIPSE":d.circle(sky,(22,10,31),(sx,sy+4),18)
     if theme["name"]=="THE SHARD":
         sky.blit(pg.transform.scale(landscapes.asteroid(theme,seed),(224,224)),(129,36))
         return pg.transform.scale(sky,(960,540))

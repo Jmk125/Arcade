@@ -1,5 +1,6 @@
 """Shared salvage, with a separate clock for each player's automatic gear."""
 import math
+import biosphere
 import random
 from weather import RADIUS
 
@@ -12,7 +13,7 @@ LABELS = {"life": "+1 TEAM REINFORCEMENT", "ammo": "INFINITE AMMO THIS PLANET",
           "cryo": "CRYO CANNON", "drone": "SENTRY DRONE", "gravity": "GRAVITY BOMB"}
 SHORT = dict(blade="SWORD", arc="ARC", repair="HEAL", shield="SHIELD", decoy="DECOY",
              orbital="ORBIT", cryo="CRYO", drone="DRONE", gravity="GRAV")
-BUGS = ("crawler","spitter","brute","bomber")
+BUGS = (*biosphere.COMMON,*biosphere.SPEC)
 WARP_DELAY = 15
 
 
@@ -30,6 +31,7 @@ class Salvage:
     def scatter(self, g):
         self.ammo = False
         self.pods = []
+        self.opened = []
         self.fields = []
         for p in g.players:
             p.decoy = None
@@ -77,9 +79,15 @@ class Salvage:
             if kind in TIMED:
                 label += " +%ds" % TIMED[kind]
             g.banner("SALVAGE  " + label)
-            g.sfx("pickup", 1)
+            self.opened.append((x,y,kind,0.))
+            g.sfx("hatch",.65)
 
     def tick(self, g, dt):
+        # Keep the empty hull for this deployment. Advance once for both views.
+        for i,(x,y,kind,age) in enumerate(self.opened):
+            if age>=1.5:continue
+            if age<.29<=age+dt:g.sfx("pickup",1)
+            self.opened[i]=(x,y,kind,age+dt)
         self.update_fields(g, dt)
         for k in self.timers:
             self.timers[k] = max(0, self.timers[k]-dt)
@@ -101,7 +109,7 @@ class Salvage:
 
     def support(self, g, p):
         # Only search for targets when a device is ready to fire.
-        ready = [k for k in ("drone","orbital","gravity") if self.timers[k] and not p.gear_cd[k]]
+        ready = [k for k in ("drone","orbital","gravity") if self.timers[k] and not p.gear_cd[k] and not (k=="drone" and p.emp)]
         if not ready:
             return
         targets = [e for e in g.enemies if not e.dead and (not e.pack or e.pack.trig)
@@ -146,6 +154,7 @@ class Salvage:
         self.fields = pending
 
     def evade(self, g, p):
+        if p.emp:return False
         if not self.warp or p.warp_cd or p.hack or any(q.revive for q in g.players):
             return False
         if g.ex_state == "open" and math.dist((p.x,p.y),g.ex)<120:

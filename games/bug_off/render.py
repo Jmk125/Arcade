@@ -16,7 +16,7 @@ import landscapes
 import scenery
 import ecology
 import hunt_art
-from salvage import SHORT
+from salvage import SHORT, TIMED
 import troopers
 from weather import FORECAST, IMPACT_TIME, RADIUS, WARNING
 
@@ -60,6 +60,12 @@ import operations
 import campaign
 import expeditions
 import field_art
+import supply_art
+import frontier
+import biosphere
+import bio_art
+import remote_art
+import remote_ops
 KIND_COL.update(hunt_art.COLORS)
 KIND_COL.update({k:v[2] for k,v in {**operations.MISSIONS,**campaign.MISSIONS}.items()})
 KIND_COL["hive"] = (255,72,125)
@@ -68,6 +74,10 @@ PROMPT.update({kind:"ACTION: "+data[0] for kind,data in drills.CATALOG.items()})
 PROMPT["ancient"] = "ACTION: AWAKEN THE ABYSSAL"
 MINI_TITLE = {"hack":"QUICK HACK", "math":"DECRYPT", "memory":"SIGNAL", "maze":"POWER MAZE", "slide":"REPAIR THE SCREEN"}
 MINI_TITLE.update({kind:data[0] for kind,data in drills.CATALOG.items()})
+MINI_TITLE["vintage"]=remote_ops.VAULT[0]
+PROMPT["vintage"]="ACTION: ACCESS VINTAGE TERMINAL"
+KIND_COL["vintage"]=YELLOW
+KIND_COL.update(dict.fromkeys(remote_ops.ROMS,CYAN))
 
 
 def shade(c, k):
@@ -160,9 +170,15 @@ class Renderer:
             self.tiles = self.pulses[0]
             self.mm_key = None
             return
-        if th["name"]=="OCEANIC":
+        if th["name"] in ("OCEANIC","CORALLIA"):
             self.sea = {(cell,i):landscapes.ocean_tile(cell,i) for i in range(4)
                         for cell in ("water","horizontal","vertical")}
+        if th["name"]=="CORALLIA":
+            for (cell,i),tile in self.sea.items():
+                if cell=="water":
+                    tile.fill((27,39,1),special_flags=pygame.BLEND_RGB_ADD)
+                    for j in range(3):
+                        pygame.draw.arc(tile,(152,238,215),(6+j*19,8+17*j+i,16,9),.1,2.6,2)
         for v in range(32 if th["name"] in ("THE SHARD","SUNDRIFT","OVERGROWTH","NEON CITY","OCEANIC") else 8):
             t = pygame.Surface((64, 64))
             t.fill(g1)
@@ -174,7 +190,7 @@ class Renderer:
                 landscapes.jungle(t,rng)
             elif th["name"]=="NEON CITY":
                 landscapes.city(t,rng,v)
-            elif th["name"]=="OCEANIC":
+            elif th["name"] in ("OCEANIC","CORALLIA"):
                 if v%5==2:
                     landscapes.leaves(t,32,32,18)
             elif th["name"]=="SUNDRIFT":
@@ -207,6 +223,7 @@ class Renderer:
             elif v == 7:
                 for _ in range(5):
                     t.fill(shade(th["rock"], 0.8), (rng.randrange(6, 58), rng.randrange(6, 58), rng.choice((3, 4)), 3))
+            if th["name"] in frontier.PROPS:frontier.tile(t,th,rng,v)
             self.tiles.append(t)
         self.mm_key = None
 
@@ -346,18 +363,7 @@ class Renderer:
         key = ("ui", "term", kind, on)
         s = self.cache.get(key)
         if s is None:
-            b = S(30, 30)
-            pygame.draw.rect(b, (50, 54, 80), (2, 10, 26, 18))
-            pygame.draw.rect(b, (80, 86, 120), (2, 10, 26, 4))
-            pygame.draw.rect(b, (14, 18, 30), (5, 14, 20, 10))
-            c = (120, 255, 140) if on else (255, 90, 90)
-            for k in range(3):
-                b.fill(c, (7, 16 + k * 3, 6 + (k * 5) % 11, 1))
-            if kind == "upload":
-                pygame.draw.line(b, (170, 176, 200), (15, 10), (15, 3), 2)
-                pygame.draw.circle(b, c, (15, 3), 3)
-            pygame.draw.rect(b, (10, 8, 20), (2, 10, 26, 18), 2)
-            s = self.cache[key] = b
+            s=self.cache[key]=remote_art.cabinet(kind,on)
         return s
 
     def canister_sprite(self):
@@ -373,26 +379,9 @@ class Renderer:
         return s
 
     def crate_sprite(self, kind, w):
-        key = ("ui", "crate", kind, w)
-        s = self.cache.get(key)
-        if s is None:
-            b = S(18, 18)
-            if kind == "health":
-                pygame.draw.rect(b, (240, 240, 245), (1, 1, 16, 16))
-                pygame.draw.rect(b, (230, 50, 70), (7, 3, 4, 12))
-                pygame.draw.rect(b, (230, 50, 70), (3, 7, 12, 4))
-            elif kind == "grenade":
-                pygame.draw.rect(b, (60, 70, 50), (1, 1, 16, 16))
-                pygame.draw.circle(b, (120, 190, 90), (9, 10), 5)
-                b.fill((255, 220, 120), (8, 3, 2, 3))
-            else:
-                col = G.WEAPONS[w]["col"]
-                pygame.draw.rect(b, shade(col, 0.45), (1, 1, 16, 16))
-                pygame.draw.rect(b, col, (3, 3, 12, 12))
-                pygame.draw.rect(b, shade(col, 0.45), (6, 6, 6, 6))
-            pygame.draw.rect(b, (10, 8, 20), (1, 1, 16, 16), 1)
-            s = self.cache[key] = b
-        return s
+        key=("supply",kind,w if kind=="weapon" else None)
+        if key not in self.cache:self.cache[key]=supply_art.icon(kind,w)
+        return self.cache[key]
 
     # ---- minimap background ---------------------------------------------------------------------------
     def build_minimap(self, g):
@@ -401,7 +390,7 @@ class Renderer:
         s = pygame.Surface((mw, mh))
         s.fill(shade(g.theme["ground"], 0.55))
         k = mw / g.W
-        if g.theme["name"]=="OCEANIC":
+        if g.theme["name"] in ("OCEANIC","CORALLIA"):
             for y in range(0,g.H,64):
                 for x in range(0,g.W,64):
                     cell = ecology.ocean_cell(x//64,y//64,ecology.flood_active(g))
@@ -410,6 +399,9 @@ class Renderer:
                                (int(x*k),int(y*k),int((x+64)*k)-int(x*k),int((y+64)*k)-int(y*k)))
         for x,y,a,b in g.ponds:
             pygame.draw.ellipse(s,(20,108,146),(int((x-a)*k),int((y-b)*k),int(2*a*k),int(2*b*k)))
+        for a,b in g.sky_gaps:
+            s.fill((88,159,205),((a-152)*k,(b-180)*k,304*k,360*k))
+            s.fill((228,195,117),((a-152)*k,(b-26)*k,304*k,52*k))
         for rx, ry, rr, _ in g.rock_list:
             s.fill(shade(g.theme["rock"], 0.8), (int(rx * k), int(ry * k), max(1, int(rr * k * 1.4)), max(1, int(rr * k * 1.4))))
         pygame.draw.rect(s, shade(g.theme["glow"], 0.8), s.get_rect(), 1)
@@ -436,7 +428,7 @@ class Renderer:
 
     def draw_world(self, surf, g, p, t):
         cx,cy = self._draw_world(surf,g,p,t)
-        if g.theme["name"]=="RAINMIRE":
+        if g.theme["name"] in ("RAINMIRE","TEMPEST"):
             scenery.rain(surf,t,cx,cy)
         return cx,cy
 
@@ -481,6 +473,7 @@ class Renderer:
         if g.hive:
             mission_art.terrain(surf,g.hive,cx,cy)
         scenery.terrain(surf,g,cx,cy,self.cache)
+        frontier.ground(surf,g,cx,cy)
         # splats
         for sx, sy, sr, col, st in g.splats:
             if -40 < sx - cx < width + 40 and -40 < sy - cy < height + 40:
@@ -496,24 +489,9 @@ class Renderer:
         # pickups
         for it in (() if departing or g.phase == "intro" else g.pickups):
             x, y = it["x"] - cx, it["y"] - cy
-            if -20 < x < width + 20 and -20 < y < height + 20:
-                bob = math.sin(it["age"] * 4) * 2
-                img = self.crate_sprite(it["kind"], it["w"])
-                surf.blit(self.shadow, (x - 20, y + 2), (0, 0, 40, 20)) if False else None
-                surf.blit(img, (x - 9, y - 9 + bob))
-                if it.get("crate") and int(t * 3) % 2 == 0:
-                    pygame.draw.rect(surf, (255, 255, 255), (x - 11, y - 11 + bob, 22, 22), 1)
-                if (it["x"] - p.x) ** 2 + (it["y"] - p.y) ** 2 < 190 * 190:
-                    if it["kind"] == "weapon":
-                        lab, lc = G.WEAPONS[it["w"]]["name"], G.WEAPONS[it["w"]]["col"]
-                    elif it["kind"] == "health":
-                        lab, lc = "HEALTH", (255, 130, 150)
-                    else:
-                        lab, lc = "GRENADES", (200, 240, 140)
-                    f = self.fonts
-                    wd = len(lab) * 8 + 6
-                    pygame.draw.rect(surf, (6, 4, 18), (x - wd // 2, y - 30 + bob, wd, 13))
-                    f.text(surf, lab, 8, lc, (x, y - 28 + bob), "tc", shadow=False)
+            if -55<x<width+55 and -30<y<height+54:
+                supply_art.idle(self,surf,it,p,x,y)
+
         # rocks
         for gx in range((cx >> 7) - 1, ((cx + width) >> 7) + 2):
             for gy in range((cy >> 7) - 1, ((cy + height) >> 7) + 2):
@@ -532,6 +510,9 @@ class Renderer:
                     self.draw_player(surf,q,cx,cy,t)
             dropship.draw(self,surf,g,g.ex[0]-cx,g.ex[1]-cy,g.ex_clock)
             return cx,cy
+        for x,y,kind,age in g.salvage.opened:
+            if -90<x-cx<width+90 and -90<y-cy<height+100:
+                self.draw_wreck(surf,x-cx,y-cy,t,False,age)
         for x,y,kind in g.salvage.pods:
             if -70 < x-cx < width+70 and -70 < y-cy < height+90:
                 self.draw_wreck(surf,x-cx,y-cy,t,kind=="life" and g.reinf>=9)
@@ -557,6 +538,7 @@ class Renderer:
                         angle = i*math.tau/3+j*.18+left*6
                         pts.append((x+(6+5*j)*math.cos(angle),y+(6+5*j)*math.sin(angle)))
                     pygame.draw.lines(surf,(185,114,255),False,pts,2)
+        bio_art.ground(self,surf,g,cx,cy)
         # entities (sorted by y)
         ents = []
         for e in g.enemies:
@@ -624,6 +606,7 @@ class Renderer:
             x, y = q[0] - cx, q[1] - cy
             if 0 < x < width and 0 < y < height:
                 surf.fill(q[6], (x, y, q[7], q[7]))
+        frontier.sky(self,surf,g,p,cx,cy)
         for job in g.objs:
             if job.kind=="blackout" and not job.done:
                 shade_key=(surf.get_size(),job.step)
@@ -640,6 +623,11 @@ class Renderer:
         for mate in g.players:
             if not mate.alive and not mate.respawn:
                 self.draw_beacon(surf, g, mate, cx, cy)
+        for x,y,kind,age in g.salvage.opened:
+            if age<1.5 and -220<x-cx<width+220 and -220<y-cy<height+220:
+                self.salvage_burst(surf,x-cx,y-cy,kind,age,g.players,cx,cy)
+        supply_art.collect(self,surf,g,cx,cy)
+        bio_art.warnings(surf,g,cx,cy)
         hunt_art.warnings(surf,g,cx,cy)
         if g.hive:
             mission_art.hazards(surf,g.hive,cx,cy)
@@ -660,25 +648,88 @@ class Renderer:
                 self.fonts.text(surf, text, 8, col, (sx, sy), "tc")
         return cx,cy
 
-    def draw_wreck(self,surf,x,y,t,full):
-        key = ("ui","wreck")
+    def draw_wreck(self,surf,x,y,t,full,age=None):
+        frame=0 if age is None else min(12,int(age*42))
+        key = ("ui","wreck",frame)
         if key not in self.cache:
             pod = S(52,58)
-            landing.capsule(pod,26,51,0,YELLOW)
+            landing.capsule(pod,26,51,G.HATCH_OPEN+.29*frame/12 if frame else 0,YELLOW)
+            if frame==12:
+                pod.fill((142,151,164,255),special_flags=pygame.BLEND_RGBA_MULT)
+                pod.fill((10,14,25),(15,18,22,33))
+                for j in range(4):
+                    pod.fill((43,49,65),(17,22+j*7,18,2))
             pygame.draw.lines(pod,DARK,False,[(18,4),(23,15),(15,22),(26,32)],3)
             self.cache[key] = pygame.transform.rotate(pod,-32)
         d = pygame.draw
         d.ellipse(surf,(37,30,44),(x-36,y-12,72,32))
         for i in range(9):
+            if age is not None and age>i*.085:continue
             u = (t*.55+i/9)%1
             d.circle(surf,shade(GREY,.35+.38*u),(x+8+15*u+4*math.sin(i+u*5),y-21-43*u),int(7*u+2))
             surf.fill((69,57,62),(x-21-i*4,y+8+int(8*math.sin(i)),6,4))
         img = self.cache[key]
         surf.blit(img,img.get_rect(center=(x,y-10)))
+        if age is not None:return
         glow = WHITE if int(t*3)%2 else YELLOW
         d.polygon(surf,DARK,[(x,y-12),(x+12,y),(x,y+12),(x-12,y)])
         d.polygon(surf,glow,[(x,y-7),(x+7,y),(x,y+7),(x-7,y)],3)
         self.fonts.text(surf,"LIVES FULL" if full else "SALVAGE",8,YELLOW,(x,y+26),"mc")
+
+    def salvage_burst(self,s,x,y,kind,age,players,cx,cy):
+        d=pygame.draw
+        col={"life":GREEN,"ammo":YELLOW,"warp":MAGENTA,"blade":MAGENTA,
+             "orbital":YELLOW,"repair":GREEN,"gravity":MAGENTA}.get(kind,CYAN)
+        y-=9
+        if age<.58:
+            u=age/.58
+            d.ellipse(s,shade(col,1-u*.65),(x-67*u,y+10-32*u,134*u,64*u),max(1,int(4-4*u)))
+            for i in range(20):
+                a=i*2.4
+                r=(35+i*17%49)*u
+                px=x+math.cos(a)*r
+                py=y+math.sin(a)*r*.7-34*u+35*u*u
+                d.line(s,WHITE if i%4==0 else col,(px,py),
+                       (px+math.cos(a)*6*(1-u),py+math.sin(a)*6*(1-u)),2)
+        if age<.16:return
+        lift=min(1,(age-.16)/.36)
+        v=y-56*(1-(1-lift)**3)
+        if age<.65:
+            for i in (-1,0,1):
+                d.line(s,WHITE if not i else col,(x+i*3,y),(x+i*11,v),2)
+        if age<1.12:
+            # Split the payload into a stream for each nearby squad member.
+            f=max(0,(age-.64)/.48)
+            for p in players:
+                dx,dy=p.x-cx-x,p.y-cy-v
+                if not p.alive or math.hypot(dx,dy)>330:continue
+                for i in range(6):
+                    q=max(0,min(1,(f-i*.035)*1.22))
+                    if not q:continue
+                    d.circle(s,WHITE if i==0 else col,(x+dx*q,v+dy*q-29*math.sin(q*math.pi)),max(1,4-i//2))
+        if age<.78:
+            r=15*min(1,lift*2,(.78-age)/.14)
+            pts=[(x,v-r),(x+r,v),(x,v+r),(x-r,v)]
+            d.polygon(s,DARK,pts)
+            d.lines(s,col,True,pts,2)
+            if r>10:
+                if kind in ("life","repair"):
+                    d.rect(s,WHITE,(x-6,v-2,12,4))
+                    d.rect(s,WHITE,(x-2,v-6,4,12))
+                elif kind=="shield":
+                    d.polygon(s,WHITE,[(x-6,v-5),(x+6,v-5),(x+4,v+3),(x,v+7),(x-4,v+3)],2)
+                else:
+                    d.polygon(s,WHITE,[(x+3,v-8),(x-5,v+1),(x,v+1),(x-2,v+8),(x+6,v-2),(x+1,v-2)])
+        if age>.32:
+            label={"life":"+1 REINFORCEMENT","ammo":"INFINITE AMMO","warp":"WARP PACK"}.get(kind)
+            if not label:label=SHORT[kind]+" +%ds"%TIMED[kind]
+            w=len(label)*8+16
+            u=max(w/2,min(s.get_width()-w/2,x))
+            h=max(11,y-85-age*8)
+            if 0<x<s.get_width() and 0<y<s.get_height():
+                d.rect(s,DARK,(u-w/2,h-9,w,18))
+                d.rect(s,col,(u-w/2,h-9,w,18),1)
+                self.fonts.text(s,label,8,col,(u,h),"mc")
 
     def draw_gear(self,surf,g,p,cx,cy):
         x,y = p.x-cx,p.y-cy
@@ -696,7 +747,7 @@ class Renderer:
             surf.blit(ghost,ghost.get_rect(center=(u,v)))
             for j in range(-12,15,5):
                 surf.fill(CYAN,(u-9,v+j,18,1))
-        if timers["drone"]:
+        if timers["drone"] and not p.emp:
             u,v = x+25*math.cos(g.t*2),y-28+7*math.sin(g.t*2)
             if p.gear_cd["drone"]>.29 and p.drone_hit:
                 pygame.draw.line(surf,YELLOW,(u,v),(p.drone_hit[0]-cx,p.drone_hit[1]-cy),2)
@@ -932,6 +983,8 @@ class Renderer:
                 dropship.draw(self, surf, g, x, y, t)
             if st=="open":
                 pygame.draw.circle(surf,GREEN,(x,y),G.BOARD_RADIUS,2)
+        if g.vintage:
+            remote_art.station(self,surf,g.vintage,g.vintage.x-cx,g.vintage.y-cy,t)
         for o in g.objs:
             if isinstance(o,expeditions.Expedition):
                 field_art.epic(self,surf,o,cx,cy,t)
@@ -951,24 +1004,24 @@ class Renderer:
                         a = t*.4+i*math.pi/3
                         pygame.draw.circle(surf,WHITE,(x+34*math.cos(a),y+34*math.sin(a)),3)
                     if o.usable():
-                        surf.blit(self.terminal_sprite(o.kind,False),(x-15,y-20))
-                        self.fonts.text(surf,"ANCIENT SEAL",8,WHITE,(x,y-56),"tc")
+                        remote_art.station(self,surf,o,x,y,t)
+                        self.fonts.text(surf,"ANCIENT SEAL",8,WHITE,(x,y-94),"tc")
                     else:
                         for ax,ay in (o.sites() if o.phase=="rumble" else [(o.x,o.y)]):
                             pygame.draw.circle(surf,MAGENTA,(ax-cx,ay-cy),int(10+o.delay*22),3)
             elif o.kind in ("upload","hack") or o.kind in G.PUZZLES:
                 x, y = o.x - cx, o.y - cy
-                if -60 < x < width + 60 and -60 < y < height + 60:
-                    on = (o.on if o.kind == "upload" else o.hacker is not None) or o.done
-                    surf.blit(self.terminal_sprite(o.kind, o.done or on), (x - 15, y - 20))
+                if -60 < x < width + 60 and -60 < y < height + 96:
+                    remote_art.station(self,surf,o,x,y,t)
+
                     if o.kind == "upload" and o.on and not o.done:
                         for k in range(24):
                             a = k * math.pi / 12
                             pygame.draw.rect(surf, YELLOW if o.near else GREY, (x + math.cos(a) * 170, y + math.sin(a) * 170, 3, 3))
                         pygame.draw.rect(surf, (20, 20, 40), (x - 24, y - 34, 48, 7))
                         pygame.draw.rect(surf, YELLOW, (x - 24, y - 34, int(48 * o.prog), 7))
-                    elif o.kind != "upload" and not o.done and o.hacker is None:
-                        self.fonts.text(surf, "!", 8, RED if int(t * 4) % 2 else YELLOW, (x, y - 34), "tc")
+
+
             elif o.kind == "rescue":
                 x, y = o.x - cx, o.y - cy
                 if -60 < x < width + 60 and -60 < y < height + 60:
@@ -1097,6 +1150,14 @@ class Renderer:
 
     def draw_enemy(self, surf, e, cx, cy, t):
         x, y = e.x - cx, e.y - cy
+        if getattr(e,"juvenile",False):
+            img=self.enemy_sprite("crawler",e.face,int(e.anim*7)%2,e.hurt>0)
+            small=pygame.transform.scale_by(img,.67)
+            surf.blit(small,small.get_rect(center=(x,y)))
+            return
+        if e.kind in biosphere.SPEC:
+            bio_art.creature(self,surf,e,x,y)
+            return
         if e.kind in ("egg","root","organ","heart"):
             mission_art.tissue(self,surf,e,x,y,t)
             return
@@ -1307,6 +1368,11 @@ class Renderer:
             strip = surf.subsurface((0,160,VW,180))
             self.draw_hack(strip,o,t)
             f.text(surf,"FOLLOW THE ARROWS WITH FIRE BUTTONS",8,GREY,(VW//2,390),"mc")
+        elif o.kind in remote_ops.ROMS or o.kind=="vintage":
+            remote_art.panel(self,surf,o.board,t)
+            if o.hacker and o.hacker.since_hit<1.2 and not isinstance(o.g,G.Academy):
+                pygame.draw.rect(surf,RED,r,4)
+                f.text(surf,"UNDER ATTACK",8,RED,(VW//2,485),"mc")
         elif o.kind in drills.CATALOG:
             drill_art.panel(self,surf,o,t)
         elif o.kind == "math":

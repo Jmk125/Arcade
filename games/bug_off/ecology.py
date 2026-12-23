@@ -94,7 +94,7 @@ def wading(g,p):
     for kind,x,y,_ in getattr(g,"changes",()):
         if kind=="bridge" and abs(x-p.x)<128 and abs(y-p.y)<32:return False
         if kind in ("terra","pumps") and (p.x-x)**2+(p.y-y)**2<180**2:return False
-    if g.theme["name"]=="RAINMIRE":
+    if g.theme["name"] in ("RAINMIRE","TEMPEST"):
         return in_pond(g,p.x,p.y)
-    return (g.theme["name"]=="OCEANIC" and
+    return (g.theme["name"] in ("OCEANIC","CORALLIA") and
             ocean_cell(int(p.x)//TILE,int(p.y)//TILE,flood_active(g))=="water")

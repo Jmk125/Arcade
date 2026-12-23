@@ -1,5 +1,6 @@
 """Planet records and shared field simulation. Coordinates are stored as map fractions."""
 import math
+import biosphere
 import heapq
 
 TITLES={
@@ -16,7 +17,7 @@ HINTS=[
 COLORS=[(255,125,64),(98,238,255),(95,251,184),(255,184,66),(230,187,107),(107,253,131),
         (218,130,255),(255,97,83),(255,151,95),(164,201,255),(254,222,164),(131,221,255)]
 MISSIONS={k:(TITLES[k],h,c) for k,h,c in zip(TITLES,HINTS,COLORS)}
-LANDMARKS={"bridge","power","grid","fuel","rover","reactor","district","heaters","pumps",
+LANDMARKS={"botrun","bombing","lander","bridge","power","grid","fuel","rover","reactor","district","heaters","pumps",
  "artillery","drill","breach","dishes","eggs","specimen","scientists","pipeline","recorder",
  "rescue","nests","towers","samples","upload","charges","temple","roots","vents",*MISSIONS}
 
@@ -100,7 +101,7 @@ def route(g,start):
 
 
 def shoot(g,x,y,radius,damage):
-    candidates=[e for e in g.enemies if not e.dead and e.kind in ("crawler","spitter","brute","bomber","flyer")
+    candidates=[e for e in g.enemies if not e.dead and e.kind in ("crawler","spitter","brute","bomber","flyer",*biosphere.SPEC)
                 and math.hypot(e.x-x,e.y-y)<radius]
     if candidates:
         e=min(candidates,key=lambda a:math.hypot(a.x-x,a.y-y))

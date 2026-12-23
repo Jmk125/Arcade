@@ -1,6 +1,7 @@
 """Controller-based terminal exercises shared by missions and Academy."""
 import math
 import lab
+import remote_ops
 import random
 from itertools import combinations
 from collections import Counter
@@ -23,6 +24,7 @@ CATALOG = {
 }
 
 CATALOG.update(lab.CATALOG)
+CATALOG.update(remote_ops.CATALOG)
 
 # Shape Match pieces. They can be turned but never mirrored, so L/J and S/Z differ.
 SHAPES = tuple(tuple((x,y) for y,row in enumerate(s.split()) for x,v in enumerate(row) if v=="1") for s in (
@@ -97,6 +99,8 @@ def grade(secret, guess):
 
 class Drill:
     def __new__(cls,kind,level,category="Mixed"):
+        if kind in remote_ops.ROMS or kind==remote_ops.RARE:
+            return remote_ops.Remote(kind,level)
         if kind in lab.LESSONS:
             return lab.Lab(kind,level,category)
         return super().__new__(cls)
