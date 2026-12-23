@@ -1176,6 +1176,11 @@ class HorizontalRoutes(unittest.TestCase):
 
 
 class ExpeditionTests(unittest.TestCase):
+    def test_engine_glow_follows_turn(self):
+        from flight_art import wake_path
+        self.assertEqual(wake_path([(0,0),(-6,8),(-12,0)],15),
+                         [(0,0),(-6,8),(-9,4)])
+
     def setUp(self):
         import flight,orbit
         self.a=a=main.App(windowed=True)

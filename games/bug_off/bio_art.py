@@ -276,36 +276,72 @@ def warnings(s,g,cx,cy):
         if p.snared or p.emp or p.slide:
             D.circle(s,MINT if p.snared else GOLD if p.emp else ICE,(p.x-cx,p.y-cy),19,2)
 
+def field_portrait(r,k,t):
+    from types import SimpleNamespace
+    import game as G
+    if k in bio.anomalies.DATA:
+        from secret_art import portrait
+        return portrait(r,k,t)
+    if k=="warden":
+        from guardian_art import beast
+        image=pg.Surface((400,280),pg.SRCALPHA)
+        beast(image,SimpleNamespace(x=200,y=125,t=2+t,flash=0,death=0,hp=1,max_hp=1))
+        return pg.transform.scale(image,(232,162))
+    kind="organ" if k.isupper() else "brute" if k=="beast" else k
+    e=SimpleNamespace(portrait=True,kind=kind,x=96,y=106,face=.6*sin(t*1.5),anim=t,t=t+1,
+                      r=G.ENEMY[kind]["r"],hurt=0,hp=1,mhp=1,state="idle",
+                      warning=None,wob=0,generation=0)
+    if kind=="organ":e.organ=k
+    if kind=="abyss":e.face=t*1.8
+    image=pg.Surface((192,192),pg.SRCALPHA)
+    r.draw_enemy(image,e,0,0,t)
+    box=image.get_bounding_rect()
+    scale=min(5,138/max(1,box.w,box.h))
+    return pg.transform.scale_by(image.subsurface(box),scale)
+
+
 def journal(app,s):
     from render import WHITE,GREY
     f=app.r.fonts
     index=app.bio_index
-    records=app.store.worlds
-    found={k:max((v.get("seen",{}).get(k,0) for v in records.values()),default=0) for k in bio.BOOK}
+    found,kills=bio.guide(app.store)
+    book=tuple(found)
+
+    def category(k):
+        if k in bio.anomalies.FRIENDS:return "CONTACT"
+        if k in ("eclipse","drill","derelict","rover","doubles"):return "HOSTILE"
+        if k in bio.CHIEFS or k in bio.SECRET_CHIEFS:return "BOSS"
+        if k in bio.FIELD:return "HIVE ORGAN" if k.isupper() else "COMMON" if k in bio.COMMON else "FIELD TARGET"
+        return "WILDLIFE" if k in bio.WILD else bio.SPEC[k].home
     def text(msg,x,y,size=10,c=WHITE,anchor="tl"):
         f.text(s,msg,size,c,(x,y),anchor,shadow=False)
     s.fill((6,9,23))
     app.panel(s,"XENOBIOLOGY",(18,16,355,504),ICE)
     text(f"SCANS  {sum(bool(n) for n in found.values()):02d} / {len(found)}",40,64,10,MINT)
-    text(f"PAGE {index//7+1}/4",350,64,10,ICE,"tr")
+    text(f"PAGE {index//7+1}/{(len(book)+6)//7}",350,64,10,ICE,"tr")
     first=(index//7)*7
-    for j,k in enumerate(bio.BOOK[first:first+7]):
+    for j,k in enumerate(book[first:first+7]):
         y=92+j*52
         wild=k in bio.WILD
-        title=bio.WILD[k][0] if wild else bio.SPEC[k].name
-        world="WILDLIFE" if wild else bio.SPEC[k].home
+        title=bio.RECORDS[k][0] if k in bio.RECORDS else bio.WILD[k][0] if wild else bio.SPEC[k].name
+        world=category(k)
         chosen=index==first+j
         s.fill((28,58,79) if chosen else (14,22,43),(32,y,326,47))
         if chosen:s.fill(ICE,(32,y,4,47))
         text(f"{first+j+1:02d}",46,y+18,10,ICE if chosen else GREY)
         text(title if found[k] else "UNKNOWN",86,y+8,12,WHITE if found[k] else GREY)
         text(world,86,y+29,8,MINT if wild else ICE)
-        if found[k]==2:text("ELITE",344,y+29,8,GOLD,"tr")
+        if found[k] and not wild:
+            text(("ELITE  " if found[k]==2 else "")+f"{kills[k]:,}",344,y+29,8,GOLD,"tr")
     text("UP / DOWN   SPECIES",46,474,8,WHITE)
     text("LEFT / RIGHT   PAGE     B / ESC   BACK",46,493,8,GREY)
-    k=bio.BOOK[index]
+    k=book[index]
     wild=k in bio.WILD
-    if wild:
+    if k in bio.RECORDS:
+        title,habit,tip=bio.RECORDS[k]
+        c=GOLD if k in bio.CHIEFS or k in bio.SECRET_CHIEFS else ICE
+        world=category(k)
+    elif wild:
         title,habit,tip=bio.WILD[k]
         c=MINT
         world="FREE ROAMING"
@@ -327,7 +363,9 @@ def journal(app,s):
         text("APPROACH IT TO RECORD A SCAN.",666,389,10,ICE,"mc")
         return
     t=app.t
-    if wild:
+    if k in bio.RECORDS:
+        img=field_portrait(app.r,k,t)
+    elif wild:
         img=pg.Surface((100,76),pg.SRCALPHA)
         wildlife(img,k,50,45,t,0,0)
         img=pg.transform.scale(img,(240,182))
@@ -335,8 +373,14 @@ def journal(app,s):
         img=specimen(app.r,k,.48*sin(t*1.6),t,rank==2)
         img=pg.transform.scale_by(img,3)
     s.blit(img,img.get_rect(center=(666,170)))
-    text("WILDLIFE" if wild else "ELITE SIGHTING" if rank==2 else "NATIVE",909,78,8,GOLD if rank==2 else c,"tr")
+    if k not in bio.RECORDS:
+        text("WILDLIFE" if wild else "ELITE SIGHTING" if rank==2 else "NATIVE",909,78,8,GOLD if rank==2 else c,"tr")
+    if not wild and k!="visitor":
+        label="VICTORIES" if k in bio.CHIEFS or k in bio.SECRET_CHIEFS else "KILLS"
+        if k in ("eclipse","drill","derelict","rover","doubles"):label="KILLS"
+        if k=="satellite":label="RESCUES"
+        text(f"LIFETIME {label}  {kills[k]:,}",910,250,10,GOLD,"tr")
     text("SCAN RECORDED",421,252,8,MINT)
-    for label,body,y in [("BEHAVIOR",habit,300),("FIELD NOTES" if wild else "COUNTERPLAY",tip,395)]:
+    for label,body,y in [("BEHAVIOR",habit,300),("FIELD NOTES" if wild or k in bio.anomalies.FRIENDS else "COUNTERPLAY",tip,395)]:
         text(label,421,y,10,c)
         for i,line in enumerate(app.r.wrap(body.upper(),40)):text(line,421,y+24+i*19,12)

@@ -99,6 +99,7 @@ class Operation:
             if self.timer>=6:self.g.spawn_wave(*self.anchor,5,210,295)
             return
         if not self.done:
+            if self.g.secrets.finish(self):return
             self.done = True
             self.g.objective_done(self)
 

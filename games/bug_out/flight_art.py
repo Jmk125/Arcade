@@ -1,6 +1,6 @@
 """Flight art. Cached half-resolution sprites, no changes to encounter RNG."""
 from functools import lru_cache
-from math import sin, cos, pi
+from math import sin, cos, pi, hypot
 import pygame as pg
 from beasts import Rig, STEEL, INK, WHITE, RED, FIRE, GOLD, LIME, BONE
 from cabinet import ICE
@@ -101,15 +101,39 @@ def foe(s,e,t):
     if getattr(e,"flash",0)>t:light(s,x,y,WHITE,45)
 
 
-def wake(s,p,t):
-    # Follow the fighter's actual trajectory rather than a fixed horizontal plume.
+def wake_path(points,length):
+    """Clip the glow by distance along the trail, even in a tight turn."""
+    path=[points[0]]
+    for a,b in zip(points,points[1:]):
+        dx,dy=b[0]-a[0],b[1]-a[1]
+        step=hypot(dx,dy)
+        if step>length:
+            path.append((a[0]+dx*length/step,a[1]+dy*length/step))
+            break
+        path.append(b)
+        length-=step
+    return path
+
+
+def engine_trails(s,points,tint,t,spacing,scale):
+    layers=[]
+    if len(points)>1:
+        pulse=sin(t*62)
+        for length,color,width in ((95,tuple(int(c*.35) for c in tint),4),
+                                   (55,tint,2),(23+4*pulse,ICE,4),(14+2*pulse,WHITE,2)):
+            layers.append((wake_path(points,length*scale),color,max(1,round(width*scale))))
     for side in (-1,1):
-        pts=[(x,y+side*9) for x,y in p.trail]
-        pts.append((p.x-18,p.y+side*9))
-        if len(pts)>1:
-            d.lines(s,tuple(int(c*.35) for c in p.color),False,pts,4)
-            d.lines(s,p.color,False,pts[max(0,len(pts)//2-1):],2)
-        light(s,p.x-25,p.y+side*9,p.color,35)
+        offset=side*spacing
+        for path,color,width in layers:
+            d.lines(s,color,False,[(x,y+offset) for x,y in path],width)
+        light(s,points[0][0],points[0][1]+offset,tint,round(35*scale))
+
+
+def wake(s,p,t):
+    from orbit import ENGINE_OFFSET,ENGINE_X,FLIGHT_SCALE
+    x0=p.x+ENGINE_X*FLIGHT_SCALE
+    points=[(x0,p.y),*reversed(p.trail)]
+    engine_trails(s,points,p.color,t,ENGINE_OFFSET*FLIGHT_SCALE,1)
     if p.charge>.15:
         light(s,p.x+28,p.y,GOLD if p.charge==1 else ICE,28)
         for j in range(4):

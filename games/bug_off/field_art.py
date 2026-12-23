@@ -55,11 +55,12 @@ def gorge(s,x,y,f):
 
 
 def ship(s,x,y,t):
+    import dropship
     for h in (-1,1):
         a=x+h*33
         d.polygon(s,INK,[(x,y-28),(x+h*56,y+10),(x+h*54,y+24),(x,y+13)])
         d.polygon(s,STEEL,[(x,y-22),(x+h*51,y+10),(x+h*51,y+19),(x,y+10)])
-        d.polygon(s,ICE,[(a-6,y+21),(a+6,y+21),(a,y+45+sin(23*t)*7)])
+        dropship.plume(s,a,y+21,t,scale=.52)
         plate(s,a,y,15,44,RIM)
         plate(s,a,y+10,16,7,GOLD)
     plate(s,x,y-8,32,59,STEEL)

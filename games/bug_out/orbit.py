@@ -119,38 +119,94 @@ def planet(s,b,x,y,r,t):
     if b=="isles":
         d.arc(s,GOLD,(x-int(r*1.3),y-r//4,int(2.6*r),r//2),3,6.26,max(2,r//18))
 
-def ship(s,x,y,color,t,size=1):
-    def poly(c,*pts):d.polygon(s,c,[(x+u*size,y+v*size) for u,v in pts])
+# Same shuttle as Bug Off, projected into the side-scroller's existing footprint.
+# The pilot color runs along the engine fairings and outer wings.
+ENGINE_OFFSET=10.5
+ENGINE_X=-20
+FLIGHT_SCALE=1.16
+
+@lru_cache(128)
+def shuttle(color,width,height):
+    hull=pg.Surface((208,160),pg.SRCALPHA)
+    steel=(67,85,114)
+    plate=(155,180,198)
+    light=(228,240,234)
+    ink=(12,17,36)
+    amber=(255,164,35)
+    glass=(81,235,255)
     for side in (-1,1):
-        def pt(u,v):return u,v*side
-        poly(INK,pt(-24,19),pt(-17,3),pt(12,1),pt(6,10))
-        poly(color,pt(-21,17),pt(-13,6),pt(9,3),pt(4,9))
-        poly(WHITE,pt(-21,16),pt(-12,9),pt(-9,10))
-        poly(ICE,pt(-13,5),pt(-38-7*sin(t*62),8),pt(-12,10))
-        poly(INK,pt(-18,4),pt(0,4),pt(-4,11),pt(-18,11))
-        poly(INK,pt(-15,15),pt(-11,10),pt(-7,10))
-        poly(WHITE,pt(-32,8),pt(-17,6),pt(-17,9))
-        poly(color,pt(-16,5),pt(-2,5),pt(-6,9),pt(-16,9))
-        poly(WHITE,pt(-17,6),pt(-13,6),pt(-13,9),pt(-17,9))
-    poly(INK,(-16,-6),(8,-7),(27,0),(8,7),(-16,6))
-    poly(WHITE,(-12,-4),(8,-5),(23,0),(9,5),(-12,4))
-    poly(color,(-12,-3),(6,-3),(1,3),(-13,3))
-    poly(INK,(-4,-4),(9,-4),(15,1),(7,3),(-7,2))
-    poly(ICE,(-3,-3),(7,-3),(10,0),(-4,0))
-    poly(WHITE,(-2,-3),(2,-3),(-1,0),(-4,0))
-    poly(INK,(-14,-1),(-8,-1),(-8,1),(-14,1))
-    poly(GOLD,(17,-1),(22,0),(17,1))
+        def panel(c,*points):
+            d.polygon(hull,c,[(96+u,80+side*v) for u,v in points])
+        def box(c,u,v,w,h):
+            hull.fill(c,(96+u,80+side*v-(h if side<0 else 0),w,h))
+        # Swept armored wings, tip lamps and identification stripes.
+        panel(ink,(-87,76),(-75,12),(59,12),(-41,77))
+        panel(steel,(-82,71),(-71,16),(48,16),(-43,73))
+        panel(plate,(-48,71),(-10,20),(42,20),(-43,72))
+        panel(color,(-76,67),(-53,24),(-40,24),(-60,68))
+        box(amber,-69,59,35,6)
+        box(ink,-79,67,17,10)
+        box((255,67,79) if side<0 else (65,255,142),-76,69,11,5)
+        # Exhaust bells, intake vanes and twin armored nacelles.
+        box(ink,-88,30,121,25)
+        box(ink,-91,33,132,19)
+        box(steel,-86,35,9,15)
+        box(glass,-87,36,5,12)
+        box(plate,-70,33,102,19)
+        box(light,28,36,9,12)
+        box(steel,-69,47,98,5)
+        box(ink,-4,35,30,15)
+        for u in range(0,26,7):box(steel,u,36,3,12)
+        box(amber,-24,33,13,19)
+        box(color,-68,36,40,10)
+        box(light,-68,34,33,4)
+        # Sealed rear doors, wraparound blue cockpit and center chevron.
+        panel(ink,(-90,0),(-90,22),(-37,28),(52,23),(104,9),(110,0))
+        panel(plate,(-82,0),(-82,19),(-32,24),(50,19),(99,7),(104,0))
+        panel(light,(-40,0),(-15,11),(53,14),(97,6),(104,0))
+        panel(steel,(-44,18),(-36,24),(44,17),(27,17))
+        panel(ink,(27,0),(15,17),(66,12),(79,0))
+        panel((22,111,163),(32,1),(24,13),(64,9),(71,1))
+        panel(glass,(52,1),(46,11),(64,9),(71,1))
+        panel(amber,(-21,14),(-10,14),(4,0),(-9,0))
+        for u in (-46,-38,-30):box(steel,u,3,4,10)
+        box(ink,-88,0,39,21)
+        box(plate,-82,2,28,15)
+        box(amber,-76,18,19,4)
+    return pg.transform.scale(hull,(width,height))
+
+
+def ship(s,x,y,color,t,size=1,*,exhaust=True,history=None):
+    if exhaust:
+        from flight_art import engine_trails
+        # Sample earlier positions so a skipped frame or scene cut never leaves a streak.
+        scale=size/FLIGHT_SCALE
+        points=[]
+        for i in range(21):
+            age=i*.016
+            px,py=history(age) if history else (x,y)
+            drift=3*scale*(sin(t*5-i*.26)-sin(t*5))*i/20
+            points.append((px+ENGINE_X*size-age*360*scale,py+drift))
+        engine_trails(s,points,color,t,ENGINE_OFFSET*size,scale)
+
+    img=shuttle(tuple(color),round(52*size),round(40*size))
+    s.blit(img,(round(x-24*size),round(y-20*size)))
+
+def lift_position(u):
+    u=min(1,max(0,u))
+    x=480-620*max(0,1-u*3)**2+696*max(0,(u-.64)/.36)**2
+    y=151-235*max(0,(u-.64)/.36)**2
+    return x,y
 
 
 def lift_off(s,g,cx,cy):
-    u=min(1,max(0,(g.st_t-2.52)/1.65))
-    x=480-620*max(0,1-u*3)**2+696*max(0,(u-.64)/.36)**2
-    y=151-235*max(0,(u-.64)/.36)**2
+    u=(g.st_t-2.52)/1.65
+    x,y=lift_position(u)
     if .28<u<.63:
         for p in g.alive_players():
             d.line(s,ICE,(x,y),(p.x-cx,p.cy-cy),3)
             d.circle(s,WHITE,(p.x-cx,p.cy-cy),int(41*(u-.28)/.35),3)
-    ship(s,x,y,ICE,g.t,2.6)
+    ship(s,x,y,ICE,g.t,2.6,history=lambda age:lift_position(u-age/1.65))
 
 
 def pane(s,x,y,w,h):
@@ -178,7 +234,11 @@ def report(a,s):
     g=a.g
     name,event=orbit(a,s,g.biome)
     u=min(1,a.t/2.3)
-    ship(s,573+202*u,441-268*u+7*sin(a.t*3),ICE,a.t,1+u)
+    def position(age):
+        time=max(0,a.t-age)
+        progress=min(1,time/2.3)
+        return 573+202*progress,441-268*progress+7*sin(time*3)
+    ship(s,*position(0),ICE,a.t,1+u,history=position)
     if a.t<.55:return
     f=text(a,s)
     pane(s,32,31,528,470)
@@ -284,7 +344,10 @@ def travel(a,s):
     s.blit(stars(4),(0,0))
     u=min(1,a.t/2.75)
     planet(s,b,760,260,round(41+251*u*u),a.t)
-    ship(s,80+616*u,271+42*sin(u*pi),ICE,a.t,2.4-2*u)
+    def position(age):
+        progress=min(1,max(0,(a.t-age)/2.75))
+        return 80+616*progress,271+42*sin(progress*pi)
+    ship(s,*position(0),ICE,a.t,2.4-2*u,history=position)
     f=text(a,s)
     f("INBOUND   /   "+world(a.run,b,a.run.stage+1)[0],41,43,17,GOLD)
     f(BIOMES[b]["name"],41,81,13,WHITE)

@@ -22,6 +22,7 @@ import title
 import fieldbook
 import drills
 import biosphere
+import anomalies
 import bio_art
 import render
 from audio import Audio
@@ -75,6 +76,8 @@ class Store:
         self.settings = json.loads(json.dumps(DEFAULTS))
         self.scores = []
         self.worlds={}
+        self.discoveries={}
+        self.core_progress=dict(visits=0,wins=0)
         self.puzzle_bag = []
         try:
             with open(SAVE, "r", encoding="utf-8") as f:
@@ -83,6 +86,14 @@ class Store:
                 if k in DEFAULTS and type(v) is type(DEFAULTS[k]):
                     self.settings[k] = v
             import campaign
+            self.discoveries=anomalies.load(d.get("discoveries"))
+            core=d.get("core_progress",{})
+            if isinstance(core,dict):
+                if core.get("encountered") is True:
+                    self.core_progress["encountered"]=True
+                for key in ("visits","wins"):
+                    if type(core.get(key)) is int and core[key]>=0:
+                        self.core_progress[key]=core[key]
             records=d.get("worlds",{})
             for name,world in (records.items() if isinstance(records,dict) else []):
                 if not isinstance(world,dict) or not isinstance(world.get("name"),str):continue
@@ -90,7 +101,10 @@ class Store:
                 if isinstance(sites,list):
                     seen=world.get("seen",{})
                     if not isinstance(seen,dict):seen={}
+                    kills=world.get("kills",{})
+                    if not isinstance(kills,dict):kills={}
                     self.worlds[name]={"name":world["name"],
+                        "kills":{k:n for k,n in kills.items() if k in biosphere.BOOK and type(n) is int and n>0},
                         "seen":{key:rank for key,rank in seen.items() if key in biosphere.BOOK and rank in (1,2)},
                         "sites":[p for p in sites if
                         isinstance(p,list) and len(p)==3 and isinstance(p[0],str) and p[0] in campaign.LANDMARKS
@@ -118,7 +132,7 @@ class Store:
         try:
             tmp = SAVE + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"worlds":self.worlds,"settings": self.settings, "scores": self.scores, "puzzle_bag": self.puzzle_bag, "puzzle_catalog": G.PUZZLES}, f)
+                json.dump({"discoveries":self.discoveries,"core_progress":self.core_progress,"worlds":self.worlds,"settings": self.settings, "scores": self.scores, "puzzle_bag": self.puzzle_bag, "puzzle_catalog": G.PUZZLES}, f)
             os.replace(tmp, SAVE)
         except Exception:
             pass
@@ -534,7 +548,13 @@ class App:
             self.mode="academy"
             self.sfx("back")
         elif a in ("left","right","up","down"):
-            self.bio_index=(self.bio_index+{"left":-7,"right":7,"up":-1,"down":1}[a])%len(biosphere.BOOK)
+            total=len(biosphere.guide(self.store)[0])
+            if a in ("left","right"):
+                page,row=divmod(self.bio_index,7)
+                page=(page+(1 if a=="right" else -1))%((total+6)//7)
+                self.bio_index=min(total-1,page*7+row)
+            else:
+                self.bio_index=(self.bio_index+(1 if a=="down" else -1))%total
             self.sfx("menu")
 
     def nav_academy(self,a):
@@ -635,7 +655,8 @@ class App:
         s = self.store.settings
         cpu = s["players"] == 1 and bool(s["cpu"])
         self.g = G.Game(2 if cpu else s["players"], s["diff"], bool(s["ff"]), self.sfx, cpu=cpu,
-                        puzzle_bag=getattr(self,"puzzle_bag",None),history=self.store.worlds,save_world=self.store.save)
+                        puzzle_bag=getattr(self,"puzzle_bag",None),history=self.store.worlds,save_world=self.store.save,
+                        core_progress=self.store.core_progress,discoveries=self.store.discoveries)
         for p in self.g.players:
             p.suit = self.suits[p.i]
         self.mode = "play"
@@ -656,6 +677,7 @@ class App:
             elif item == "ITEM GUIDE":
                 self.open_guide()
             elif item == "QUIT MISSION":
+                self.store.save()
                 self.mode = "title"
                 self.g = None
             else:
@@ -779,6 +801,7 @@ class App:
                 return
             g.update(dt, self.pad.inputs(g.n))
             if g.phase == "gameover" and g.go_t > 2.2:
+                self.store.save()
                 self.over_t = 0.0
                 self.rank = -1
                 if self.store.qualifies(g.score):
@@ -896,8 +919,9 @@ class App:
             f.text(c,f"{section}   {first+1}-{first+16} OF {len(keys)}    UP / DOWN",8,render.GREY,(237,486),"mc")
             if journal:
                 self.panel(c,"XENOBIOLOGY",(469,18,467,500),render.GREEN)
-                count=len({key for world in self.store.worlds.values() for key in world.get("seen",{})})
-                f.text(c,f"{count} / {len(biosphere.BOOK)} SPECIES SCANNED",12,render.WHITE,(702,165),"mc")
+                found,_=biosphere.guide(self.store)
+                count=sum(bool(rank) for rank in found.values())
+                f.text(c,f"{count} / {len(found)} SPECIES SCANNED",12,render.WHITE,(702,165),"mc")
                 f.text(c,"A / ENTER   OPEN FIELD GUIDE",10,render.YELLOW,(702,300),"mc")
                 return
             if shortcut:

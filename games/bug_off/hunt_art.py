@@ -120,6 +120,7 @@ def draw(renderer,s,e,x,y,t):
         for j in range(2-e.generation):
             d.circle(s,(30,110,82),pt(-12,j*15-7),6)
             d.circle(s,GOLD,pt(-12,j*15-7),3)
+    if getattr(e,"portrait",False):return
     w = 3*r
     top = y-r-24
     s.fill(INK,(x-w//2-2,top-2,w+4,10))

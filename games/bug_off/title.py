@@ -71,11 +71,11 @@ def logo():
     return logo
 
 
-def craft(scale):
+def craft(scale,t=0):
     ship = pg.Surface((192,260),pg.SRCALPHA)
     for x in (43,149):
-        for w,h,col in [(14,110,(44,123,255)),(9,92,ICE),(5,69,WHITE)]:
-            pg.draw.polygon(ship,col,[(x-w,136),(x+w,136),(x,136+h)])
+        dropship.plume(ship,x,134,t)
+
     ship.blit(dropship.hull(),(0,0))
     ship.fill(dropship.STEEL,(74,111,44,31))
     for x in (76,97):
@@ -85,8 +85,13 @@ def craft(scale):
 
 def draw(app, c, difficulty):
     if not hasattr(app, 'title_art'):
-        app.title_art = skyline(),logo(),craft(.75),craft(.25)
-    sky,word,ship,escort = app.title_art
+        app.title_art = skyline(),logo()
+    sky,word = app.title_art
+    frame=int(app.t*24)
+    if getattr(app,"craft_frame",None)!=frame:
+        app.craft_frame=frame
+        app.craft_pair=craft(.75,app.t),craft(.25,app.t)
+    ship,escort=app.craft_pair
     t = app.t
     f = app.r.fonts.text
     c.fill(INK)

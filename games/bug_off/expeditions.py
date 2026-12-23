@@ -89,6 +89,7 @@ class Expedition(Operation):
             self.finish()
         elif k=="hunt":
             self.parts=[self.g.add_enemy("brute",*self.start,None,5)]
+            self.parts[0].guide_key="beast"
             self.goto("boss")
         elif k=="portal":
             self.goto("defend",16)

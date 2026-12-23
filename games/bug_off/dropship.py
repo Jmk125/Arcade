@@ -143,10 +143,8 @@ def draw(renderer, surf, g, x, y, t):
         return
     for sign in (-1,1):
         xx = x+53*sign
-        if power:
-            length = int(power*(79+9*math.sin(t*46+sign)))
-            for color,w,k in [((27,98,247),13,1),(ICE,9,.78),(LIGHT,6,.52)]:
-                d.polygon(surf,color,[(xx-w,y+44),(xx+w,y+44),(xx,y+46+length*k)])
+        if power:plume(surf,xx,y+42,t,power)
+
     surf.blit(renderer.cache["shuttle"],(x-96,y-94))
     if close<1:
         bottom = y+48+int(45*(1-close))
@@ -168,3 +166,21 @@ def draw(renderer, surf, g, x, y, t):
         if width>4:
             surf.fill(PLATE,(u+2,y+19,width-4,25))
         surf.fill(GOLD if close else (87,255,142),(x+side*17-4,y+12,8,3))
+
+
+def plume(s,x,y,t,power=1,scale=1):
+    # Draw from the engine bell outward. All layers share one moving centerline.
+    pulse=math.sin(t*34)
+    points=[]
+    for i in range(25):
+        u=i/24
+        bend=u*(10*math.sin(4*t-u*4)+5*math.sin(2*t-u*3))
+        points.append((round(x+power*scale*bend),round(y+power*scale*u*114)))
+    for n,width,col in [(24,6,(28,74,124)),(18,7,(36,155,235)),(12,8,ICE),
+                        (9+round(pulse),5,(184,253,255)),(6,3,(255,255,255))]:
+        pg.draw.lines(s,col,False,points[:n+1],max(1,round(width*scale*power)))
+    for radius,colour in [(15,(5,24,55)),(10,(9,65,98)),(6,(92,145,162))]:
+        r=max(1,round(radius*scale*power))
+        glow=pg.Surface((2*r,2*r),pg.SRCALPHA)
+        pg.draw.circle(glow,(*colour,115),(r,r),r)
+        s.blit(glow,(x-r,y-r),special_flags=pg.BLEND_RGBA_ADD)

@@ -190,7 +190,8 @@ def offer(a,s):
     f=orbit.text(a,s)
     i=a.site_i
     orbit.planet(s,BIOS[i],196,280,135,a.t)
-    orbit.ship(s,226+41*sin(a.t),169,ICE,a.t,1.6)
+    orbit.ship(s,226+41*sin(a.t),169,ICE,a.t,1.6,
+               history=lambda age:(226+41*sin((a.t-age)),169))
     orbit.pane(s,386,61,546,411)
     f("UNSCHEDULED STOP",414,93,12,ICE)
     f(beyond.SITES[i],414,134,20,GOLD)

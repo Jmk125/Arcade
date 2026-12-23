@@ -148,3 +148,44 @@ class NativeTests(unittest.TestCase):
             bag=g.rand_types(10000)
             self.assertAlmostEqual(bag.count(g.native)/len(bag),.20 if level==1 else .30,delta=.02)
             self.assertTrue(set(bag)<=set(bio.COMMON)|{g.native})
+
+
+    def test_lifetime_kills_across_runs(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(main,"SAVE",os.path.join(tmp,"guide.json")):
+            for i,planet in enumerate(("EDEN","VERDANT")):
+                store=main.Store()
+                g=G.Game(2,seed=42,history=store.worlds,save_world=store.save)
+                p=visit(g,planet)
+                for who in (0,1,-1):
+                    e=g.add_enemy("crawler",p.x+50,p.y,None)
+                    g.dmg_enemy(e,99999,who)
+                    g.kill(e,who)
+                g.kill(g.add_enemy("bomber",p.x+200,p.y,None))
+                g.dmg_enemy(g.add_enemy(g.native,p.x+15,p.y,None),99999,0)
+                g.next_planet()
+                records=main.Store().worlds.values()
+                self.assertEqual(sum(v["kills"].get("crawler",0) for v in records),2*(i+1))
+                self.assertFalse(any("bomber" in v["kills"] for v in records))
+                self.assertEqual(sum(v["kills"].get(bio.HOME[planet],0) for v in records),1)
+
+    def test_boss_victories_and_portraits(self):
+        g=G.Game(1,seed=5)
+        p=visit(g,"EDEN")
+        o=G.OBJ_CLASS["splitter"](g,800,800)
+        g.objs=[o]
+        for i in range(3):
+            for e in o.parts:g.dmg_enemy(e,99999,0)
+            self.assertNotIn("splitter",g.world.get("kills",{}))
+            o.update(.02)
+        self.assertEqual(g.world["kills"]["splitter"],1)
+        for k in bio.CHIEFS:
+            if k=="splitter":continue
+            e=g.add_enemy("brute" if k=="beast" else k,800,800,None)
+            e.guide_key=k
+            g.kill(e,0)
+            g.kill(e,0)
+            self.assertEqual(g.world["kills"][k],1)
+        self.assertFalse("brute" in g.world["kills"])
+        self.assertEqual(len(bio.BOOK),49)
+        for k in bio.RECORDS:
+            self.assertTrue(bio_art.field_portrait(self.r,k,1).get_bounding_rect().width)

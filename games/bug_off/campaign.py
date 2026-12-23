@@ -53,7 +53,7 @@ def complete(g,o):
 
 def block(g,p,old):
     # A built bridge has a real crossing. The ends of the gorge stay passable.
-    crossings=[(o.start,o.done) for o in g.objs if o.kind=="bridge"]
+    crossings=[(o.start,o.done or (g.secrets.waiting and g.secrets.target is o)) for o in g.objs if o.kind=="bridge"]
     crossings.extend((pt,True) for pt in g.restored_gaps)
     for (x,y),built in crossings:
         dx,dy=p.x-x,p.y-y

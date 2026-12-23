@@ -169,9 +169,8 @@ class Debrief:
     def draw_ship(self,c,t,x,y,angle,scale):
         self.jet.fill((0,0,0,0))
         for u in (43,149):
-            for w,h,col in [(14,110,(49,104,249)),(9,83,ICE),(5,55,WHITE)]:
-                tip = 136+int(h*(.92+.08*math.sin(t*26+u)))
-                pg.draw.polygon(self.jet,col,[(u-w,134),(u+w,134),(u,tip)])
+            dropship.plume(self.jet,u,134,t)
+
         self.jet.blit(self.ship,(0,0))
         rotated = pg.transform.rotate(self.jet,angle)
         img = pg.transform.scale(rotated,(round(rotated.get_width()*scale),round(rotated.get_height()*scale)))

@@ -96,9 +96,11 @@ class Flight:
         self.hostile.append(Obj(x=x,y=y,r=r,vx=speed*cos(ang),vy=speed*sin(ang)))
 
     def pilot(self,p,inp,dt):
+        # Record the nozzle before movement, then advect the entire wake together.
+        nozzle=p.x+o.ENGINE_X*o.FLIGHT_SCALE
+        if not p.trail or hypot(nozzle-p.trail[-1][0],p.y-p.trail[-1][1])>=3:
+            p.trail.append((nozzle,p.y))
         p.trail=[(x-440*dt,y) for x,y in p.trail if x>p.x-108 and abs(y-p.y)<87]
-        if not p.trail or p.x-p.trail[-1][0]>25:
-            p.trail.append((p.x-20,p.y))
         p.cool-=dt
         p.inv-=dt
         p.buff=max(0,p.buff-dt)
@@ -357,7 +359,7 @@ class Flight:
         for p in self.pilots:
             if p.hp>0:
                 fx.wake(s,p,self.t)
-                if p.inv<=0 or int(self.t*12)%3:o.ship(s,p.x,p.y,p.color,self.t,1.16)
+                if p.inv<=0 or int(self.t*12)%3:o.ship(s,p.x,p.y,p.color,self.t,o.FLIGHT_SCALE,exhaust=False)
                 if p.charge>=1:d.circle(s,GOLD,(p.x+31,p.y),8,3)
                 f("P%d"%(p.i+1),p.x,p.y+29,9,p.color,"mc")
             x=21+725*p.i

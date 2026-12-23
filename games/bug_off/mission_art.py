@@ -142,6 +142,7 @@ def tissue(renderer,s,e,x,y,t):
         d.ellipse(s,INK,(x-radius*.55,y-11,radius*1.1,14))
         for i in (-1,0,1):
             d.polygon(s,ICE,[(x+7*i-3,y-11),(x+7*i+3,y-11),(x+7*i,y-2)])
+    if getattr(e,"portrait",False):return
     top = y-e.r-(29 if name=="HEART" else 19)
     bar(s,x,top,e.r*2+22,e.hp/e.mhp,color)
     renderer.fonts.text(s,name,8,color,(x,top-10),"mc")
@@ -254,6 +255,8 @@ def operation(r,s,o,cx,cy,t):
             continue
         if k=="scientists":
             s.blit(r.captive_sprite(),(u-11,v-13))
+            if i==1 and o.guides[i] and o is o.g.secrets.target and t%4.5<.32:
+                s.fill((220,105,255),(u-7,v-9,13,3))
             label("CREW" if not o.guides[i] else "+",u,v)
             continue
         if k=="bridge":

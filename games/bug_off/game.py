@@ -3,6 +3,8 @@ import math
 import random
 from functools import partial
 
+import core_survey
+import anomalies
 import drills
 import ecology
 import hive
@@ -111,6 +113,10 @@ OBJ_KINDS.extend(k for k in campaign.MISSIONS if k!="bones")
 operations.LOCAL["BONEYARD"]="bones"
 for key,(label,hint,color) in {**operations.MISSIONS,**campaign.MISSIONS}.items():
     OBJ_LABEL[key],OBJ_HINT[key],OBJ_MIN[key] = label,hint,1
+OBJ_KINDS.append("core")
+OBJ_LABEL["core"] = "CORE"
+OBJ_HINT["core"] = "RECOVER A CORE SAMPLE"
+OBJ_MIN["core"] = 1
 OBJ_LABEL["hive"] = "HIVE"
 OBJ_HINT["hive"] = "DESTROY THE HIVE ORGANS"
 
@@ -1185,6 +1191,10 @@ class DrillObj(MiniObj):
         return "DONE" if self.done else "BUSY" if self.hacker else "LOCKED"
 
 
+class CoreObj(core_survey.Survey, Obj):
+    pass
+
+
 OBJ_CLASS = {"slide": SlideObj, "math": MathObj, "memory": MemoryObj, "maze": MazeObj, "fuel": FuelObj, "power": PowerObj, "towers": TowerObj, "rescue": RescueObj, "upload": UploadObj, "hack": HackObj, "nests": NestObj, "samples": SampleObj, "boss": BossObj}
 
 
@@ -1193,6 +1203,7 @@ OBJ_CLASS.update({k:partial(DrillObj,kind=k) for k in drills.CATALOG})
 OBJ_CLASS["ancient"] = AncientObj
 for key in campaign.MISSIONS:
     OBJ_CLASS[key]=partial(expeditions.Expedition,kind=key)
+OBJ_CLASS["core"] = CoreObj
 for key in operations.MISSIONS:
     OBJ_CLASS[key] = partial(operations.Operation,kind=key)
 for key in HUNTS:
@@ -1243,7 +1254,9 @@ class Academy:
 class Game:
     GUARD = True
 
-    def __init__(self, nplayers=2, diff=1, ff=False, sfx=None, seed=None, cpu=False, puzzle_bag=None, history=None, save_world=None):
+    def __init__(self, nplayers=2, diff=1, ff=False, sfx=None, seed=None, cpu=False, puzzle_bag=None, history=None, save_world=None, core_progress=None, discoveries=None):
+        self.discoveries=discoveries if isinstance(discoveries,dict) else {}
+        self.core_progress=core_progress if core_progress is not None else dict(visits=0,wins=0)
         self.history={} if history is None else history
         self.save_world=save_world or (lambda:None)
         self.n = nplayers
@@ -1327,6 +1340,7 @@ class Game:
 
     # ---- planet setup -----------------------------------------------------------------------------------
     def next_planet(self):
+        if self.level:biosphere.flush(self)
         L = self.level = self.level + 1
         r = random
         # Reserve the next environment before offering weather upgrades.
@@ -1358,6 +1372,7 @@ class Game:
         self.t = 0.0
         self.banner_t = None
         self.shake = [0.0, 0.0]
+        self.dive = None
         self.objs = []
         self.summary = None
         self.msg_all_done = False
@@ -1426,6 +1441,7 @@ class Game:
         self.ex_clock = 0.0
         self.phase = "intro"
         self.intro_t = INTRO_DURATION
+        self.secrets = anomalies.Director(self)
 
     def place_points(self, n, sep):
         pts = []
@@ -1633,6 +1649,7 @@ class Game:
 
     # ---- scoring / kill -----------------------------------------------------------------------------------------
     def objective_done(self, o):
+        if o.kind=="splitter":biosphere.tally(self,"splitter")
         campaign.complete(self,o)
         if o.kind=="lander":
             x,y=self.free_point(o.x+88,o.y,28)
@@ -1660,6 +1677,9 @@ class Game:
         if e.dead:
             return
         e.dead = True
+        key=biosphere.identify(e)
+        if key!="splitter" and (key in biosphere.CHIEFS or by in range(len(self.players))):
+            biosphere.tally(self,key)
         biosphere.death(self,e)
         d = ENEMY[e.kind]
         self.add_score(d["pts"] * (1 + 0.1 * (self.level - 1)))
@@ -1713,7 +1733,7 @@ class Game:
     def hurt_player(self, p, dmg, kx=0.0, ky=0.0, boss_attack=False, hazard=False):
         if not p.alive or p.inv > 0 or p.pod > 0:
             return
-        if self.salvage.timers["shield"] or self.salvage.evade(self, p):
+        if self.salvage.timers["shield"] or (not self.dive and self.salvage.evade(self, p)):
             return
         scale = 1.0 if boss_attack or hazard else 1 + .06*(self.level-1)
         dmg *= (.75,1.0,1.3)[self.diff] * scale * (.92 ** p.n("armor"))
@@ -1779,6 +1799,8 @@ class Game:
         if e.kind in biosphere.SPEC:
             dmg=biosphere.hit(self,e,dmg,pi)
             if dmg<=0:return
+        elif pi in range(len(self.players)):
+            biosphere.discover(self,biosphere.identify(e))
         if getattr(e,"specimen",False):
             if e.hp<=e.mhp*.3:
                 return
@@ -1855,6 +1877,9 @@ class Game:
             return
         self.t += dt
         self.run_time += dt
+        if self.dive:
+            self.dive.tick(dt,inputs)
+            return
         for s in range(2):
             if self.shake[s] > 0:
                 self.shake[s] = max(0.0, self.shake[s] - dt)
@@ -1873,10 +1898,14 @@ class Game:
             else:
                 inp = inputs[p.i] if p.i < len(inputs) else None
             self.upd_player(p, inp or {}, dt)
+        self.secrets.field(dt)
+        if self.dive:return
         if self.ex_state == "ready":
             self.call_extraction(self.call_requested, dt)
         for o in self.objs:
+            if self.secrets.waiting and o is self.secrets.target:continue
             o.update(dt)
+            if self.dive:return
         if self.vintage:self.vintage.update(dt)
         campaign.update(self,dt)
         ecology.update_plants(self,dt)
@@ -2049,6 +2078,7 @@ class Game:
             d=math.hypot(p.x-self.vintage.x,p.y-self.vintage.y)
             if d<self.vintage.use_r:best,bd=self.vintage,d
         for o in self.objs:
+            if self.secrets.waiting and o is self.secrets.target:continue
             if o.done or not o.usable():
                 continue
             if isinstance(o,operations.Operation):
@@ -2097,7 +2127,9 @@ class Game:
             p.queue = []
             self.sfx("respawn", 1)
 
-    def shoot(self, p):
+    def shoot(self, p, *, origin=None, shots=None):
+        x,y = origin if origin is not None else (p.x,p.y)
+        if shots is None:shots=self.bullets
         w = WEAPONS[p.weapon]
         p.cool = w["cd"] / (1 + 0.1 * p.n("rate")) / (1.25 if p.cpu else 1.0)
         ang = math.atan2(p.face[1], p.face[0])
@@ -2109,9 +2141,9 @@ class Game:
             a += self.rng.uniform(-0.03, 0.03) if p.weapon != "flame" else self.rng.uniform(-0.2, 0.2)
             sp = w["spd"] * (self.rng.uniform(0.85, 1.1) if p.weapon == "flame" else 1.0)
             dx, dy = math.cos(a), math.sin(a)
-            b = Bullet(p.x + dx * 14, p.y + dy * 14, dx * sp, dy * sp, w["dmg"] * (1 + 0.15 * p.n("damage")) * (1.5 if p.cpu else 1.0), w["life"], False, w["pierce"],
+            b = Bullet(x + dx * 14, y + dy * 14, dx * sp, dy * sp, w["dmg"] * (1 + 0.15 * p.n("damage")) * (1.5 if p.cpu else 1.0), w["life"], False, w["pierce"],
                        70 if p.weapon == "rocket" else 0, w["col"], p.i, p.weapon, 5 if p.weapon == "rocket" else 3)
-            self.bullets.append(b)
+            shots.append(b)
         self.snd("sh_" + p.weapon, p.x, p.y, 0.7)
         if p.weapon != "blaster" and not self.salvage.ammo:
             p.ammo -= 1
@@ -2204,6 +2236,8 @@ class Game:
             else:
                 continue
             k = e.kind
+            if k not in biosphere.SPEC and any(math.hypot(p.x-e.x,p.y-e.y)<185 for p in act):
+                biosphere.discover(self,biosphere.identify(e))
             if k in ("organ","heart","egg","root"):
                 continue
             if getattr(e,"specimen",False) and e.hp<=e.mhp*.3:
@@ -3048,11 +3082,13 @@ class Game:
     def objective_points(self):
         out = []
         for o in self.objs:
-            for pt in o.points():
+            points = [self.secrets.site] if self.secrets.waiting and o is self.secrets.target else o.points()
+            for pt in points:
                 out.append((o.kind, pt[0], pt[1]))
         return out
 
     def hint(self):
+        if self.secrets.waiting:return "REGROUP AT THE OBJECTIVE"
         if self.hive and not self.hive.done and self.hive.phase!="sealed":
             return self.hive.hint()
         if self.ex_state == "ready":

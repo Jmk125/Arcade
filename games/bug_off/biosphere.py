@@ -1,5 +1,6 @@
 """Planet-native creatures. Normal missions and set-piece bosses keep their own actors."""
 import math
+import anomalies
 import random
 from math import hypot,sin,cos
 from types import SimpleNamespace
@@ -41,10 +42,83 @@ WILD={
 "grazer":("RIDGEBACK","Herds graze together and stampede away from gunfire.","Harmless. Watch their escape direction to spot distant fighting."),
 "predator":("DUSK JAW","Stalks common bugs and pounces when they wander close.","It ignores explorers. Lead pursuing bugs into its hunting range."),
 "lights":("LANTERN FLIES","Luminous swarms scatter as explorers brush past.","Harmless. Look for their gathering lights between encounters.")}
-BOOK=tuple(SPEC)+tuple(WILD)
+# Seven records per page. The five Hive organs share a combat type but have
+# separate portraits and tallies. A Splitter is a single multi-stage encounter.
+FIELD={
+"crawler":("CRAWLER","Closes in quickly and bites at close range.","Backpedal and sweep fire across the pack."),
+"spitter":("SPITTER","Keeps its distance and launches acid.","Move across its aim while closing the gap."),
+"brute":("BRUTE","Pauses to line up a heavy charge.","Step aside as it commits to a direction."),
+"bomber":("BOMBER","Detonates on contact or when killed.","Shoot early. Leave room to escape the blast."),
+"nest":("BUG NEST","Breeds reinforcements while you are nearby.","Destroy the nest before clearing its offspring."),
+"tower":("SPORE TOWER","Fires spores ahead of moving troopers.","Change direction after it fires."),
+"egg":("BROOD EGG","Hatches into a pair of hungry crawlers.","Smash the clutch before its timer runs out."),
+"root":("ARMORED ROOT","Anchors giant plants and powers gun shields.","Destroy all three roots to break the network."),
+"tendril":("ABYSSAL TENDRIL","Surfaces around an activated ancient seal.","Clear every arm to expose the Abyssal."),
+"LUNGS":("HIVE LUNGS","Living respiratory tissue feeding the Hive.","Destroy the lungs to silence their attacks."),
+"BRAIN":("HIVE BRAIN","Alerts distant packs and speeds up the swarm.","Destroy it early to reduce the alert radius."),
+"STOMACH":("HIVE STOMACH","Produces pools of digestive acid.","Move clear of the marked ground."),
+"BROOD SAC":("HIVE BROOD SAC","Incubates waves of defending bugs.","Break it early to reduce reinforcements."),
+"ADRENAL":("ADRENAL GLAND","Drives the living planet into a frenzy.","Destroy the gland before tackling the heart.")}
+CHIEFS={
+"queen":("BROOD MOTHER","Spits acid and calls in fresh crawlers.","Circle the queen and thin out the brood."),
+"ironhorn":("IRONHORN","Armored plates blunt attacks during its charge.","Dodge the charge. Fire while it is stunned."),
+"prism":("PRISM WEAVER","A protective field blocks distant shots.","Step inside the cyan ring and dodge the beams."),
+"splitter":("SPLITTER","Splits twice into smaller fighting forms.","Clear every fragment for one victory."),
+"abyss":("THE ABYSSAL","Rises after the last tentacle falls.","Avoid expanding rings and fire at the eye."),
+"heart":("HIVE HEART","The planet exposes its heart after losing its organs.","Watch the gaps in the rings and keep firing."),
+"beast":("GREAT HUNT BEAST","An oversized brute retreats twice when wounded.","Track its signal after each retreat. Watch for reinforcements.")}
+SECRET_CHIEFS={
+    "warden":("GEODE WARDEN","Guards a buried crystal chamber. Its volleys widen below half health.",
+              "Dodge between shots and leave marked circles before the floor ruptures.")}
+SECRET_CHIEFS.update({k:v[:3] for k,v in anomalies.DATA.items()})
+RECORDS={**FIELD,**CHIEFS,**SECRET_CHIEFS}
+BOOK=tuple(SPEC)+tuple(WILD)+tuple(FIELD)+tuple(CHIEFS)
+
+
+def guide(store):
+    """The Warden belongs to the profile, not a particular planet."""
+    found=dict.fromkeys(BOOK,0)
+    kills=dict.fromkeys(BOOK,0)
+    for world in store.worlds.values():
+        for key,rank in world.get("seen",{}).items():
+            if key in found:found[key]=max(found[key],rank)
+        for key,n in world.get("kills",{}).items():
+            if key in kills:kills[key]+=n
+    progress=store.core_progress
+    if progress.get("encountered") or progress["wins"]:
+        found["warden"]=1
+        kills["warden"]=progress["wins"]
+    history=getattr(store,"discoveries",{})
+    for key in anomalies.DATA:
+        if history.get("seen."+key):
+            found[key]=1
+            kills[key]=history.get(("wins." if key in ("bridge","satellite") else "kills.")+key,0)
+    return found,kills
+
+
+def identify(e):
+    return getattr(e,"guide_key",getattr(e,"organ",e.kind) if e.kind=="organ" else e.kind)
+
+
+def tally(g,key):
+    kills=g.world.setdefault("kills",{})
+    kills[key]=kills.get(key,0)+1
+    g.log_dirty=True
+    discover(g,key)
+    if key in CHIEFS:flush(g)
+
+
+def flush(g):
+    if g.log_dirty:
+        g.save_world()
+        g.log_dirty=False
+        g.log_due=g.t+4
+
 
 
 def setup(g):
+    g.log_dirty=False
+    g.log_due=4
     g.native=HOME[g.theme["name"]]
     g.bio_rng=random.Random(g.seed^0xFA09)
     g.zones=[]
@@ -94,9 +168,11 @@ def discover(g,key,elite=False):
     rank=2 if elite else 1
     if book.get(key,0)>=rank:return
     book[key]=rank
-    g.save_world()
-    name=SPEC[key].name if key in SPEC else WILD[key][0]
-    if key in SPEC:g.banner(("ELITE SCAN  " if elite else "NEW SPECIES  ")+name,1.65)
+    g.log_dirty=True
+    flush(g)
+    if key not in SPEC:return
+    name=SPEC[key].name
+    g.banner(("ELITE SCAN  " if elite else "NEW SPECIES  ")+name,1.65)
 
 
 def hit(g,e,dmg,pi):
@@ -143,6 +219,7 @@ def radius(z):
 
 
 def tick(g,dt):
+    if g.log_dirty and g.t>=g.log_due:flush(g)
     live=g.alive_players()
     g.fallen=[a for a in g.fallen if g.t-a[3]<.58]
     g.carcasses=[a for a in g.carcasses[-30:] if g.t-a[2]<8]

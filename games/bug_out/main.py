@@ -964,7 +964,8 @@ class App:
         name,_ = orbit.orbit(self,c,self.last_biome)
         f.text(c,"CHOOSE YOUR UPGRADE",20,cabinet.GOLD,(32,19))
         f.text(c,"IN ORBIT  /  "+name+"  /  "+BIOMES[self.last_biome]["name"],10,cabinet.ICE,(33,52))
-        orbit.ship(c,842+26*math.sin(self.t*.52),43+5*math.sin(self.t*1.4),cabinet.ICE,self.t,1.95)
+        orbit.ship(c,842+26*math.sin(self.t*.52),43+5*math.sin(self.t*1.4),cabinet.ICE,self.t,1.95,
+                   history=lambda age:(842+26*math.sin((self.t-age)*.52),43+5*math.sin((self.t-age)*1.4)))
         n = run.n
         for i in range(2):
             if i >= n:

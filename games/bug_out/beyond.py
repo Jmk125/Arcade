@@ -109,7 +109,8 @@ def marker(a,s):
         if e=="OBSERVERS REPLY":msg="WE HEAR YOU. DO NOT TRUST THE KEEPER."
     if e=="FUTURE ECHO":
         msg='YOUR SHIP  /  +43 YEARS  /  DO NOT LAND.'
-        orbit.ship(s,180+14*sin(t),171,MUTED,t,.8)
+        orbit.ship(s,180+14*sin(t),171,MUTED,t,.8,
+                   history=lambda age:(180+14*sin((t-age)),171))
     if e=="FOURTH PLANET" and t<1.4:
         for i in range(9):
             u=int(120+20*sin(t*44+i))

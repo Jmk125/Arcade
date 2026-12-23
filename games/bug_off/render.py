@@ -9,6 +9,8 @@ import game as G
 import drills
 import drill_art
 import dropship
+import core_art
+import secret_art
 import debrief
 import approach
 import landing
@@ -71,6 +73,8 @@ KIND_COL.update({k:v[2] for k,v in {**operations.MISSIONS,**campaign.MISSIONS}.i
 KIND_COL["hive"] = (255,72,125)
 KIND_COL["ancient"] = (238,130,255)
 PROMPT.update({kind:"ACTION: "+data[0] for kind,data in drills.CATALOG.items()})
+KIND_COL["core"] = (91,242,224)
+PROMPT["core"] = "ACTION: RAISE CORE LIFT"
 PROMPT["ancient"] = "ACTION: AWAKEN THE ABYSSAL"
 MINI_TITLE = {"hack":"QUICK HACK", "math":"DECRYPT", "memory":"SIGNAL", "maze":"POWER MAZE", "slide":"REPAIR THE SCREEN"}
 MINI_TITLE.update({kind:data[0] for kind,data in drills.CATALOG.items()})
@@ -482,7 +486,8 @@ class Renderer:
                 pygame.draw.ellipse(surf, c, (sx - cx - sr, sy - cy - sr * 0.7, sr * 2, sr * 1.4))
         field_art.history(self,surf,g,cx,cy,t)
         self.draw_ground_objs(surf, g, cx, cy, t)
-        for o in g.objs:field_art.stage(self,surf,o,cx,cy,t)
+        for o in g.objs:
+            if not (g.secrets.waiting and o is g.secrets.target):field_art.stage(self,surf,o,cx,cy,t)
         for x,y,state,left in g.plants:
             if -60<x-cx<width+60 and -60<y-cy<height+60:
                 landscapes.flytrap(surf,x-cx,y-cy,state,left,g.t)
@@ -986,6 +991,12 @@ class Renderer:
         if g.vintage:
             remote_art.station(self,surf,g.vintage,g.vintage.x-cx,g.vintage.y-cy,t)
         for o in g.objs:
+            if g.secrets.waiting and o is g.secrets.target:
+                secret_art.beacon(self,surf,g,cx,cy)
+                continue
+            if o.kind=="core":
+                core_art.pad(self,surf,o,cx,cy,t)
+                continue
             if isinstance(o,expeditions.Expedition):
                 field_art.epic(self,surf,o,cx,cy,t)
                 continue
@@ -1144,6 +1155,7 @@ class Renderer:
                 u = x+j*10
                 d.polygon(surf,WHITE,[(u-4,v+12),(u+4,v+12),(u,v+24-abs(j)*2)])
         surf.set_clip(old)
+        if getattr(e,"portrait",False):return
         w = 92 if e.kind=="abyss" else 48
         d.rect(surf,ink,(x-w//2-2,y-61,w+4,9))
         d.rect(surf,glow,(x-w//2,y-59,int(w*max(0,e.hp)/e.mhp),5))
@@ -1194,6 +1206,7 @@ class Renderer:
                 pygame.draw.circle(surf, (40, 10, 20), (hx, hy), 5)
                 pygame.draw.circle(surf, (200, 255, 120), (hx, hy), 2)
             pygame.draw.circle(surf, (10, 8, 20), (x, y - 2), r, 2)
+            if getattr(e,"portrait",False):return
             w = int(e.r * 2)
             pygame.draw.rect(surf, (30, 10, 20), (x - w // 2, y - r - 14, w, 5))
             pygame.draw.rect(surf, RED, (x - w // 2, y - r - 14, int(w * max(0, e.hp) / e.mhp), 5))
@@ -1666,7 +1679,7 @@ class Renderer:
             col = (110, 255, 130) if o.done else KIND_COL[o.kind]
             pygame.draw.rect(c, col, (x0 + 8, y + 1, 6, 6))
             f.text(c, G.OBJ_LABEL[o.kind], 8, col if not o.done else (110, 255, 130), (x0 + 18, y))
-            st = o.status()
+            st = "GO" if g.secrets.waiting and o is g.secrets.target else o.status()
             if st:
                 f.text(c, st, 8, (170, 176, 210) if not o.done else (110, 255, 130), (x0 + 18, y + 10))
             y += 24 if len(g.objs) <= 6 else 19
@@ -1787,7 +1800,7 @@ class Renderer:
             color = GREEN if o.done else KIND_COL[o.kind]
             d.rect(c,color,(obj_x+12,v+1,6,6))
             f.text(c,G.OBJ_LABEL[o.kind],8,color,(obj_x+24,v))
-            f.text(c,"DONE" if o.done else o.status(),8,WHITE,(obj_x+183,v),"tr")
+            f.text(c,"DONE" if o.done else "GO" if g.secrets.waiting and o is g.secrets.target else o.status(),8,WHITE,(obj_x+183,v),"tr")
         lab = f"{math.ceil(g.ex_t)}s" if g.ex_state=="countdown" else g.ex_state.upper()
         if g.ex_state=="open":
             lab = "IN RING" if g.on_boarding_pad(p) else "BOARD!"
@@ -1803,6 +1816,10 @@ class Renderer:
     def draw(self, c, g, t):
         self.theme(g.theme)
         c.fill(DARK)
+        if g.dive:
+            if g.dive.stage=="secret":return secret_art.draw(self,c,g.dive)
+            core_art.draw(self,c,g.dive,t)
+            return
         if g.phase == "intro":
             self.draw_world(self.single_world, g, g.players[0], t)
             landing.present(self, c, g)
