@@ -254,6 +254,7 @@ class App:
             self.display = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
         self.canvas = self.screen = pygame.Surface((W, H))         # all the pixel art is drawn here, then scaled up
         pygame.display.set_caption("Arcade")
+        self.window = None          # SDL window handle, made after the first game (see launch)
         pygame.key.set_repeat(320, 90)
         self.update_scale()
 
@@ -705,9 +706,12 @@ class App:
         self.just_launched = True
         try:                                              # make sure we have keyboard focus again
             from pygame._sdl2.video import Window
-            win = Window.from_display_module()
-            win.restore()
-            win.focus()
+            # Keep this object for good: pygame's window only borrows it, and attaches it to later key and window
+            # events. Letting Python free it caused random crashes (usually when pressing Esc) after a game.
+            if self.window is None:
+                self.window = Window.from_display_module()
+            self.window.restore()
+            self.window.focus()
         except Exception:
             pass
         pygame.event.clear()
@@ -1132,8 +1136,10 @@ def supervise():
     crashes = []
     while True:
         rc = subprocess.call([sys.executable, str(ROOT / "launcher.py")] + sys.argv[1:], env=env)
-        if rc >= 0 and rc != 139 and rc != 134:
+        # Windows reports a native crash as a large positive code: access violation, heap corruption, stack faults
+        if rc >= 0 and rc not in (134, 139, 0xC0000005, 0xC00000FD, 0xC0000374, 0xC0000409):
             return rc
+        print("Arcade launcher crashed (exit code %s), restarting. Details: logs/launcher_crash.log" % rc, file=sys.stderr)
         now = time.time()
         crashes = [t for t in crashes if now - t < 120] + [now]
         try:
