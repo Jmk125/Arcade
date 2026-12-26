@@ -5,29 +5,29 @@ import biosphere
 # Map label, instructions and beacon color.
 MISSIONS = {
     "rover": ("ROVER","ESCORT AND PROTECT THE ROVER",(255,184,69)),
-    "pipeline": ("PIPELINE","RECONNECT THREE BROKEN PIPES",(89,221,254)),
+    "pipeline": ("PIPELINE","TURN THE PIPES AHEAD OF THE FLOW",(89,221,254)),
     "eggs": ("EGGS","BREAK THE EGGS OR KILL THEIR HATCHLINGS",(217,255,93)),
     "recorder": ("BLACK BOX","TAKE THE BLACK BOX TO EXTRACTION",(255,131,61)),
-    "artillery": ("CANNON","LOAD TWO SHELLS THEN FIRE ON GREEN",(255,188,72)),
+    "artillery": ("CANNON","HAUL FIVE SHELLS, ARM IT AND FIRE",(255,188,72)),
     "breach": ("BREACHES","SEAL THE THREE BUG TUNNELS",(244,124,84)),
-    "scientists": ("SCIENCE","LEAD THREE SCIENTISTS TO THE PAD",(118,246,223)),
+    "scientists": ("SCIENCE","CALL THE SHUTTLE AND HELP THEM RESEARCH",(118,246,223)),
     "bridge": ("BRIDGE","COLLECT THREE BEAMS AND BUILD A BRIDGE",(246,195,101)),
-    "drill": ("DRILL","PROTECT THE ORE DRILL",(120,200,254)),
+    "drill": ("DRILL","START IT, KEEP IT RUNNING, DEFEND IT",(120,200,254)),
     "specimen": ("CAPTURE","WEAKEN THE BUG THEN HOLD ACTION TO TRAP IT",(158,255,127)),
-    "dishes": ("DISHES","POINT BOTH DISHES AT THE RECEIVER",(210,159,255)),
-    "reactor": ("REACTOR","ACTIVATE GENERATORS IN NUMBER ORDER",(122,248,208)),
+    "dishes": ("DISHES","TRACK THREE SATELLITES FROM THE DISHES",(210,159,255)),
+    "reactor": ("REACTOR","HOLD IT IN THE GREEN WHILE IT CHARGES",(122,248,208)),
     "roots": ("ROOTS","SHOOT THE ROOTS TO KILL THE GIANT PLANT",(245,106,168)),
     "district": ("GRID","RESTORE POWER TO THREE DISTRICTS",(78,222,255)),
     "pumps": ("PUMPS","START THREE PUMPS BEFORE THE BASIN FLOODS",(81,244,246)),
     "charges": ("CHARGES","PLANT THREE CHARGES TO REDIRECT THE SHARD",(248,187,58)),
-    "temple": ("TEMPLE","EXCAVATE THREE RUINS THEN CLAIM THE RELIC",(255,216,98)),
+    "temple": ("TEMPLE","DIG OPEN THE TOMB AND BRING OUT THE RELIC",(255,216,98)),
     "heaters": ("HEATERS","RESTART THE HEATERS TO THAW THE CREW",(139,222,255)),
     "vents": ("VENTS","SEAL THE ERUPTING VENTS",(255,99,48)),
 }
 LOCAL = dict(zip(("OVERGROWTH","NEON CITY","OCEANIC","THE SHARD","SUNDRIFT","FROSTBITE","CALDERA"),
                  ("roots","district","pumps","charges","temple","heaters","vents")))
 GENERAL = tuple(k for k in MISSIONS if k not in LOCAL.values())
-STATIONS = {"pipeline":"FIX PIPE","breach":"SEAL BREACH","district":"POWER DISTRICT",
+STATIONS = {"breach":"SEAL BREACH","district":"POWER DISTRICT",
             "pumps":"START PUMP","charges":"ARM CHARGE","temple":"DIG","heaters":"START HEATER",
             "vents":"CAP VENT","bridge":"TAKE BEAM","artillery":"LOAD SHELL"}
 STATIC = ("egg","root")
@@ -83,12 +83,12 @@ class Operation:
         self.path=campaign.route(self.g,self.start) or [self.start]
 
     def finish(self):
-        finales={"bridge":("BUILDING BRIDGE",8),"artillery":("INCOMING STRIKE",3),
-                 "pipeline":("PRESSURIZING",8),"breach":("CLEAR THE BREACH",5),
-                 "reactor":("DEFEND REACTOR",10),"dishes":("UPLINK",6),
-                 "specimen":("CONTAINMENT",6),"scientists":("SHUTTLE AWAY",4),
+        finales={"bridge":("BUILDING BRIDGE",8),
+                 "breach":("CLEAR THE BREACH",5),
+                 
+                 "specimen":("CONTAINMENT",6),
                  "recorder":("DECRYPTING",5),"district":("RESTORING POWER",6),
-                 "temple":("OPENING VAULT",5),"vents":("PURGING VENTS",5)}
+                 "vents":("PURGING VENTS",5)}
         if self.kind in finales and self.phase!="finale" and not self.done:
             title,self.timer=finales[self.kind]
             self.phase="finale"
@@ -256,7 +256,7 @@ class Operation:
                 g.banner("CHARGES ARMED - STAND CLEAR",2)
             elif k in ("artillery","bridge","temple"):
                 g.banner({"artillery":"FIRE THE CANNON","bridge":"BUILD AT THE CROSSING",
-                          "temple":"RECOVER THE RELIC"}[k],1.8)
+                          "temple":"THE STAIRS ARE OPEN"}[k],1.8)
             else:
                 if k=="pumps":
                     g.weather.phase,g.weather.left = "clear",65

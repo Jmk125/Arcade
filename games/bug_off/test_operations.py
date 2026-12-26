@@ -6,6 +6,8 @@ from pathlib import Path
 import pygame
 import game as G
 import render
+import meltdown
+import arming
 import operations as ops
 import drills
 
@@ -42,16 +44,117 @@ class Fields(unittest.TestCase):
                         g.dmg_enemy(e,99999)
                 if k=="artillery":
                     o.elapsed = .5
+                if k=="artillery":
+                    for _ in range(5):
+                        p.x,p.y = o.targets()[0]
+                        self.assertIs(g.interact_target(p),o)
+                        o.interact(p,True,True,.1)
+                        self.assertEqual(p.carry.kind,"shell")
+                        p.x,p.y = o.x,o.y
+                        o.update(.1)
+                    p.x,p.y = o.terminal
+                    o.interact(p,True,True,.1)
+                    o.ride(p,{},.1)
+                    o.ride(p,{"fp":list(o.code)},.1)
+                    o.update(30)
+                    p.release_action = False
+                    o.interact(p,True,True,.1)
+                    g.cine.tick(30,[])
+                if k=="drill":
+                    for _ in range(600):
+                        if o.phase=="breach" or o.done:
+                            break
+                        g.enemies.clear()
+                        if o.asking():
+                            if not o.typer:
+                                p.x,p.y = o.terminal
+                                self.assertIs(g.interact_target(p),o)
+                                o.interact(p,True,True,.1)
+                                p.release_action = False
+                            if o.phase=="heat":
+                                o.needle = o.zone
+                                o.ride(p,{"actp":True},.1)
+                            elif o.phase=="jam":
+                                for key in "urdl":
+                                    o.ride(p,{"fp":[key]},.1)
+                                o.update(.01)
+                            elif o.phase=="rock":
+                                o.struck = False
+                                o.ride(p,{"fp":[o.key]},.1)
+                            else:
+                                o.ride(p,{"fp":list(o.code)},.1)
+                        else:
+                            p.x,p.y = o.x,o.y
+                            o.update(.5)
+                    self.assertEqual(o.phase,"breach")
+                if k=="dishes":
+                    p.x,p.y = o.sites[0]
+                    self.assertIs(g.interact_target(p),o)
+                    o.interact(p,True,True,.1)
+                    for _ in range(400):
+                        if o.phase!="track":
+                            break
+                        g.enemies.clear()
+                        o.cursor[p.i] = list(o.satellite(o.clock+.1))
+                        o.update(.1)
+                    self.assertEqual(o.phase,"laser")
+                if k=="temple":
+                    for site in list(o.targets()):
+                        p.x,p.y = o.targets()[0]
+                        o.interact(p,True,True,2)
+                    self.assertTrue(o.descending())
+                    p.x,p.y = o.targets()[0]
+                    self.assertIs(g.interact_target(p),o)
+                    o.interact(p,True,True,.1)
+                    tomb = g.dive
+                    for _ in range(25): g.update(.05,[{}])
+                    for q in tomb.humans(): tomb.pos[q.i] = [2500.,190.]
+                    g.update(.05,[dict(actp=True)])
+                    self.assertIs(tomb.carrier,p)
+                    for q in tomb.humans(): tomb.pos[q.i] = [70.,190.]
+                    g.update(.05,[{}])
+                    for _ in range(40): g.update(.05,[{}])
+                    self.assertIsNone(g.dive)
+                if k=="reactor":
+                    p.x,p.y = o.targets()[0]
+                    o.interact(p,True,True,.1)
+                    for _ in range(2000):
+                        if o.done: break
+                        g.enemies.clear()
+                        p.x,p.y = o.x,o.y+60
+                        if o.temp>55: p.carry = meltdown.Coolant(p)
+                        o.up = [False]*3
+                        o.update(.1)
+                    self.assertTrue(o.done)
+                    self.assertEqual(o.melted,0)
+                if k=="charges":
+                    while o.targets():
+                        p.x,p.y = o.targets()[0]
+                        o.interact(p,True,True,.1)
+                        i = o.job(p)
+                        for step in range(3):
+                            o.workers[i][2] = .5/arming.STAGES[step][1]
+                            o.flash[i] = 0
+                            o.ride(p,{"fp":["u"]},.05)
+                    self.assertEqual(o.phase,"fuse")
+                if k=="scientists":
+                    p.x,p.y = o.targets()[0]
+                    o.interact(p,True,True,.1)
+                    for _ in range(1500):
+                        if o.done: break
+                        g.enemies[:] = [e for e in g.enemies if e is o.target]
+                        if o.phase=="request": o.target.dead = True
+                        if o.phase=="scan": p.x,p.y = o.sample
+                        if o.phase=="escort": p.x,p.y = g.ex
+                        o.update(.1)
+                    self.assertTrue(o.done)
+                    self.assertEqual(o.current,3)
                 for _ in range(16):
-                    if not o.targets():
+                    if k in ("artillery","drill","dishes","temple","reactor","charges","scientists") or not o.targets():
                         break
                     p.x,p.y = o.targets()[0]
                     self.assertIs(g.interact_target(p),o)
                     o.interact(p,True,True,2)
-                    if k=="artillery" and not o.remaining() and (p.x,p.y)==o.start:
-                        self.assertFalse(o.done)
-                        o.elapsed = 0
-                        o.interact(p,True,True,2)
                 if k=="recorder":
                     self.assertIs(p.carry,o)
                     p.carry.drop()
@@ -61,9 +164,14 @@ class Fields(unittest.TestCase):
                     p.x,p.y = g.ex
                 if k in ("drill","rover"):
                     g.enemies.clear()
+                if k=="pipeline":
+                    for (c,r),tile in o.answer.items():
+                        o.tiles[c][r] = tile
+                    o.clock = 0
                 for _ in range(250):
                     if o.done:break
-                    if k in ("rover","drill"):
+                    if k=="rover":
+                        g.enemies.clear()
                         p.x,p.y=o.x,o.y
                         if not o.active:o.interact(p,True,True,.1)
                     elif o.phase=="finale":
@@ -74,7 +182,7 @@ class Fields(unittest.TestCase):
 
     def test_retries(self):
         g,p = self.g,self.p
-        for k in ("reactor","pumps"):
+        for k in ("pumps",):
             o = self.make(k)
             p.x,p.y = o.sites[0]
             o.interact(p,True,True,2)
@@ -94,7 +202,7 @@ class Fields(unittest.TestCase):
         o.interact(p,True,True,.1)
         g.add_enemy("crawler",o.x,o.y,None)
         p.x += 300
-        o.update(11)
+        o.update(30)
         self.assertFalse(o.active)
         self.assertTrue(o.usable())
 

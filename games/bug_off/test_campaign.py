@@ -7,6 +7,9 @@ import pygame
 import main
 import render
 import campaign
+import train_chase
+import titan
+import nightgate
 import game as G
 from test_operations import visit
 
@@ -23,6 +26,7 @@ class Campaign(unittest.TestCase):
         s=pygame.Surface((960,540))
         g,p=self.g,self.p
         for k in campaign.MISSIONS:
+            if k in ("train","titan","portal"):continue    # tested on their own below
             with self.subTest(kind=k):
                 g.enemies.clear()
                 g.ex_state="locked"
@@ -46,6 +50,145 @@ class Campaign(unittest.TestCase):
                 self.assertEqual(g.ex_state,"ready")
                 self.assertEqual(g.changes[-1][0],k)
                 r.draw(s,g,1)
+
+    def test_train_intercept(self):
+        pygame.font.init()
+        r=render.Renderer("assets/font.ttf")
+        s=pygame.Surface((960,540))
+        g,p=self.g,self.p
+        g.phase,p.pod,g.ex_state="play",0,"locked"
+        g.enemies.clear()
+        o=G.OBJ_CLASS["train"](g,1200,1300)
+        g.objs=[o]
+        p.x,p.y=o.x,o.y
+        self.assertIs(g.interact_target(p),o)
+        o.interact(p,False,True,.05)
+        chase=g.dive
+        for _ in range(int(train_chase.INTRO/.05)+2):
+            g.update(.05,[{}])
+            r.draw(s,g,g.t)
+        self.assertEqual(chase.phase,"chase")
+        for i,spots in enumerate(chase.spots):
+            self.assertEqual(chase.car,i)
+            for spot in spots:
+                while spot[2]>0:
+                    self.assertTrue(chase.strike([spot[0],spot[1]]))
+        for _ in range(90):
+            g.update(.05,[{}])
+        self.assertEqual(chase.phase,"loot")
+        r.draw(s,g,g.t)
+        chase.bikes[0].x,chase.bikes[0].y=train_chase.CARS[train_chase.CARGO][1]+100,train_chase.TRACK-100
+        g.update(.05,[dict(actp=True)])
+        for _ in range(40):
+            g.update(.05,[{}])
+        self.assertIsNone(g.dive)
+        self.assertIsNone(p.ride)
+        self.assertTrue(o.done)
+        self.assertEqual(g.ex_state,"ready")
+
+    def test_titan(self):
+        pygame.font.init()
+        r=render.Renderer("assets/font.ttf")
+        s=pygame.Surface((960,540))
+        g,p=self.g,self.p
+        g.phase,p.pod,g.ex_state="play",0,"locked"
+        g.enemies.clear()
+        o=G.OBJ_CLASS["titan"](g,1200,1300)
+        g.objs=[o]
+        for step in range(3):
+            p.x,p.y=o.targets()[0]
+            self.assertIs(g.interact_target(p),o)
+            o.interact(p,True,False,2)
+            r.draw(s,g,step)
+        self.assertEqual(o.phase,"rise")
+        o.update(titan.RISE)
+        p.x,p.y=o.targets()[0]
+        o.interact(p,False,True,.05)
+        self.assertIs(p.ride,o)
+        for i in range(2000):
+            if o.done: break
+            for e in o.swarm: g.dmg_enemy(e,99999)
+            g.update(.05,[dict(mx=1,fx=1)])
+            if i%20==0: r.draw(s,g,g.t)
+        self.assertTrue(o.done)
+        self.assertIsNone(p.ride)
+        self.assertEqual(g.ex_state,"ready")
+        r.draw(s,g,1)
+
+    def test_dark_between(self):
+        pygame.font.init()
+        r=render.Renderer("assets/font.ttf")
+        s=pygame.Surface((960,540))
+        g,p=self.g,self.p
+        g.phase,p.pod,g.ex_state="play",0,"locked"
+        g.enemies.clear()
+        o=G.OBJ_CLASS["portal"](g,1200,1300)
+        g.objs=[o]
+        for i in range(nightgate.RELICS):
+            p.x,p.y=o.relics[i]
+            self.assertIs(g.interact_target(p),o)
+            o.interact(p,False,True,.05)
+            self.assertEqual(p.carry.kind,"relic")
+            r.draw(s,g,i)
+            p.x,p.y=o.x,o.y
+            o.interact(p,False,True,.05)
+            self.assertIsNone(p.carry)
+        self.assertEqual(o.phase,"opening")
+        o.update(nightgate.OPENING)
+        self.assertEqual(o.phase,"enter")
+        o.interact(p,False,True,.05)
+        realm=g.dive
+        me=realm.souls[0]
+        stalk=nightgate.Thing("stalker",me.x,me.y+55,3)     # behind you, inside the foot glow
+        realm.things.append(stalk)
+        for _ in range(20):
+            g.update(.05,[{}])
+        self.assertLess(p.hp,p.mhp)
+        realm.things.clear()
+        p.hp=p.mhp
+        for i in range(3):
+            me.x,me.y=nightgate.BEACONS[i]
+            me.inv=9
+            for _ in range(75):
+                g.update(.05,[dict(act=True)])
+            self.assertTrue(realm.lit[i])
+            r.draw(s,g,i)
+        for _ in range(80):
+            me.inv=9
+            g.update(.05,[{}])
+        self.assertEqual(realm.phase,"mask")
+        r.draw(s,g,1)
+        me.aim=-1.57
+        realm.king.x,realm.king.y=me.x,me.y-150
+        while realm.phase=="mask":
+            self.assertTrue(realm.strike([realm.king.x,realm.king.y]))
+        self.assertEqual(realm.phase,"court")
+        r.draw(s,g,2)
+        while realm.phase=="court":
+            self.assertTrue(realm.strike(list(realm.masks[realm.real])))
+        self.assertEqual(realm.phase,"night")
+        while realm.phase=="night":
+            i=realm.spent.index(False)
+            realm.king.x,realm.king.y=nightgate.BEACONS[i]
+            realm.king.t,realm.king.state=0,"stalk"
+            me.x,me.y,me.inv=nightgate.BEACONS[i][0],nightgate.BEACONS[i][1]+60,9
+            g.update(.05,[{}])
+            self.assertEqual(realm.king.state,"stunned")
+            r.draw(s,g,3)
+            left=realm.king.hp
+            while realm.phase=="night" and realm.king.state=="stunned":
+                realm.strike([realm.king.x,realm.king.y])
+            self.assertLess(realm.king.hp,left)
+        for _ in range(70):
+            g.update(.05,[{}])
+        self.assertEqual(realm.phase,"run")
+        r.draw(s,g,4)
+        me.x,me.y=nightgate.ENTRY
+        for _ in range(40):
+            g.update(.05,[{}])
+        self.assertIsNone(g.dive)
+        self.assertTrue(o.done or g.secrets.waiting)
+        r.draw(s,g,5)
 
     def test_revisit(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(main,"SAVE",str(Path(folder)/"save.json")):

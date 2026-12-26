@@ -54,13 +54,13 @@ def gorge(s,x,y,f):
             d.circle(s,WHITE,(u+i*2,y+27*sin(i*42+f*54)),2)
 
 
-def ship(s,x,y,t):
+def ship(s,x,y,t,flame=True):
     import dropship
     for h in (-1,1):
         a=x+h*33
         d.polygon(s,INK,[(x,y-28),(x+h*56,y+10),(x+h*54,y+24),(x,y+13)])
         d.polygon(s,STEEL,[(x,y-22),(x+h*51,y+10),(x+h*51,y+19),(x,y+10)])
-        dropship.plume(s,a,y+21,t,scale=.52)
+        if flame:dropship.plume(s,a,y+21,t,scale=.52)
         plate(s,a,y,15,44,RIM)
         plate(s,a,y+10,16,7,GOLD)
     plate(s,x,y-8,32,59,STEEL)
@@ -215,7 +215,10 @@ def history(r,s,g,cx,cy,t):
         age=g.t-start
         x,y=a-cx,b-cy
         if not (-310<x<s.get_width()+310 and -320<y<s.get_height()+320):continue
-        if k=="bridge":
+        if k=="rescue":
+            import rescue_art
+            rescue_art.cleared(r,s,x,y,t,age)
+        elif k=="bridge":
             if start>=0 or (a,b) in g.restored_gaps:gorge(s,x,y,1)
             else:
                 for i in range(-6,7):plate(s,x+12*i,y,9,49,STEEL)
@@ -225,6 +228,9 @@ def history(r,s,g,cx,cy,t):
             for i in range(30):
                 u,v=x+cos(i*88)*(75+i%5*8),y+sin(i*88)*(49+i%6*6)
                 d.rect(s,HOT if i%3==0 else RIM,(u,v,9,5))
+            if k=="towers":
+                import tower_art
+                tower_art.stump(s,x,y,t)
             if k=="satellite":
                 plate(s,x,y,25,28,STEEL)
                 for h in (-1,1):
@@ -236,8 +242,15 @@ def history(r,s,g,cx,cy,t):
             if k=="titan":
                 x+=130*sin(age*.36)
                 y+=95*sin(age*.72)
-            machine(s,k,x,y,t,MISSIONS[k][2] if k in MISSIONS else ICE, k!="portal")
-            if k in ("evac","fuel","rescue","scientists") and age<3:ship(s,x,y-age**2*102,t)
+            if k=="portal":
+                import nightgate_art
+                nightgate_art.arch(s,x,y,t,3)
+            elif k=="titan":
+                import titan_art
+                titan_art.walker(s,x,y,t)
+            else:
+                machine(s,k,x,y,t,MISSIONS[k][2] if k in MISSIONS else ICE, k!="portal")
+            if k=="evac" and age<3:ship(s,x,y-age**2*102,t)
         if age<2:
             d.circle(s,GOLD,(x,y),int(age*149),max(1,int(9-4*age)))
             for i in range(24):
@@ -256,15 +269,6 @@ def stage(r,s,o,cx,cy,t):
         if k=="artillery":
             d.circle(s,GOLD,(x-cx,y-cy-180*(1-left/3)),9)
         if k=="specimen":machine(s,k,x-cx,y-cy,t,LIME)
-    elif k=="fuel" and o.startup is not None:
-        x,y=o.depot
-        radius,left,title=170,12-o.startup,"FUELING"
-        ship(s,x-cx,y-cy-36,t)
-        s.blit(r.canister_sprite(),(x-cx-10,y-cy))
-    elif k=="rescue" and o.prog>=1:
-        x,y=o.x,o.y
-        radius,left,title=175,o.evac,"RESCUE"
-        ship(s,x-cx,y-cy-3*left**2,t)
     elif k=="samples" and hasattr(o,"analysis"):
         x,y=o.x,o.y
         radius,left,title=95,5-o.analysis,"ANALYSIS"

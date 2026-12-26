@@ -50,7 +50,7 @@ FIELD={
 "brute":("BRUTE","Pauses to line up a heavy charge.","Step aside as it commits to a direction."),
 "bomber":("BOMBER","Detonates on contact or when killed.","Shoot early. Leave room to escape the blast."),
 "nest":("BUG NEST","Breeds reinforcements while you are nearby.","Destroy the nest before clearing its offspring."),
-"tower":("SPORE TOWER","Fires spores ahead of moving troopers.","Change direction after it fires."),
+"tower":("SPORE TOWER","Shielded by feeder pods. Lobs hatching seeds.","Pop the pods. Shoot seeds before they hatch."),
 "egg":("BROOD EGG","Hatches into a pair of hungry crawlers.","Smash the clutch before its timer runs out."),
 "root":("ARMORED ROOT","Anchors giant plants and powers gun shields.","Destroy all three roots to break the network."),
 "tendril":("ABYSSAL TENDRIL","Surfaces around an activated ancient seal.","Clear every arm to expose the Abyssal."),

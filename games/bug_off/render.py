@@ -10,6 +10,21 @@ import drills
 import drill_art
 import dropship
 import core_art
+import rescue_art
+import tower_art
+import power_art
+import satlock
+import satlock_art
+import tomb_art
+import train_art
+import titan
+import titan_art
+import nightgate_art
+import meltdown_art
+import arming
+import arming_art
+import cannon_art
+import fuel_art
 import secret_art
 import debrief
 import approach
@@ -51,9 +66,9 @@ KIND_COL = {"rescue": (90, 190, 255), "upload": (255, 230, 80), "hack": (110, 25
 ENEMY_COL = {"crawler": ((215, 78, 60), (110, 30, 30)), "spitter": ((170, 90, 220), (80, 40, 120)),
              "brute": ((235, 150, 50), (130, 70, 20)), "bomber": ((255, 210, 60), (200, 90, 20)),
              "queen": ((230, 70, 170), (110, 20, 80))}
-PROMPT = {"rescue": "HOLD ACTION: FREE CAPTIVE", "upload": "PRESS ACTION: START UPLOAD", "hack": "PRESS ACTION: HACK TERMINAL",
+PROMPT = {"upload": "PRESS ACTION: START UPLOAD", "hack": "PRESS ACTION: HACK TERMINAL",
           "ex": "HOLD ACTION: CALL THE SHIP", "math": "PRESS ACTION: DECRYPT", "memory": "PRESS ACTION: START SIGNAL",
-          "maze": "PRESS ACTION: POWER MAZE", "slide": "PRESS ACTION: SOLVE PUZZLE"}
+          "maze": "PRESS ACTION: POWER MAZE", "slide": "PRESS ACTION: SOLVE PUZZLE", "fuel": "HOLD ACTION: WORK THE HOSE"}
 
 
 KIND_COL.update(drill_art.COLORS)
@@ -416,6 +431,12 @@ class Renderer:
     def camera(self, g, p, size=None):
         width,height = size or (SINGLE_SIZE if single_view(g) else (VW,CH))
         tgt = p
+        focus = getattr(getattr(p, "ride", None), "focus", None)
+        if focus and focus(p):              # steering something away from the trooper
+            fx, fy = focus(p)
+            margin = 74 if g.theme["name"]=="THE SHARD" else 0
+            return (max(-margin, min(g.W + margin - width, fx - width / 2)),
+                    max(-margin, min(g.H + margin - height, fy - height / 2)))
         if not p.alive and not p.respawn:
             others = [q for q in g.players if q.alive]
             if others:
@@ -544,10 +565,17 @@ class Renderer:
                         pts.append((x+(6+5*j)*math.cos(angle),y+(6+5*j)*math.sin(angle)))
                     pygame.draw.lines(surf,(185,114,255),False,pts,2)
         bio_art.ground(self,surf,g,cx,cy)
+        for job in g.objs:
+            if job.kind=="towers" and not job.done:
+                tower_art.network(surf,job,cx,cy,t)
+                for e in job.nests:
+                    if e.dead and -80<e.x-cx<width+80 and -80<e.y-cy<height+80:
+                        tower_art.stump(surf,e.x-cx,e.y-cy,t)
         # entities (sorted by y)
         ents = []
         for e in g.enemies:
-            if -50 < e.x - cx < width + 50 and -50 < e.y - cy < height + 50:
+            m = 150 if e.kind=="tower" else 50          # towers stand tall
+            if -m < e.x - cx < width + m and -m < e.y - cy < height + m:
                 ents.append((e.y, 0, e))
         for q in g.players:
             if q.alive:
@@ -632,6 +660,9 @@ class Renderer:
             if age<1.5 and -220<x-cx<width+220 and -220<y-cy<height+220:
                 self.salvage_burst(surf,x-cx,y-cy,kind,age,g.players,cx,cy)
         supply_art.collect(self,surf,g,cx,cy)
+        for job in g.objs:
+            if job.kind=="rescue" and not job.done:rescue_art.progress(self,surf,job,cx,cy,t)
+            if job.kind=="towers" and not job.done:tower_art.mortars(surf,job,cx,cy,t)
         bio_art.warnings(surf,g,cx,cy)
         hunt_art.warnings(surf,g,cx,cy)
         if g.hive:
@@ -1033,50 +1064,12 @@ class Renderer:
                         pygame.draw.rect(surf, YELLOW, (x - 24, y - 34, int(48 * o.prog), 7))
 
 
-            elif o.kind == "rescue":
-                x, y = o.x - cx, o.y - cy
-                if -60 < x < width + 60 and -60 < y < height + 60:
-                    if not o.done:
-                        surf.blit(self.captive_sprite(), (x - 11, y - 13))
-                        for k in (range(-18, 19, 9) if o.prog<1 else []):
-                            pygame.draw.line(surf, (170, 176, 196), (x + k, y - 20), (x + k, y + 20), 2)
-                        pygame.draw.rect(surf, (110, 116, 140), (x - 22, y - 22, 44, 44), 3)
-                        if o.prog > 0:
-                            pygame.draw.rect(surf, (20, 20, 40), (x - 24, y - 36, 48, 7))
-                            pygame.draw.rect(surf, (90, 190, 255), (x - 24, y - 36, int(48 * o.prog), 7))
-                    else:
-                        self.fonts.text(surf, "FREE!", 8, (150, 220, 255), (x, y - 20 - min(20, o.prog * 0), ), "tc")
-            elif o.kind == "fuel" and not o.done:
-                dx_, dy_ = o.depot[0] - cx, o.depot[1] - cy
-                if -80 < dx_ < width + 80 and -80 < dy_ < height + 80:
-                    pulse = 0.5 + 0.5 * math.sin(t * 4)
-                    pygame.draw.circle(surf, shade((255, 150, 50), 0.3), (dx_, dy_), 46)
-                    pygame.draw.circle(surf, (255, 150, 50), (dx_, dy_), 46, 3)
-                    pygame.draw.circle(surf, shade((255, 200, 90), 0.6 + 0.4 * pulse), (dx_, dy_), 30, 1)
-                    self.fonts.text(surf, "DEPOT", 8, (255, 190, 90), (dx_, dy_ - 4), "tc")
-                x, y = o.x - cx, o.y - cy
-                if o.carrier is None and o.startup is None and -40 < x < width + 40 and -40 < y < height + 40:
-                    pygame.draw.circle(surf, (90, 60, 20), (x, y), 14)
-                    img = self.canister_sprite()
-                    surf.blit(img, (x - img.get_width() // 2, y - img.get_height() // 2 + math.sin(t * 4) * 2))
-            elif o.kind == "power" and not o.done:
-                for pad in o.pads:
-                    x, y = pad[0] - cx, pad[1] - cy
-                    if -60 < x < width + 60 and -60 < y < height + 60:
-                        occ = any(q.alive and math.hypot(q.x - pad[0], q.y - pad[1]) < 44 for q in g.players)
-                        c1 = (110, 255, 150) if occ else (110, 190, 255)
-                        pygame.draw.rect(surf, shade(c1, 0.3), (x - 30, y - 30, 60, 60))
-                        pygame.draw.rect(surf, c1, (x - 30, y - 30, 60, 60), 3)
-                        pygame.draw.rect(surf, shade(c1, 0.7), (x - 16, y - 16, 32, 32), 2)
-                        pygame.draw.circle(surf, c1, (x, y), 5)
-                if o.on:
-                    ax, ay = o.pads[0][0] - cx, o.pads[0][1] - cy
-                    bx, by = o.pads[1][0] - cx, o.pads[1][1] - cy
-                    col = (110, 255, 150) if o.occ >= o.need else (110, 190, 255)
-                    pygame.draw.line(surf, shade(col, 0.4), (ax, ay), (bx, by), 3)
-                    mx_, my_ = ax + (bx - ax) * 0.5, ay + (by - ay) * 0.5
-                    pygame.draw.rect(surf, (20, 20, 40), (mx_ - 30, my_ - 26, 60, 8))
-                    pygame.draw.rect(surf, col, (mx_ - 30, my_ - 26, int(60 * o.prog), 8))
+            elif o.kind=="rescue" and not o.done:
+                rescue_art.draw(self,surf,o,cx,cy,t)
+            elif o.kind == "fuel":
+                fuel_art.draw(self, surf, o, cx, cy, t)
+            elif o.kind == "power":
+                power_art.draw(self, surf, o, cx, cy, t)
             elif o.kind == "samples":
                 for sx, sy, taken in o.items:
                     x, y = sx - cx, sy - cy
@@ -1088,6 +1081,8 @@ class Renderer:
                         pygame.draw.polygon(surf, (10, 8, 20), [(x, y - 11 + bob), (x + 7, y + bob), (x, y + 11 + bob), (x - 7, y + bob)], 1)
 
     def draw_player(self, surf, p, cx, cy, t):
+        if p.ride is not None and getattr(p.ride, "hides", True):
+            return                      # drawn in the turret
         x, y = p.x - cx, p.y - cy
         d = int(round(math.atan2(p.face[0], -p.face[1]) / (math.pi / 4))) % 8
         if p.inv > 0 and p.pod <= 0 and int(t * 14) % 2 == 0 and p.inv < 1.9:
@@ -1097,6 +1092,14 @@ class Renderer:
         surf.blit(img, (x - img.get_width() // 2, y - img.get_height() // 2 - 3))
         if p.carry and p.carry.kind=="recorder":
             mission_art.box(surf,x,y-30,(255,148,44))
+        elif p.carry and p.carry.kind=="shell":
+            cannon_art.shell(surf, x, y - 14)
+        elif p.carry and p.carry.kind=="coolant":
+            meltdown_art.flask(surf, x, y - 30)
+        elif p.carry and p.carry.kind=="relic":
+            nightgate_art.relic(surf, x, y - 30, t)
+        elif p.carry and p.carry.kind=="cable":
+            power_art.plug(surf, x, y - 4)
         elif p.carry:
             ci = self.canister_sprite()
             surf.blit(ci, (x - ci.get_width() // 2, y - 38))
@@ -1180,19 +1183,16 @@ class Renderer:
             self.draw_abyss(surf,e,x,y,t)
             return
         if e.kind == "tower":
-            pygame.draw.ellipse(surf, (0, 0, 0), (x - 22, y - 6, 44, 26))
-            col = (120, 70, 150) if e.hurt <= 0 else (255, 230, 255)
-            pygame.draw.circle(surf, shade(col, 0.6), (x, y + 2), 20)
-            pygame.draw.rect(surf, col, (x - 10, y - 18, 20, 24))
-            pygame.draw.circle(surf, col, (x, y - 18), 12)
-            ex, ey = x + math.cos(e.face) * 5, y - 18 + math.sin(e.face) * 5
-            pygame.draw.circle(surf, (255, 90, 90), (ex, ey), 6)
-            pygame.draw.circle(surf, (255, 240, 200), (ex, ey), 2)
-            pygame.draw.circle(surf, (10, 8, 20), (x, y - 18), 12, 2)
-            pygame.draw.rect(surf, (10, 8, 20), (x - 10, y - 18, 20, 24), 2)
-            pygame.draw.rect(surf, (30, 10, 20), (x - 20, y - 40, 40, 5))
-            pygame.draw.rect(surf, RED, (x - 20, y - 40, int(40 * max(0, e.hp) / e.mhp), 5))
+            tower_art.draw(surf, e, x, y, t)
             return
+        if e.kind == "pod":
+            tower_art.pod(surf, e, x, y, t)
+            return
+        if e.kind == "seed":
+            tower_art.seed(surf, e, x, y, t)
+            return
+        if e.kind == "barrier":
+            return                      # drawn with the rover
         if e.kind == "nest":
             pulse = 1 + 0.06 * math.sin(e.anim * 3)
             r = int(e.r * pulse)
@@ -1304,6 +1304,17 @@ class Renderer:
 
     def draw_interaction(self,surf,g,p,t):
         f = self.fonts
+        ride = getattr(p, "ride", None)
+        if p.alive and isinstance(ride, titan.Titan):
+            titan_art.cockpit(self, surf, ride, p, t)
+            return
+        if p.alive and isinstance(ride, arming.Charges):
+            arming_art.panel(self, surf, ride, p)
+            return
+        if p.alive and isinstance(ride, satlock.SatelliteLock):
+            if ride.phase == "track":
+                satlock_art.screen(self, surf, ride, p, t)
+            return
         if p.alive and p.charge is not None:
             self.prompt(surf,"MAX RANGE - RELEASE ACTION" if p.charge>=G.GRENADE_CHARGE else "RELEASE ACTION TO THROW")
         elif p.alive:
@@ -1316,7 +1327,7 @@ class Renderer:
             elif tgt == "ex":
                 self.prompt(surf, PROMPT["ex"])
             elif tgt is not None:
-                self.prompt(surf,tgt.prompt() if isinstance(tgt,operations.Operation) else PROMPT[tgt.kind])
+                self.prompt(surf,tgt.prompt() if isinstance(tgt,(operations.Operation,G.RescueObj)) else PROMPT[tgt.kind])
             if p.hack:
                 if p.hack.freeze:
                     self.draw_mini(surf, p.hack, t)
@@ -1837,8 +1848,14 @@ class Renderer:
     def draw(self, c, g, t):
         self.theme(g.theme)
         c.fill(DARK)
+        if g.cine:
+            cannon_art.cutscene(self, c, g, g.cine)
+            return
         if g.dive:
             if g.dive.stage=="secret":return secret_art.draw(self,c,g.dive)
+            if g.dive.stage=="tomb":return tomb_art.draw(self,c,g.dive,t)
+            if g.dive.stage=="train":return train_art.draw(self,c,g.dive,t)
+            if g.dive.stage=="realm":return nightgate_art.draw(self,c,g.dive,t)
             core_art.draw(self,c,g.dive,t)
             return
         if g.phase == "intro":

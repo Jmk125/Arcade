@@ -157,6 +157,50 @@ def box(s,x,y,c):
 import field_art
 
 def operation(r,s,o,cx,cy,t):
+    if o.kind=="dishes":
+        import satlock_art
+        satlock_art.draw(r,s,o,cx,cy,t)
+        return
+    if o.kind=="temple" and not o.remaining():
+        import tomb_art
+        tomb_art.entrance(r,s,o,cx,cy,t)
+        return
+    if o.kind=="reactor":
+        import meltdown_art
+        meltdown_art.draw(r,s,o,cx,cy,t)
+        return
+    if o.kind=="scientists":
+        import research_art
+        research_art.draw(r,s,o,cx,cy,t)
+        return
+    if o.kind=="train":
+        import train_art
+        train_art.console(r,s,o,cx,cy,t)
+        return
+    if o.kind=="titan":
+        import titan_art
+        titan_art.draw(r,s,o,cx,cy,t)
+        return
+    if o.kind=="portal":
+        import nightgate_art
+        nightgate_art.planet(r,s,o,cx,cy,t)
+        return
+    if o.kind=="drill":
+        import rig_art
+        rig_art.draw(r,s,o,cx,cy,t)
+        return
+    if o.kind=="artillery":
+        import cannon_art
+        cannon_art.draw(r,s,o,cx,cy,t)
+        return
+    if o.kind=="rover":
+        import rover_art
+        rover_art.draw(r,s,o,cx,cy,t)
+        return
+    if o.kind=="pipeline":
+        import flow_art
+        flow_art.draw(r,s,o,cx,cy,t)
+        return
     k = o.kind
     if o.done:
         return
@@ -243,10 +287,6 @@ def operation(r,s,o,cx,cy,t):
         d.line(s,STEEL,(x,y),(x,y-28),6)
         d.circle(s,ICE,(x,y-28),7)
         label("RECEIVER",x,y-11)
-    elif k=="pipeline":
-        pts = [(a-cx,b-cy) for a,b in o.sites]
-        d.lines(s,INK,False,pts,14)
-        d.lines(s,STEEL,False,pts,8)
     for i,(a,b) in enumerate(o.sites):
         u,v = a-cx,b-cy
         fixed = i in o.fixed
@@ -276,7 +316,7 @@ def operation(r,s,o,cx,cy,t):
             d.circle(s,col,(u,v),17,3)
             d.line(s,col,(u,v),(u+28*cos(angle),v+28*sin(angle)),6)
             d.circle(s,ICE,(u+28*cos(angle),v+28*sin(angle)),5)
-        elif k in ("pumps","pipeline"):
+        elif k=="pumps":
             d.circle(s,INK,(u,v),18)
             d.circle(s,col,(u,v),14,4)
             for j in range(4):

@@ -9,6 +9,18 @@ import drills
 import ecology
 import hive
 import operations
+import flow
+import rover
+import cannon
+import deep_drill
+import satlock
+import tomb
+import meltdown
+import arming
+import research
+import train_chase
+import titan
+import nightgate
 import campaign
 import frontier
 import biosphere
@@ -75,7 +87,10 @@ ENEMY = {
     "abyss": dict(hp=1460, spd=0, r=38, dmg=26, pts=3200),
     "queen": dict(hp=1200, spd=58, r=34, dmg=30, pts=3000),
     "nest": dict(hp=230, spd=0, r=26, dmg=0, pts=600),
-    "tower": dict(hp=170, spd=0, r=20, dmg=0, pts=500),
+    "tower": dict(hp=170, spd=0, r=30, dmg=0, pts=500),
+    "pod": dict(hp=55, spd=0, r=18, dmg=0, pts=100),
+    "seed": dict(hp=22, spd=0, r=15, dmg=0, pts=50),
+    "barrier": dict(hp=260, spd=0, r=40, dmg=0, pts=250),
 }
 
 ENEMY.update(biosphere.STATS)
@@ -83,9 +98,9 @@ ENEMY.update(biosphere.STATS)
 OBJ_KINDS = ["rescue", "upload", "hack", "nests", "samples", "boss", "fuel", "power", "towers", "math", "memory", "maze", "slide"]
 OBJ_LABEL = {"rescue": "RESCUE", "upload": "UPLOAD", "hack": "HACK", "nests": "NESTS", "samples": "SAMPLES", "boss": "BOSS",
              "fuel": "FUEL", "power": "POWER", "towers": "TOWERS", "math": "DECRYPT", "memory": "SIGNAL", "maze": "ROUTING", "slide": "PUZZLE"}
-OBJ_HINT = {"rescue": "FREE THE CAPTIVE", "upload": "UPLOAD DATA", "hack": "HACK THE TERMINAL",
+OBJ_HINT = {"rescue": "CALL THE DECRYPTOR AT THE PAD", "upload": "UPLOAD DATA", "hack": "HACK THE TERMINAL",
             "nests": "DESTROY THE NESTS", "samples": "COLLECT SAMPLES", "boss": "KILL THE BROOD MOTHER",
-            "fuel": "DELIVER THE FUEL", "power": "BOTH STAND ON THE PADS", "towers": "DESTROY THE SPORE TOWERS",
+            "fuel": "PUSH THE FUEL TANK TO THE SHIP", "power": "DRAG THE LIVE CABLES TO THE PYLONS", "towers": "POP THE PODS TO DROP THE SHIELDS",
             "math": "DECRYPT THE TERMINAL", "memory": "REPEAT THE SIGNAL", "maze": "SOLVE THE POWER MAZE", "slide": "SOLVE THE PUZZLE"}
 OBJ_MIN = {"rescue": 1, "samples": 1, "upload": 1, "hack": 1, "nests": 2, "fuel": 2, "boss": 2, "power": 3, "towers": 3, "math": 1, "memory": 1, "maze": 1, "slide": 1}
 
@@ -212,6 +227,7 @@ class Player:
         self.mhp = 100.0 + 20.0 * self.up.get("health", 0)
         self.hp = self.mhp
         self.carry = None
+        self.ride = None
         self.since_hit = 9.0
         self.ammo_max = max(1, getattr(self, "ammo_max", 1))
         self.face = (0.0, -1.0)
@@ -309,41 +325,110 @@ class Obj:
 
 
 class RescueObj(Obj):
+    """One squad decryptor, three independent locks and a shared pickup."""
     kind = "rescue"
+    DROP, UNLOCK, EVAC = 14., 15., 9.
+    RADIUS = 175
+    BOARD = 2.8
 
     def __init__(self, g, x, y):
-        super().__init__(g, x, y)
-        self.prog = 0.0
-        self.held_t = 0.0
-        g.make_pack(x, y, 3 + g.level // 2, 330, near=(x, y), spread=120)
+        super().__init__(g,x,y)
+        self.cells = [(x+dx,y-48) for dx in (-108,0,108)]
+        self.pad = (x,y+52)
+        self.phase = "call"
+        self.opened = {}
+        self.active = None
+        self.left = self.wave = self.clock = 0.
+        self.paused = False
+        g.make_pack(x,y,3+g.level//2,330,near=(x,y),spread=140)
+
+    @property
+    def use_r(self):
+        return 126 if self.phase=="call" else 45 if self.phase=="collect" else 64
+
+    def points(self):
+        if self.done:return []
+        if self.phase=="ready":
+            return [pt for i,pt in enumerate(self.cells) if i not in self.opened]
+        if self.phase=="decrypt":return [self.cells[self.active]]
+        return [self.pad]
 
     def usable(self):
-        return not self.done and self.prog<1
-
-    def interact(self, p, held, pressed, dt):
-        if held:
-            self.held_t = 0.25
-            self.prog += dt / 2.2
-            if self.prog >= 1.0:
-                self.prog = 1.0
-                self.evac=9
-                self.g.spawn_wave(self.x,self.y,4,220,305)
-                self.g.banner("CAGE OPEN - DEFEND RESCUE SHUTTLE")
-
-    def update(self, dt):
-        if not self.done:
-            if self.prog>=1:
-                if any(math.hypot(p.x-self.x,p.y-self.y)<175 for p in self.g.alive_players()):
-                    self.evac-=dt
-                if self.evac<=0:self.finish()
-                return
-            if self.held_t > 0:
-                self.held_t -= dt
-            else:
-                self.prog = max(0.0, self.prog - dt * 0.5)
+        return not self.done and self.phase in ("call","collect","ready")
 
     def status(self):
-        return "FREED" if self.done else "CAGED"
+        if self.done:return "DONE"
+        if self.paused:return "PAUSED"
+        if self.phase=="ready":return f"{len(self.opened)}/3"
+        if self.phase=="decrypt":return f"{int(100*(1-self.left/self.UNLOCK))}%"
+        if self.phase=="drop":return f"{math.ceil(self.left)}s"
+        return {"call":"CALL","collect":"TAKE","evac":"EVAC","board":"EVAC"}[self.phase]
+
+    def prompt(self):
+        return {"call":"ACTION: CALL DECRYPTOR","collect":"ACTION: TAKE DECRYPTOR",
+                "ready":"ACTION: DECRYPT CELL"}[self.phase]
+
+    def dispatch(self):
+        x,y=self.points()[0]
+        self.g.spawn_wave(x,y,3+min(3,self.g.level//3),245,335)
+        self.wave=6.5
+
+    def defend(self,phase,seconds):
+        self.phase,self.left=phase,seconds
+        self.paused=False
+        self.dispatch()
+
+    def interact(self,p,held,pressed,dt):
+        if p.cpu or not pressed or not self.usable():return
+        pt=min(self.points(),key=lambda a:math.dist(a,(p.x,p.y)))
+        if math.dist(pt,(p.x,p.y))>=self.use_r:return
+        if self.phase=="call":
+            self.defend("drop",self.DROP)
+            self.g.sfx("beep",1)
+            self.g.banner("DECRYPTOR INBOUND - HOLD THE PAD")
+        elif self.phase=="collect":
+            self.phase="ready"
+            self.g.sfx("pickup",1)
+            self.g.banner("DECRYPTOR ONLINE - CHOOSE A CELL")
+        else:
+            self.active=self.cells.index(pt)
+            self.defend("decrypt",self.UNLOCK)
+            self.g.sfx("beep",1)
+            self.g.banner("LOCK ENGAGED - DEFEND THE CELL",1.7)
+
+    def update(self,dt):
+        if self.done:return
+        self.clock+=dt
+        if self.phase in ("call","ready","collect"):return
+        if self.phase!="board":
+            center=self.points()[0]
+            self.paused=not any(not p.cpu and math.dist(center,(p.x,p.y))<=self.RADIUS
+                                for p in self.g.alive_players())
+            if self.paused:return
+            self.wave-=dt
+            if self.wave<=0 and self.left>3:self.dispatch()
+        self.left=max(0,self.left-dt)
+        if self.left>1e-8:return
+        if self.phase=="drop":
+            self.phase="collect"
+            self.g.sfx("hatch",1)
+            self.g.banner("DECRYPTOR LANDED - COLLECT IT")
+        elif self.phase=="decrypt":
+            self.opened[self.active]=self.clock
+            self.g.sfx("hatch",1)
+            self.active=None
+            if len(self.opened)==len(self.cells):
+                self.defend("evac",self.EVAC)
+                self.g.banner("ALL CELLS OPEN - COVER EVAC")
+            else:
+                self.phase="ready"
+                self.g.banner(f"OFFICER FREE  {len(self.opened)}/3 - NEXT LOCK",1.8)
+        elif self.phase=="evac":
+            self.phase,self.left="board",self.BOARD
+            self.g.sfx("hatch",1)
+        elif self.phase=="board":
+            self.g.sfx("launch",.7)
+            self.finish()
 
 
 class UploadObj(Obj):
@@ -417,11 +502,13 @@ class NestObj(Obj):
             if e.dead and i not in self.broken:
                 self.broken.add(i)
                 self.g.explode(e.x,e.y,108,40,safe=True)
-                if len(self.broken)==self.total-1:
-                    self.g.banner("LAST SITE - REINFORCEMENTS INBOUND")
-                    for last in self.nests:
-                        if not last.dead:self.g.spawn_wave(last.x,last.y,5,115,175)
+                if len(self.broken)==self.total-1:self.last_site()
         if len(self.broken)==self.total:self.finish()
+
+    def last_site(self):
+        self.g.banner("LAST SITE - REINFORCEMENTS INBOUND")
+        for last in self.nests:
+            if not last.dead:self.g.spawn_wave(last.x,last.y,5,115,175)
 
     def status(self):
         left = sum(1 for e in self.nests if not e.dead)
@@ -625,115 +712,656 @@ class AncientObj(Obj):
 
 
 class TowerObj(NestObj):
+    """The living network: feeder pods shield the towers, which lob seeds; the last one goes berserk."""
     kind = "towers"
     ekind = "tower"
+    SEEDS, FLIGHT, FUSE = 2, 1.5, 2.6
+
+    def __init__(self,g,x,y):
+        super().__init__(g,x,y)
+        self.veins = []                                   # (tower, tower, pod that feeds the link)
+        for i,a in enumerate(self.nests):
+            b = self.nests[(i+1)%self.total]
+            pod = g.add_enemy("pod",*g.free_point((a.x+b.x)/2,(a.y+b.y)/2,20),None)
+            self.veins.append((a,b,pod))
+        self.flying = []                                  # [from x, from y, to x, to y, seconds left]
+        self.seeds = []                                   # landed and waiting to hatch
+        self.lob = 3.0
+        self.frenzied = False
+        self.shield()
+
+    def live_veins(self):
+        return [v for v in self.veins if not any(e.dead for e in v)]
+
+    def shield(self):
+        fed = {id(e) for a,b,_ in self.live_veins() for e in (a,b)}
+        for e in self.nests:
+            e.shielded = id(e) in fed
+
+    def wither(self,pod):
+        pod.dead = True
+        for _ in range(8):
+            a = self.g.rng.uniform(0,TAU)
+            self.g.parts.append([pod.x,pod.y,math.cos(a)*70,math.sin(a)*70,.5,.5,(120,200,70),3])
+
+    def last_site(self):
+        pass                                              # the frenzy replaces the usual reinforcements
+
+    def update(self,dt):
+        if self.done:return
+        for a,b,pod in self.veins:
+            if not pod.dead and (a.dead or b.dead):self.wither(pod)
+        super().update(dt)
+        if self.done:
+            self.flying.clear()
+            for e in self.seeds:e.dead = True
+            for _,_,pod in self.veins:pod.dead = True
+            return
+        self.shield()
+        living = [e for e in self.nests if not e.dead]
+        if len(living)==1 and not self.frenzied:
+            self.frenzied = True
+            last = living[0]
+            last.frenzy,last.cd = True,1.8
+            last.gap = None
+            self.g.banner("LAST TOWER - IT'S IN A FRENZY!",2.5)
+            self.g.sfx("alarm",1)
+        self.mortar(dt,living)
+
+    def mortar(self,dt,living):
+        g = self.g
+        for shot in self.flying[:]:
+            shot[4] -= dt
+            if shot[4]<=0:
+                self.flying.remove(shot)
+                seed = g.add_enemy("seed",shot[2],shot[3],None)
+                seed.fuse = self.FUSE
+                self.seeds.append(seed)
+                g.snd("spit",seed.x,seed.y,.8)
+        for seed in self.seeds[:]:
+            if seed.dead:
+                self.seeds.remove(seed)
+                continue
+            seed.fuse -= dt
+            if seed.fuse<=0:
+                seed.dead = True
+                self.seeds.remove(seed)
+                g.spawn_wave(seed.x,seed.y,2+(g.level>=5),8,42)
+                g.popup("HATCHED!",seed.x,seed.y-20,(218,255,132))
+        self.lob -= dt
+        if self.lob>0 or len(self.flying)+len(self.seeds)>=self.SEEDS:return
+        near = [(e,p) for e in living for p in g.alive_players() if math.hypot(p.x-e.x,p.y-e.y)<470]
+        if not near:return
+        e,p = g.rng.choice(near)
+        x,y = g.free_point(p.x+p.vx*.8+g.rng.uniform(-60,60),p.y+p.vy*.8+g.rng.uniform(-60,60),16)
+        self.flying.append([e.x,e.y-70,x,y,self.FLIGHT])
+        self.lob = max(3.6,6.0-.2*g.level)
+        g.snd("spawn",e.x,e.y,.7)
 
 
 class FuelObj(Obj):
+    """Push a leaking fuel tank to an allied ship, hook it up, and guard the ship while it fills."""
     kind = "fuel"
+    R = 26                      # tank radius
+    CELL = 40                   # route-finding grid
+    HOOK = 1.5
+    FILL_RATE = 100 / 30.0      # an empty ship takes 30 seconds
+    LAUNCH = 3.5
 
     def __init__(self, g, x, y):
         super().__init__(g, x, y)
-        a = random.uniform(0, TAU)
-        d = random.uniform(700, 950)
-        dx = max(200, min(g.W - 200, x + math.cos(a) * d))
-        dy = max(400, min(g.H - 900, y + math.sin(a) * d))
-        self.depot = g.free_point(dx, dy, 50)
-        self.startup=None
-        self.carrier = None
-        g.make_pack(x, y, 2 + g.level // 3, 300, near=(x, y), spread=140)
-        g.make_pack(self.depot[0], self.depot[1], 2 + g.level // 3, 300, near=self.depot, spread=140)
+        self.pad = g.free_point(x, y, self.R + 20)
+        self.x, self.y = self.pad
+        self.depot, self.route = self.find_dock()
+        self.length = sum(math.dist(a, b) for a, b in zip(self.route, self.route[1:]))
+        self.phase = "ready"    # ready, push, dry, hookup, filling, broken, launch
+        self.fuel = 100.0
+        self.fill = self.hook = self.clock = 0.0
+        self.hull = 100.0
+        self.vx = self.vy = 0.0
+        self.heading = math.atan2(self.route[1][1] - self.y, self.route[1][0] - self.x)
+        self.aim = self.heading  # which way it was last shoved
+        self.puddles = []       # [x, y, seconds left burning or None, has spread]
+        self.drip = self.wave = 0.0
+        self.step = 1           # next point of the route
+        self.pushing = 0
+        g.make_pack(self.x, self.y, 2 + g.level // 3, 300, near=self.pad, spread=170)
+        g.make_pack(self.depot[0], self.depot[1], 2 + g.level // 3, 300, near=self.depot, spread=170)
+
+    # ---- route ----------------------------------------------------------------------------------------------
+    def clear(self, x, y, r):
+        g = self.g
+        if not (70 < x < g.W - 70 and 70 < y < g.H - 70) or g.in_rock(x, y, r):
+            return False
+        return not any(abs(x - a) < 120 + r and abs(y - b) < 277 + r for a, b in g.gorges)
+
+    def path(self, a, b):
+        """Breadth-first route from a to b that the tank fits through, or None."""
+        c = self.CELL
+        start, goal = (int(a[0]) // c, int(a[1]) // c), (int(b[0]) // c, int(b[1]) // c)
+        came, queue = {start: None}, [start]
+        for u in queue:
+            if u == goal:
+                out = []
+                while u:
+                    out.append((u[0] * c + c / 2, u[1] * c + c / 2))
+                    u = came[u]
+                out = out[::-1]
+                return [tuple(a)] + out[1:-1] + [tuple(b)]
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+                v = (u[0] + dx, u[1] + dy)
+                if v not in came and self.clear(v[0] * c + c / 2, v[1] * c + c / 2, self.R + 4):
+                    came[v] = u
+                    queue.append(v)
+        return None
+
+    def find_dock(self):
+        g, (x, y) = self.g, self.pad
+        for attempt in range(160):
+            a = g.rng.uniform(0, TAU)
+            d = g.rng.uniform(1000, 1300) if attempt < 100 else g.rng.uniform(600, 1100)
+            u = max(220, min(g.W - 220, x + math.cos(a) * d))
+            v = max(300, min(g.H - 300, y + math.sin(a) * d))
+            if math.hypot(u - x, v - y) < (900 if attempt < 100 else 550) or not self.clear(u, v, 70):
+                continue
+            route = self.path((x, y), (u, v))
+            if route and sum(math.dist(p, q) for p, q in zip(route, route[1:])) < 1900:
+                return (u, v), route
+        far = g.free_point(x, y - 800 if y > g.H / 2 else y + 800, 70)
+        return far, [(x, y), far]
+
+    # ---- objective interface ------------------------------------------------------------------------------
+    @property
+    def use_r(self):
+        return 74
+
+    def usable(self):
+        return not self.done and self.phase in ("hookup", "broken")
+
+    def interact(self, p, held, pressed, dt):
+        if not (held and self.usable()):
+            return
+        self.hook += dt + 0.0001
+        self.hooking = True
+        if self.hook >= self.HOOK:
+            if self.phase == "hookup":
+                self.g.banner("PUMPING! GUARD THE SHIP", 3)
+            else:
+                self.g.banner("SHIP PATCHED - PUMPING AGAIN", 2.5)
+            self.g.sfx("success", 1)
+            self.phase, self.hook, self.hull, self.wave = "filling", 0.0, 100.0, 1.2
 
     def points(self):
         if self.done:
             return []
-        return [self.depot] if self.carrier or self.startup is not None else [(self.x, self.y)]
+        if self.phase in ("ready", "dry"):
+            return [(self.x, self.y)]
+        if self.phase == "push":
+            near = any(math.hypot(p.x - self.x, p.y - self.y) < 320 for p in self.g.alive_players())
+            return [self.depot] if near else [(self.x, self.y)]
+        return [(self.x, self.y)] if self.phase in ("hookup", "broken") else [self.depot]
 
-    def drop(self):
-        if self.carrier:
-            self.carrier.carry = None
-        self.carrier = None
+    def status(self):
+        if self.done:
+            return "DONE"
+        return {"ready": "FIND IT", "push": "FUEL %d%%" % math.ceil(self.fuel), "dry": "RAN DRY",
+                "hookup": "HOOK UP", "filling": "FILL %d%%" % self.fill, "broken": "REPAIR",
+                "launch": "LAUNCH"}[self.phase]
 
     def update(self, dt):
         if self.done:
             return
         g = self.g
-        if self.startup is not None:
-            if any(math.dist(self.depot,(p.x,p.y))<170 for p in g.alive_players()):
-                self.startup+=dt
-            if self.startup>=12:
+        self.burn(dt)
+        if not getattr(self, "hooking", False):
+            self.hook = max(0.0, self.hook - dt * 2)
+        self.hooking = False
+        if self.phase in ("ready", "push"):
+            self.roll(dt)
+        elif self.phase == "dry":
+            self.clock -= dt
+            if self.clock <= 0:
+                self.phase, self.fuel = "ready", 100.0
+                self.x, self.y = self.pad
+                self.vx = self.vy = 0.0
+                self.step = 1
+                g.banner("A FRESH TANK IS ON THE PAD", 2.5)
+                g.sfx("pickup", 1)
+        elif self.phase == "filling":
+            self.pump(dt)
+        elif self.phase == "launch":
+            self.clock += dt
+            if self.clock >= self.LAUNCH:
                 self.finish()
-            return
-        if self.carrier is None:
-            for p in g.players:
-                if p.alive and not p.cpu and p.carry is None and math.hypot(p.x - self.x, p.y - self.y) < 34:
-                    self.carrier = p
-                    p.carry = self
-                    g.sfx("pickup", 1)
-                    g.banner("GOT THE FUEL! TAKE IT TO THE DEPOT", 2.5)
-                    break
-        else:
-            c = self.carrier
-            if not c.alive:
-                self.drop()
                 return
-            self.x, self.y = c.x, c.y
-            if math.hypot(c.x - self.depot[0], c.y - self.depot[1]) < 55:
-                c.carry = None
-                self.carrier = None
-                self.startup=0
-                self.x,self.y=self.depot
-                g.banner("FUEL CONNECTED - DEFEND THE LAUNCH")
-                g.spawn_wave(*self.depot,5,225,330)
+        self.shove()
 
-    def status(self):
-        if self.startup is not None and not self.done:return "DEFEND %ds"%math.ceil(12-self.startup)
-        return "DONE" if self.done else ("CARRYING" if self.carrier else "FIND IT")
+    # ---- the push -----------------------------------------------------------------------------------------
+    def pushers(self):
+        out = []
+        for p in self.g.alive_players():
+            dx, dy = self.x - p.x, self.y - p.y
+            d, v = math.hypot(dx, dy), math.hypot(p.vx, p.vy)
+            if d < self.R + 20 and v > 30 and (p.vx * dx + p.vy * dy) / (v * d or 1) > 0.35:
+                out.append((p.vx / v, p.vy / v))
+        return out
+
+    def in_the_way(self, ux, uy):
+        n = 0
+        for e in self.g.enemies:
+            dx, dy = e.x - self.x, e.y - self.y
+            d = math.hypot(dx, dy)
+            if not e.dead and d < self.R + e.r + 8 and (dx * ux + dy * uy) / (d or 1) > 0.4:
+                n += 1
+        return n
+
+    def advance_step(self):
+        """Keep track of the next point on the route, for the guide arrows and the blockers."""
+        near = min(range(len(self.route)), key=lambda i: math.dist(self.route[i], (self.x, self.y)))
+        self.step = min(len(self.route) - 1, near + 1)
+
+    def roll(self, dt):
+        g = self.g
+        dirs = self.pushers()
+        self.pushing = len(dirs)
+        tx = ty = 0.0
+        if dirs:
+            ux, uy = sum(d[0] for d in dirs), sum(d[1] for d in dirs)
+            m = math.hypot(ux, uy)
+            if m > 0.3:
+                ux, uy = ux / m, uy / m
+                speed = 135 if len(dirs) > 1 else 95
+                self.aim = math.atan2(uy, ux)
+                blocked = self.in_the_way(ux, uy)
+                speed *= 1.0 if not blocked else 0.45 if blocked == 1 else 0.1
+                tx, ty = ux * speed, uy * speed
+                if self.phase == "ready":
+                    self.phase, self.wave = "push", 2.5
+                    g.banner("IT'S LEAKING! GET IT TO THE SHIP", 3)
+                    g.sfx("alarm", 1)
+        k = min(1.0, 6 * dt)
+        self.vx += (tx - self.vx) * k
+        self.vy += (ty - self.vy) * k
+        old = self.x, self.y
+        x, y = g.push_rocks(self.x + self.vx * dt, self.y + self.vy * dt, self.R)
+        x, y = max(70, min(g.W - 70, x)), max(70, min(g.H - 70, y))
+        if any(abs(x - a) < 120 + self.R and abs(y - b) < 277 + self.R for a, b in g.gorges) or (
+                g.sky_gaps and frontier.void(g, x, y)):
+            x, y = old
+            self.vx = self.vy = 0.0
+        moved = math.dist(old, (x, y))
+        self.x, self.y = x, y
+        if moved > 0.5:
+            self.heading = math.atan2(y - old[1], x - old[0])
+        if self.phase != "push":
+            return
+        self.advance_step()
+        duo = len(g.alive_players()) > 1
+        # enough fuel for about twice the pushing time the route needs
+        self.fuel -= 100.0 / (self.length / 95.0 * (1.9 if duo else 2.0)) * dt
+        self.drip += moved + 6 * dt
+        if self.drip >= 20:
+            self.drip = 0.0
+            back = self.R - 4
+            self.puddles.append([self.x - math.cos(self.heading) * back, self.y - math.sin(self.heading) * back, None, False])
+            del self.puddles[:-160]
+        if math.dist(self.depot, (self.x, self.y)) < 105:
+            self.phase = "hookup"
+            self.vx = self.vy = 0.0
+            g.banner("MADE IT! HOLD ACTION AT THE TANK TO HOOK UP", 3.5)
+            g.sfx("success", 1)
+            g.spawn_wave(*self.depot, 3 + g.level // 3, 300, 420)
+        elif self.fuel <= 0:
+            self.fuel = 0.0
+            self.phase, self.clock = "dry", 2.5
+            self.vx = self.vy = 0.0
+            g.banner("RAN DRY! BACK TO THE PAD", 3)
+            g.sfx("death", 1)
+        else:
+            self.wave -= dt
+            if self.wave <= 0:
+                self.wave = 4.5 if duo else 5.5
+                self.send_blockers(duo)
+
+    def send_blockers(self, duo):
+        g = self.g
+        if len(self.raiders()) >= (5 if duo else 3):
+            return
+        ahead, far = self.route[-1], 0.0
+        for a, b in zip(self.route[self.step - 1:], self.route[self.step:]):
+            far += math.dist(a, b)
+            if far > 270:
+                ahead = b
+                break
+        for _ in range(3 if duo else 2):
+            x, y = g.free_point(ahead[0] + g.rng.uniform(-90, 90), ahead[1] + g.rng.uniform(-90, 90), 10)
+            g.add_enemy("crawler", x, y, None).chew = (self, 0, g.rng.uniform(-0.6, 0.6))
+        g.spawn_wave(self.x, self.y, 1 + g.level // 3, 380, 470)
+
+    def shove(self):
+        """The tank is solid to troopers and bugs."""
+        solid = [p for p in self.g.alive_players()]
+        solid += [e for e in self.g.enemies if not e.dead and ENEMY[e.kind]["spd"] > 0 and e.r < self.R]
+        for q in solid:
+            dx, dy = q.x - self.x, q.y - self.y
+            d = math.hypot(dx, dy)
+            gap = self.R + (10 if q in self.g.players else q.r)
+            if 0.01 < d < gap:
+                q.x, q.y = self.x + dx / d * gap, self.y + dy / d * gap
+
+    # ---- bugs that go for the tank or the ship (see Game.upd_enemies) ----------------------------------------
+    def wants(self, line):
+        return not self.done and self.phase in ("ready", "push", "filling")
+
+    def bite_spot(self, line, u):
+        if self.phase == "filling":
+            a = u * 5.2
+            return self.depot[0] + math.cos(a) * 52, self.depot[1] - 30 + math.sin(a) * 40
+        a = self.aim + u * 0.6          # get in front of wherever it's being shoved
+        return self.x + math.cos(a) * (self.R + 9), self.y + math.sin(a) * (self.R + 9)
+
+    def bite(self, line, dt):
+        if self.phase != "filling":
+            return                      # blockers only get in the way
+        self.hull -= 6.0 * dt
+        if self.hull <= 0:
+            self.hull = 0.0
+            self.phase = "broken"
+            self.g.banner("SHIP DAMAGED! HOLD ACTION AT THE TANK", 3.5)
+            self.g.sfx("alarm", 1)
+
+    def raiders(self):
+        return [e for e in self.g.enemies if not e.dead and getattr(e, "chew", None) and e.chew[0] is self]
+
+    def pump(self, dt):
+        g = self.g
+        duo = len(g.alive_players()) > 1
+        if self.fill <= 0:
+            self.fill = self.fuel                       # whatever survived the trip is already aboard
+        rate = min(self.FILL_RATE, max(1.0, 100 - self.fuel) / 6.0)
+        self.fill = min(100.0, self.fill + rate * dt)
+        if self.fill >= 100:
+            self.phase, self.clock = "launch", 0.0
+            g.banner("FULL! SHE'S TAKING OFF", 3)
+            g.sfx("launch", 1)
+            g.explode(self.depot[0], self.depot[1] - 20, 300, 220, safe=True)
+            return
+        self.wave -= dt
+        if self.wave <= 0:
+            self.wave = 3.2 if duo else 4.0
+            a = g.rng.uniform(0, TAU)
+            for _ in range(min(3 if duo else 2, (7 if duo else 4) - len(self.raiders()))):
+                d = g.rng.uniform(320, 400)
+                x, y = g.free_point(self.depot[0] + math.cos(a) * d + g.rng.uniform(-40, 40),
+                                    self.depot[1] + math.sin(a) * d + g.rng.uniform(-40, 40), 10)
+                g.add_enemy("crawler", x, y, None).chew = (self, 0, g.rng.uniform(-0.6, 0.6))
+
+    # ---- the fuel trail: shoot it to set it alight -----------------------------------------------------------
+    def burn(self, dt):
+        if not self.puddles:
+            return
+        g = self.g
+        safe = 70 if self.phase in ("ready", "push", "hookup", "filling", "broken") else 0
+        shots = [b for b in g.bullets if not b.enemy]
+        for q in self.puddles:
+            if q[2] is None:
+                if shots and math.hypot(q[0] - self.x, q[1] - self.y) > safe and any(
+                        abs(b.x - q[0]) < 16 and abs(b.y - q[1]) < 16 for b in shots):
+                    q[2] = 3.0
+                    g.snd("boom", q[0], q[1], 0.4)
+                continue
+            q[2] -= dt
+            if not q[3] and q[2] < 2.93:
+                q[3] = True
+                for o in self.puddles:
+                    if (o[2] is None and math.hypot(o[0] - q[0], o[1] - q[1]) < 34
+                            and math.hypot(o[0] - self.x, o[1] - self.y) > safe):
+                        o[2] = 3.0
+        hot = [q for q in self.puddles if q[2] is not None and q[2] > 0]
+        if hot:
+            for e in list(g.enemies):
+                if e.dead or getattr(e, "scorched", 0) > g.t:
+                    continue
+                if any(math.hypot(e.x - q[0], e.y - q[1]) < e.r + 14 for q in hot):
+                    e.scorched = g.t + 0.4
+                    g.dmg_enemy(e, 16, -1)
+        self.puddles = [q for q in self.puddles if q[2] is None or q[2] > 0]
+
+
+class Cable:
+    """A live cable from the generator to one trooper's hands."""
+    kind = "cable"
+    SEGS, SEG = 24, 14.0
+
+    def __init__(self, obj, p):
+        self.obj, self.p = obj, p
+        self.nodes = [[obj.x, obj.y] for _ in range(self.SEGS + 1)]
+        self.integrity = 100.0
+
+    def drop(self, wait=1.0):
+        if self.p.carry is self:
+            self.p.carry = None
+        self.obj.cables.pop(self.p.i, None)
+        self.obj.wait[self.p.i] = wait
+
+    def reel(self, dt):
+        """The generator keeps light tension on the line, so it sweeps as the trooper runs."""
+        n, k = self.nodes, min(1.0, 7 * dt)
+        n[0] = [self.obj.x, self.obj.y]
+        n[-1] = [self.p.x, self.p.y]
+        for i in range(1, self.SEGS):
+            n[i][0] += ((n[i-1][0] + n[i+1][0]) / 2 - n[i][0]) * k
+            n[i][1] += ((n[i-1][1] + n[i+1][1]) / 2 - n[i][1]) * k
+        for order, step in ((range(self.SEGS - 1, 0, -1), 1), (range(1, self.SEGS), -1)):
+            for i in order:
+                a, b = n[i], n[i + step]
+                d = math.hypot(a[0] - b[0], a[1] - b[1])
+                if d > self.SEG:
+                    a[0] = b[0] + (a[0] - b[0]) * self.SEG / d
+                    a[1] = b[1] + (a[1] - b[1]) * self.SEG / d
+
+    def touching(self, x, y, r):
+        """The closest point of the cable within r of (x, y), or None."""
+        for (ax, ay), (bx, by) in zip(self.nodes, self.nodes[1:]):
+            dx, dy = bx - ax, by - ay
+            u = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy or 1.0)))
+            px, py = ax + dx * u, ay + dy * u
+            if math.hypot(x - px, y - py) < r:
+                return px, py
+        return None
 
 
 class PowerObj(Obj):
+    """Live Wire: drag electrified cables from the generator out to three tesla pylons."""
     kind = "power"
+    REACH = Cable.SEGS * Cable.SEG
+    SURGE = 1.4
+    CHARGE = 20.0               # seconds with all three lines up
 
     def __init__(self, g, x, y):
         super().__init__(g, x, y)
-        self.center=(x,y)
-        self.pads = [g.free_point(x - 85, y, 30), g.free_point(x + 85, y, 30)]
+        self.center = (x, y)
+        turn = g.rng.uniform(0, TAU / 3)
+        self.pylons = []
+        for i in range(3):
+            a = turn + i * TAU / 3
+            want = x + math.cos(a) * 225, y + math.sin(a) * 225
+            at = g.free_point(*want, 24)
+            self.pylons.append(at if math.hypot(at[0] - x, at[1] - y) < self.REACH - 30 else want)
+        self.linked = {}            # pylon index -> the player who plugged it in
+        self.cables = {}            # player index -> Cable
+        self.wait = {}
+        self.zap = [0.0, 0.0, 0.0]
+        self.bolts = []             # [x0, y0, x1, y1, seconds left]
         self.on = False
-        self.prog = 0.0
-        self.t = 2.0
-        self.occ = 0
-        self.need = 2
+        self.wave = 3.0
+        self.surge = None
+        self.charge = None          # seconds charged, once all three pylons have been plugged in
+        self.line = [100.0, 100.0, 100.0]
+        self.raid = 0.0
         g.make_pack(x, y, 2 + g.level // 2, 330, near=(x, y), spread=190)
+
+    def open_pylons(self):
+        return [i for i in range(3) if i not in self.linked]
+
+    def points(self):
+        if self.done:
+            return []
+        if self.cables:
+            return [self.pylons[i] for i in self.open_pylons()]
+        return [(self.x, self.y)]
+
+    def status(self):
+        if self.done:
+            return "DONE"
+        if self.charge is not None and self.surge is None:
+            return "%d%%" % (100 * self.charge / self.CHARGE) if len(self.linked) == 3 else "LINE CUT"
+        return "%d/3" % len(self.linked) if self.on else "READY"
 
     def update(self, dt):
         if self.done:
             return
         g = self.g
-        live = g.alive_players()
-        self.need = max(1, min(2, len(live)))
-        self.occ = sum(1 for pad in self.pads if any(math.hypot(p.x - pad[0], p.y - pad[1]) < 44 for p in live))
-        if self.occ > 0 and not self.on:
-            self.on = True
-            g.banner("HOLD BOTH PADS AT ONCE!" if self.need == 2 else "HOLD THE PAD!", 2.5)
-            g.sfx("beep", 1)
-        if not self.on:
-            return
-        if self.occ >= self.need:
-            self.prog += dt / 14.0
-            if self.prog >= 1.0:
-                self.prog = 1.0
+        self.bolts = [b[:4] + [b[4] - dt] for b in self.bolts if b[4] > dt]
+        if self.surge is not None:
+            self.surge -= dt
+            if self.surge <= 0:
                 self.finish()
-                return
-        else:
-            self.prog = max(0.0, self.prog - dt * 0.35)
-        if self.occ > 0:
-            self.t -= dt
-            if self.t <= 0:
-                self.t = max(3.6, 5.6 - 0.15 * g.level)
-                g.spawn_wave(self.x, self.y, 2 + g.level // 2 + (1 if self.occ >= self.need else 0), 400, 500)
+            return
+        self.wait = {i: t - dt for i, t in self.wait.items() if t > dt}
+        for p in g.players:
+            if (p.alive and not p.cpu and p.carry is None and p.i not in self.wait
+                    and len(self.cables) < len(self.open_pylons())
+                    and math.hypot(p.x - self.x, p.y - self.y) < 40):
+                self.cables[p.i] = p.carry = Cable(self, p)
+                g.sfx("pickup", 1)
+                if not self.on:
+                    self.on = True
+                    g.banner("LIVE CABLE! DRAG IT TO A PYLON", 3)
+        for cable in list(self.cables.values()):
+            self.run_cable(cable, dt)
+        if self.cables:
+            self.wave -= dt
+            if self.wave <= 0:
+                self.wave = max(4.0, 6.5 - 0.2 * g.level)
+                g.spawn_wave(self.x, self.y, 2 + g.level // 2, 380, 470)
+        for i, pi in self.linked.items():
+            self.tesla(i, pi, dt)
+        if self.charge is None and len(self.linked) == 3:
+            self.charge = 0.0
+            self.raid = 1.5
+            g.banner("CHARGING! GUARD THE LINES", 3)
+            g.sfx("alarm", 1)
+        if self.charge is None:
+            return
+        self.send_raiders(dt)
+        if len(self.linked) == 3:
+            self.charge = min(self.CHARGE, self.charge + dt)
+            if self.charge >= self.CHARGE:
+                self.surge = self.SURGE
+                g.banner("POWER SURGE!", 2.5)
+                g.explode(self.x, self.y, 520, 320, safe=True)
 
-    def status(self):
-        return "DONE" if self.done else ("%d%%" % int(self.prog * 100) if self.on else "READY")
+    def raiders(self):
+        return [e for e in self.g.enemies if not e.dead and getattr(e, "chew", None) and e.chew[0] is self]
+
+    def wants(self, line):
+        return not self.done and self.surge is None and line in self.linked
+
+    def send_raiders(self, dt):
+        """Crawlers that go for the plugged-in lines instead of the troopers."""
+        self.raid -= dt
+        if self.raid > 0 or not self.linked:
+            return
+        g = self.g
+        duo = len(g.alive_players()) > 1
+        self.raid = 3.0 if duo else 3.8
+        room = (7 if duo else 4) - len(self.raiders())
+        i = min(self.linked, key=lambda k: (self.line[k], g.rng.random()))    # gang up on the weakest
+        px, py = self.pylons[i]
+        aim = math.atan2(py - self.y, px - self.x) + g.rng.choice((-1, 1)) * g.rng.uniform(0.75, 1.05)
+        for _ in range(min(room, 3 if duo else 2)):
+            far = g.rng.uniform(330, 390)
+            x, y = g.free_point(self.x + math.cos(aim) * far + g.rng.uniform(-30, 30),
+                                self.y + math.sin(aim) * far + g.rng.uniform(-30, 30), 10)
+            e = g.add_enemy("crawler", x, y, None)
+            # they bite near the generator end, mostly out of the tesla coil's reach
+            e.chew = (self, i, g.rng.uniform(0.15, 0.27))
+
+    def bite_spot(self, i, u):
+        px, py = self.pylons[i]
+        return self.x + (px - self.x) * u, self.y + (py - self.y) * u
+
+    def bite(self, i, dt):
+        g = self.g
+        self.line[i] -= 12.0 * dt
+        if self.line[i] > 0:
+            return
+        x, y = self.bite_spot(i, 0.22)
+        del self.linked[i]
+        for _ in range(5):
+            self.bolts.append([x, y, x + g.rng.uniform(-50, 50), y + g.rng.uniform(-50, 50), 0.35])
+        g.popup("LINE CUT!", x, y - 24, (255, 110, 80))
+        g.banner("LINE CUT! RUN A NEW CABLE", 3)
+        g.sfx("alarm", 1)
+
+    def run_cable(self, cable, dt):
+        g, p = self.g, cable.p
+        if not p.alive or p.carry is not cable:
+            cable.drop()
+            return
+        if math.hypot(p.x - self.x, p.y - self.y) > self.REACH + 18:
+            g.popup("CABLE PULLED LOOSE", p.x, p.y - 26, (255, 190, 90))
+            cable.drop()
+            return
+        cable.reel(dt)
+        for i in self.open_pylons():
+            px, py = self.pylons[i]
+            if math.hypot(p.x - px, p.y - py) < 34:
+                self.linked[i] = p.i
+                self.line[i] = 100.0
+                cable.drop(0.5)
+                g.sfx("success", 1)
+                g.popup("PYLON ONLINE", px, py - 70, (150, 240, 255))
+                if self.charge is not None:
+                    g.banner("LINE RESTORED - GUARD IT", 2.5)
+                elif len(self.linked) < 3:
+                    g.banner("PYLON %d OF 3 ONLINE" % len(self.linked), 2.5)
+                    g.spawn_wave(px, py, 2 + g.level // 2, 260, 360)
+                return
+        bitten = False
+        for e in list(g.enemies):
+            if e.dead or getattr(e, "zapped", 0) > g.t:
+                continue
+            hit = cable.touching(e.x, e.y, e.r + 7)
+            if hit is None:
+                continue
+            bitten = True
+            big = e.mhp >= 60
+            e.zapped = g.t + (0.6 if big else 0.35)
+            cable.integrity -= 10 if big else 4
+            self.bolts.append([hit[0], hit[1], e.x, e.y, 0.12])
+            g.dmg_enemy(e, 18, p.i, kb=(e.x - hit[0], e.y - hit[1], 230))
+        if cable.integrity <= 0:
+            g.popup("CABLE CHEWED THROUGH!", p.x, p.y - 26, (255, 110, 80))
+            g.sfx("death", 0.5)
+            for a, b in zip(cable.nodes[::3], cable.nodes[3::3]):
+                self.bolts.append([a[0], a[1], b[0], b[1], 0.3])
+            cable.drop(2.0)
+        elif not bitten:
+            cable.integrity = min(100.0, cable.integrity + 7 * dt)
+
+    def tesla(self, i, pi, dt):
+        self.zap[i] -= dt
+        if self.zap[i] > 0:
+            return
+        g, (x, y) = self.g, self.pylons[i]
+        near = [e for e in g.enemies if not e.dead and math.hypot(e.x - x, e.y - y) < 150 + e.r]
+        if near:
+            e = min(near, key=lambda e: math.hypot(e.x - x, e.y - y))
+            self.zap[i] = 0.9
+            self.bolts.append([x, y - 46, e.x, e.y, 0.16])
+            g.dmg_enemy(e, 30, pi)
 
 
 # ---- pop-up puzzle terminals: the player is locked at the terminal (partner must cover them) -----------------
@@ -1226,6 +1854,18 @@ for key in campaign.MISSIONS:
 OBJ_CLASS["core"] = CoreObj
 for key in operations.MISSIONS:
     OBJ_CLASS[key] = partial(operations.Operation,kind=key)
+OBJ_CLASS["pipeline"] = flow.FlowRace
+OBJ_CLASS["rover"] = rover.Rover
+OBJ_CLASS["artillery"] = cannon.Cannon
+OBJ_CLASS["drill"] = deep_drill.Drill
+OBJ_CLASS["dishes"] = satlock.SatelliteLock
+OBJ_CLASS["temple"] = tomb.Temple
+OBJ_CLASS["reactor"] = meltdown.Reactor
+OBJ_CLASS["charges"] = arming.Charges
+OBJ_CLASS["scientists"] = research.Research
+OBJ_CLASS["train"] = train_chase.TrainJob
+OBJ_CLASS["titan"] = titan.Titan
+OBJ_CLASS["portal"] = nightgate.NightGate
 for key in HUNTS:
     OBJ_CLASS[key] = partial(HuntObj,kind=key)
 
@@ -1384,6 +2024,7 @@ class Game:
         self.spm = 1 + 0.02 * min(L - 1, 10)
         self.weather = Weather(self.theme,self.seed)
         self.enemies, self.bullets, self.parts, self.splats, self.pickups, self.popups = [], [], [], [], [], []
+        self.cine = None                        # a cutscene that holds the game while it plays
         self.nades, self.booms, self.packs = [], [], []
         self.rocks = {}
         self.rock_list = []
@@ -1449,6 +2090,7 @@ class Game:
             p.respawn = 0
             p.hack = None
             p.carry = None
+            p.ride = None
             p.grenades = max(p.grenades, 2)
             if p.weapon != "blaster" and p.ammo <= 0:
                 p.weapon = "blaster"
@@ -1613,6 +2255,9 @@ class Game:
                 out.append("crawler")
         return out
 
+    def make_bullet(self, x, y, vx, vy, dmg, life, pi):
+        return Bullet(x, y, vx, vy, dmg, life, False, 1, 0, (255, 214, 120), pi, "blaster", 5)
+
     def add_enemy(self, kind, x, y, pack, hp_mult_extra=1.0):
         e = Enemy(kind, x, y, self.hpm * hp_mult_extra, self.spm, pack)
         if kind in biosphere.SPEC:biosphere.prepare(self,e)
@@ -1698,7 +2343,7 @@ class Game:
             return
         e.dead = True
         key=biosphere.identify(e)
-        if key!="splitter" and (key in biosphere.CHIEFS or by in range(len(self.players))):
+        if key not in ("splitter","pod","seed","barrier") and (key in biosphere.CHIEFS or by in range(len(self.players))):
             biosphere.tally(self,key)
         biosphere.death(self,e)
         d = ENEMY[e.kind]
@@ -1819,8 +2464,13 @@ class Game:
         if e.kind in biosphere.SPEC:
             dmg=biosphere.hit(self,e,dmg,pi)
             if dmg<=0:return
-        elif pi in range(len(self.players)):
+        elif pi in range(len(self.players)) and e.kind not in ("pod","seed","barrier"):
             biosphere.discover(self,biosphere.identify(e))
+        if getattr(e,"shielded",False):
+            if 0<=pi<len(self.players) and getattr(e,"block_notice",0)<=self.t:
+                self.popup("SHIELDED - POP THE PODS",e.x,e.y-96,(150,240,255))
+                e.block_notice = self.t+1.5
+            return
         if getattr(e,"specimen",False):
             if e.hp<=e.mhp*.3:
                 return
@@ -1842,7 +2492,7 @@ class Game:
         e.hurt = 0.09
         if e.pack and not e.pack.trig:
             e.pack.trig = True
-        if kb and e.kind not in ("heart","organ","egg","root"):
+        if kb and e.kind not in ("heart","organ","egg","root","barrier"):
             d = math.hypot(kb[0], kb[1]) or 1.0
             m = 1.0 if e.kind in ("crawler", "spitter", "bomber") else 0.15
             e.kx += kb[0] / d * kb[2] * m
@@ -1899,6 +2549,9 @@ class Game:
         self.run_time += dt
         if self.dive:
             self.dive.tick(dt,inputs)
+            return
+        if self.cine:
+            self.cine.tick(dt,inputs)
             return
         for s in range(2):
             if self.shake[s] > 0:
@@ -1982,6 +2635,9 @@ class Game:
         p.since_hit += dt
         if p.n("regen") and p.since_hit > 2.5 and p.hp < p.mhp:
             p.hp = min(p.mhp, p.hp + p.n("regen") * dt)
+        if p.ride is not None:                  # manning a cannon: it takes the controls
+            p.ride.ride(p, inp, dt)
+            return
         mx, my = inp.get("mx", 0.0), inp.get("my", 0.0)
         h0 = p.hack
         if h0 is not None and h0.freeze:
@@ -1992,7 +2648,9 @@ class Game:
         if n > 1:
             mx, my = mx / n, my / n
         fx, fy = inp.get("fx", 0), inp.get("fy", 0)
-        spd = 168.0 * (1 + 0.08 * p.n("speed")) * (0.9 if (fx or fy) else 1.0) * (0.85 if p.carry else 1.0)
+        if getattr(p.carry, "heavy", False):
+            fx = fy = 0                         # both hands full
+        spd = 168.0 * (1 + 0.08 * p.n("speed")) * (0.9 if (fx or fy) else 1.0) * (getattr(p.carry, "slow", 0.85) if p.carry else 1.0)
         if ecology.wading(self,p) and not p.n("fins"):
             spd *= .42 if ecology.flood_active(self) else .55
         old_position = p.x,p.y
@@ -2064,6 +2722,10 @@ class Game:
                     p.release_action = True
                 return
             mate.revive = 0.0
+        if pressed and getattr(p.carry, "heavy", False) and tgt != "ex":
+            p.carry.drop()                      # set the load down
+            p.release_action = True
+            return
         if tgt == "ex":
             if held and not p.cpu:
                 self.call_requested = True
@@ -2101,7 +2763,10 @@ class Game:
             if self.secrets.waiting and o is self.secrets.target:continue
             if o.done or not o.usable():
                 continue
-            if isinstance(o,operations.Operation):
+            if isinstance(o,RescueObj):
+                if p.cpu:continue
+                d=min(math.dist((p.x,p.y),pt) for pt in o.points())
+            elif isinstance(o,operations.Operation):
                 if p.cpu:
                     continue
                 d = min(math.dist((p.x,p.y),site) for site in o.targets())
@@ -2256,6 +2921,23 @@ class Game:
             else:
                 continue
             k = e.kind
+            if k in ("pod","seed","barrier"):
+                continue                                  # rooted: the tower objective runs them
+            chew = getattr(e, "chew", None)
+            if chew:                                      # an objective raider, unless a trooper gets in its way
+                obj, line, u = chew
+                if not obj.wants(line):
+                    e.chew = None
+                elif not any(math.hypot(p.x - e.x, p.y - e.y) < 60 for p in act):
+                    tx, ty = obj.bite_spot(line, u)
+                    d = math.hypot(tx - e.x, ty - e.y) or 1.0
+                    e.face = math.atan2(ty - e.y, tx - e.x)
+                    if d > e.r + 4:
+                        self.move_enemy(e, (tx - e.x) / d, (ty - e.y) / d, e.spd, dt, grid)
+                    else:
+                        self.move_enemy(e, 0, 0, 0, dt, grid)
+                        obj.bite(line, dt)
+                    continue
             if k not in biosphere.SPEC and any(math.hypot(p.x-e.x,p.y-e.y)<185 for p in act):
                 biosphere.discover(self,biosphere.identify(e))
             if k in ("organ","heart","egg","root"):
@@ -2409,7 +3091,7 @@ class Game:
         # nearby enemies (awake)
         foes = []
         for e in self.enemies:
-            if getattr(e,"specimen",False) and e.hp<=.3*e.mhp:
+            if getattr(e,"specimen",False) and e.hp<=.3*e.mhp or getattr(e,"shielded",False):
                 continue
             if e.dead or abs(e.x - p.x) > 520 or abs(e.y - p.y) > 520:
                 continue
@@ -2452,14 +3134,13 @@ class Game:
             for o in self.objs:
                 if o.done or lead is None:
                     continue
-                if o.kind == "power":
-                    cx, cy = o.x, o.y
-                    if math.hypot(lead.x - cx, lead.y - cy) < 380:
-                        on = [k for k, pd in enumerate(o.pads) if math.hypot(lead.x - pd[0], lead.y - pd[1]) < 46]
-                        k = (1 - on[0]) if on else (1 if lead.x < cx else 0)
-                        goal = o.pads[k]
+                if o.kind == "fuel" and o.phase == "push":
+                    if math.hypot(lead.x - o.x, lead.y - o.y) < 90:      # put a shoulder into it too
+                        ux, uy = math.cos(o.heading), math.sin(o.heading)
+                        side = 20 if (p.x - o.x) * -uy + (p.y - o.y) * ux > 0 else -20
+                        goal = (o.x - ux * 34 - uy * side, o.y - uy * 34 + ux * side)
                         task = True
-                        hold = math.hypot(p.x - goal[0], p.y - goal[1]) < 30
+                        hold = False
                         break
                 elif o.kind == "upload" and o.on:
                     if math.hypot(lead.x - o.x, lead.y - o.y) < 600:
@@ -2467,7 +3148,7 @@ class Game:
                         task = True
                         hold = math.hypot(p.x - o.x, p.y - o.y) < 110
                         break
-                elif o.kind in ("rescue", "upload") and o.usable() and math.hypot(lead.x - o.x, lead.y - o.y) < 260:
+                elif o.kind=="upload" and o.usable() and math.hypot(lead.x - o.x, lead.y - o.y) < 260:
                     calm = not foes or foes[0][0] > 190
                     if calm:
                         goal = (o.x, o.y)
@@ -2569,6 +3250,9 @@ class Game:
         tp, d = self.nearest(e.x, e.y)
         if tp is None or d > 470:
             return
+        if getattr(e,"frenzy",False):
+            self.tower_frenzy(e,tp,dt)
+            return
         lead = d / 250.0
         ang = math.atan2(tp.y + tp.vy * lead - e.y, tp.x + tp.vx * lead - e.x)
         e.face = ang
@@ -2580,6 +3264,22 @@ class Game:
                 a = ang + off
                 self.bullets.append(Bullet(e.x, e.y, math.cos(a) * 250, math.sin(a) * 250, 11, 2.3, True, 0, 0, (150, 255, 90), -1, "acid", 5))
             self.snd("spit", e.x, e.y, 0.8)
+
+    def tower_frenzy(self,e,tp,dt):
+        """Rings of acid with one gap that walks round the tower: move with it."""
+        aim = math.atan2(tp.y-e.y,tp.x-e.x)
+        e.face = aim
+        e.cd -= dt
+        if e.cd>0:
+            return
+        e.cd = 1.35
+        e.gap = aim+1.1 if e.gap is None else e.gap+.55
+        for i in range(22):
+            a = TAU*i/22
+            if abs(math.atan2(math.sin(a-e.gap),math.cos(a-e.gap)))<.8:
+                continue
+            self.bullets.append(Bullet(e.x,e.y,math.cos(a)*165,math.sin(a)*165,11,3.0,True,0,0,(150,255,90),-1,"acid",5))
+        self.snd("spit",e.x,e.y,1.0)
 
     def upd_hunt(self,e,dt,grid):
         target,dist = self.nearest(e.x,e.y)
@@ -3121,6 +3821,11 @@ class Game:
             return f"BOARD NOW! LIFTOFF IN {self.boarding_seconds}s"
         left = [o for o in self.objs if not o.done]
         for o in left:
+            if o.kind=="rescue" and o.phase!="call":
+                if o.paused:return "RETURN TO THE DEFENSE ZONE"
+                return {"drop":"DEFEND THE DROP ZONE","collect":"COLLECT THE DECRYPTOR",
+                        "ready":"USE DECRYPTOR ON A LOCKED CELL","decrypt":"DEFEND THE ACTIVE LOCK",
+                        "evac":"DEFEND THE RESCUE SHUTTLE","board":"OFFICERS BOARDING"}[o.phase]
             if isinstance(o,expeditions.Expedition) and any(math.dist((p.x,p.y),pt)<400 for p in self.alive_players() for pt in o.points()):
                 return o.caption()
             if o.kind=="ancient" and not o.usable():
