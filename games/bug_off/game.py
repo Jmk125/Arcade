@@ -16,6 +16,8 @@ import deep_drill
 import satlock
 import tomb
 import meltdown
+import station
+import station_foes
 import arming
 import research
 import train_chase
@@ -94,6 +96,7 @@ ENEMY = {
 }
 
 ENEMY.update(biosphere.STATS)
+ENEMY.update(station_foes.STATS)      # station only: never in a wave
 
 OBJ_KINDS = ["rescue", "upload", "hack", "nests", "samples", "boss", "fuel", "power", "towers", "math", "memory", "maze", "slide"]
 OBJ_LABEL = {"rescue": "RESCUE", "upload": "UPLOAD", "hack": "HACK", "nests": "NESTS", "samples": "SAMPLES", "boss": "BOSS",
@@ -1999,6 +2002,9 @@ class Game:
                 for p in self.players]
 
     # ---- planet setup -----------------------------------------------------------------------------------
+    station_mode = False       # test flag: every planet is a fresh Cinder Station
+    plan = None                # debug menu choices: level, planet, missions, secret, god
+
     def next_planet(self):
         if self.level:biosphere.flush(self)
         L = self.level = self.level + 1
@@ -2010,6 +2016,8 @@ class Game:
             self.theme_rng.shuffle(self.theme_bag)
             if self.theme_bag[-1] is self.theme:
                 self.theme_bag[0],self.theme_bag[-1] = self.theme_bag[-1],self.theme_bag[0]
+        if self.plan and self.plan["planet"]:
+            self.theme = next((t for t in THEMES if t["name"] == self.plan["planet"]), self.theme)
         self.forecast = self.theme_bag[-1]
         left = [n for n in PLANET_NAMES if n not in self.used_names and n not in [v["name"] for v in self.history.values()]] or PLANET_NAMES
         self.pname = r.choice(left)
@@ -2035,6 +2043,7 @@ class Game:
         self.shake = [0.0, 0.0]
         self.dive = None
         self.objs = []
+        self.station = None
         self.summary = None
         self.msg_all_done = False
         self.mission_kills = 0
@@ -2043,8 +2052,9 @@ class Game:
         # layout
         self.start = (self.W / 2, self.H - 260)
         self.ex = (r.uniform(500, self.W - 500), r.uniform(320, self.H * 0.22))
-        pts = self.place_points(min(8, 1 + (L + 2) // 2), 600)
-        kinds = self.pick_kinds(len(pts))
+        wanted = self.plan["missions"] if self.plan else []
+        pts = self.place_points(len(wanted) or min(8, 1 + (L + 2) // 2), 600)
+        kinds = list(wanted[:len(pts)]) if wanted else self.pick_kinds(len(pts))
         self.exclude = [(self.start[0], self.start[1], 260), (self.ex[0], self.ex[1], 220)] + [(x, y, 360) for x, y in pts]
         self.gorges=[pt for k,pt in zip(kinds,pts) if k=="bridge"]
         # Reopen historic crossings where the new deployment leaves both banks free.
@@ -2104,6 +2114,10 @@ class Game:
         self.phase = "intro"
         self.intro_t = INTRO_DURATION
         self.secrets = anomalies.Director(self)
+        if self.plan and self.plan["secret"]:
+            self.secrets.force()
+        if self.station_mode:
+            station.install(self)
 
     def place_points(self, n, sep):
         pts = []
@@ -2207,6 +2221,7 @@ class Game:
             cnt += 1
 
     def in_rock(self, x, y, r=0,ground=True):
+        if self.station:return self.station.solid(x,y,r,ground)
         if ground and self.sky_gaps and frontier.void(self,x,y,r):return True
         cx, cy = int(x) >> 7, int(y) >> 7
         for gx in (cx - 1, cx, cx + 1):
@@ -2255,6 +2270,9 @@ class Game:
                 out.append("crawler")
         return out
 
+    def enemy_shot(self, x, y, vx, vy, dmg, life, col):
+        return Bullet(x, y, vx, vy, dmg, life, True, col=col, r=5)
+
     def make_bullet(self, x, y, vx, vy, dmg, life, pi):
         return Bullet(x, y, vx, vy, dmg, life, False, 1, 0, (255, 214, 120), pi, "blaster", 5)
 
@@ -2298,6 +2316,8 @@ class Game:
 
     # ---- waves ------------------------------------------------------------------------------------------------
     def spawn_wave(self, cx, cy, n, rmin, rmax, extraction=False):
+        if self.station:
+            return
         L = self.level
         alive_n = len(self.enemies)
         if alive_n > 120:
@@ -2343,7 +2363,7 @@ class Game:
             return
         e.dead = True
         key=biosphere.identify(e)
-        if key not in ("splitter","pod","seed","barrier") and (key in biosphere.CHIEFS or by in range(len(self.players))):
+        if key not in ("splitter","pod","seed","barrier",*station_foes.KINDS) and (key in biosphere.CHIEFS or by in range(len(self.players))):
             biosphere.tally(self,key)
         biosphere.death(self,e)
         d = ENEMY[e.kind]
@@ -2382,7 +2402,7 @@ class Game:
             self.banner({"queen":"BROOD MOTHER DOWN!","abyss":"ABYSSAL DOWN!","heart":"HEART DESTROYED!"}[e.kind],2.5)
             for _ in range(6):
                 self.drop(e.x + self.rng.uniform(-50, 50), e.y + self.rng.uniform(-50, 50), force=True)
-        elif self.rng.random() < (0.07 if e.kind == "crawler" else 0.22) * (1 + 0.4 * max(p.n("luck") for p in self.players)):
+        elif self.rng.random() < (0.07 if e.kind in ("crawler","cindermite") else 0.22) * (1 + 0.4 * max(p.n("luck") for p in self.players)):
             self.drop(e.x, e.y)
         elif e.kind == "nest":
             self.drop(e.x, e.y, force=True)
@@ -2397,6 +2417,8 @@ class Game:
 
     def hurt_player(self, p, dmg, kx=0.0, ky=0.0, boss_attack=False, hazard=False):
         if not p.alive or p.inv > 0 or p.pod > 0:
+            return
+        if self.plan and self.plan["god"]:
             return
         if self.salvage.timers["shield"] or (not self.dive and self.salvage.evade(self, p)):
             return
@@ -2461,7 +2483,11 @@ class Game:
     def dmg_enemy(self, e, dmg, pi=-1, kb=None):
         if e.dead or (e.kind in ("tendril","abyss") and e.t < .6):
             return
-        if e.kind in biosphere.SPEC:
+        if e.kind in station_foes.KINDS:
+            if getattr(e,"under",False):
+                return
+            dmg=station_foes.hit(self,e,dmg,kb)
+        elif e.kind in biosphere.SPEC:
             dmg=biosphere.hit(self,e,dmg,pi)
             if dmg<=0:return
         elif pi in range(len(self.players)) and e.kind not in ("pod","seed","barrier"):
@@ -2589,6 +2615,8 @@ class Game:
         self.upd_pickups(dt)
         self.salvage.collect(self)
         self.upd_extraction(dt)
+        if self.station:
+            self.station.update(dt)
         self.tick_fx(dt)
         self.enemies = [e for e in self.enemies if not e.dead]
         # A committed drop can save the squad even if the caller falls.
@@ -2755,6 +2783,10 @@ class Game:
             return "ex"
         if p.hack:
             return None
+        if self.station:
+            console = self.station.console_for(p)
+            if console:
+                return console
         best, bd = None, 1e9
         if self.vintage and self.vintage.usable() and not p.cpu:
             d=math.hypot(p.x-self.vintage.x,p.y-self.vintage.y)
@@ -2852,6 +2884,8 @@ class Game:
         self.sfx("throw", 0.8)
 
     def push_rocks(self, x, y, r):
+        if self.station:
+            return self.station.push(x, y, r)
         cx, cy = int(x) >> 7, int(y) >> 7
         for gx in (cx - 1, cx, cx + 1):
             for gy in (cy - 1, cy, cy + 1):
@@ -2921,6 +2955,9 @@ class Game:
             else:
                 continue
             k = e.kind
+            if k in station_foes.KINDS:
+                station_foes.update(self,e,dt,grid)
+                continue
             if k in ("pod","seed","barrier"):
                 continue                                  # rooted: the tower objective runs them
             chew = getattr(e, "chew", None)
@@ -3080,6 +3117,8 @@ class Game:
         inp = dict(mx=0.0, my=0.0, fx=0, fy=0, act=False, actp=False, fp=[], wpnp=False)
         if not p.alive or self.phase != "play":
             return inp
+        if self.station:
+            return self.station.ai_input(p, inp)
         st = p.ai
         humans = [q for q in self.players if q is not p and q.alive and not q.cpu]
         lead = min(humans, key=lambda q: (q.x - p.x) ** 2 + (q.y - p.y) ** 2) if humans else None
@@ -3490,7 +3529,7 @@ class Game:
                     for gx in (cx - 1, cx, cx + 1):
                         for gy in (cy - 1, cy, cy + 1):
                             for e in grid.get((gx, gy), ()):
-                                if e.dead or (e.kind in ("tendril","abyss") and e.t<.6):
+                                if e.dead or (e.kind in ("tendril","abyss") and e.t<.6) or getattr(e,"under",False):
                                     continue
                                 if (e.x - b.x) ** 2 + (e.y - b.y) ** 2 < (e.r + b.r) ** 2:
                                     if b.hit is not None and id(e) in b.hit:
@@ -3801,6 +3840,8 @@ class Game:
     # -- misc queries for the HUD/map ---
     def objective_points(self):
         out = []
+        if self.station:
+            return out          # no arrows through walls: explore
         for o in self.objs:
             points = [self.secrets.site] if self.secrets.waiting and o is self.secrets.target else o.points()
             for pt in points:
@@ -3808,6 +3849,8 @@ class Game:
         return out
 
     def hint(self):
+        if self.station:
+            return self.station.hint()
         if self.secrets.waiting:return "REGROUP AT THE OBJECTIVE"
         if self.hive and not self.hive.done and self.hive.phase!="sealed":
             return self.hive.hint()

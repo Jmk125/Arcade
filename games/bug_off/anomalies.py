@@ -76,6 +76,15 @@ class Director:
                     o.parts[1].r=round(o.parts[1].r*1.7)
                 break
 
+    def force(self):
+        """Debug menu: the first job that has a secret boss gets it."""
+        for o in self.g.objs:
+            if o.kind in MISSIONS:
+                self.target,self.key,self.roll = o,o.kind,1.0
+                if o.kind=="eggs":
+                    o.parts[1].r=round(o.parts[1].r*1.7)
+                return
+
     def finish(self,o):
         if o.kind not in MISSIONS:return False
         g = self.g

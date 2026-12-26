@@ -19,6 +19,7 @@ except ImportError:
 import game as G
 import troopers
 import title
+import debugmenu
 import fieldbook
 import drills
 import biosphere
@@ -439,6 +440,14 @@ class App:
                 self.archive_topic=(self.archive_topic+1)%len(drills.lab.CATEGORIES)
                 self.sfx("menu")
                 return
+        if ev.type == pygame.KEYDOWN and ev.key == pygame.K_F9:
+            if self.mode == "title":
+                self.station_test = True
+                self.sfx("select")
+                self.start_game()
+            elif self.mode == "play" and self.g.station:        # a new layout straight away
+                self.g.next_planet()
+            return
         if self.mode == "capture":
             return self.handle_capture(ev)
         if self.mode == "test":
@@ -486,7 +495,30 @@ class App:
             return (i + 1) % n
         return i
 
+    def nav_debug(self, a):
+        done = self.debug.nav(a)
+        self.sfx("menu")
+        if done == "start":
+            self.debug_run, self.station_test = True, False
+            self.start_game()
+        elif done == "pick":
+            self.mode = "debugpick"
+        elif done == "back":
+            self.mode = "title"
+
+    def nav_debugpick(self, a):
+        self.sfx("menu")
+        if self.debug.nav_pick(a) == "back":
+            self.mode = "debug"
+
     def nav_title(self, a):
+        self.station_test = self.debug_run = False
+        if self.debug is None:
+            self.debug = debugmenu.Menu()
+        if self.debug.code(a):
+            self.mode = "debug"
+            self.sfx("success")
+            return
         s = self.store.settings
         n = len(self.TITLE_ITEMS)
         if a in ("up", "down"):
@@ -606,6 +638,10 @@ class App:
         self.mode = "academy"
         self.pad.block = True
 
+    station_test = False       # F9 on the title screen
+    debug = None               # the hidden test menu, once opened
+    debug_run = False
+
     def start_game(self):
         self.mode = "roster"
         self.g = None
@@ -654,11 +690,26 @@ class App:
             return
         s = self.store.settings
         cpu = s["players"] == 1 and bool(s["cpu"])
-        self.g = G.Game(2 if cpu else s["players"], s["diff"], bool(s["ff"]), self.sfx, cpu=cpu,
-                        puzzle_bag=getattr(self,"puzzle_bag",None),history=self.store.worlds,save_world=self.store.save,
-                        core_progress=self.store.core_progress,discoveries=self.store.discoveries)
+        # A station test run keeps nothing: no planet history, discoveries or high score.
+        keep = dict(puzzle_bag=getattr(self,"puzzle_bag",None),history=self.store.worlds,save_world=self.store.save,
+                    core_progress=self.store.core_progress,discoveries=self.store.discoveries)
+        plan = self.debug.plan() if self.debug_run else None
+        if self.station_test or plan:
+            keep = dict(history={},save_world=lambda:None,discoveries={})
+        self.g = G.Game(2 if cpu else s["players"], s["diff"], bool(s["ff"]), self.sfx, cpu=cpu, **keep)
         for p in self.g.players:
             p.suit = self.suits[p.i]
+        if plan:                                       # build the planet again, to order
+            self.g.plan = plan
+            self.g.station_mode = plan["planet"] == G.station.NAME
+            self.g.level = plan["level"] - 1
+            self.g.used_names = []
+            self.g.next_planet()
+            for p in self.g.players:
+                p.suit = self.suits[p.i]
+        elif self.station_test:
+            self.g.station_mode = True
+            G.station.install(self.g)
         self.mode = "play"
         self.over_t = 0.0
         self.pad.block = True
@@ -804,7 +855,7 @@ class App:
                 self.store.save()
                 self.over_t = 0.0
                 self.rank = -1
-                if self.store.qualifies(g.score):
+                if not (g.station_mode or g.plan) and self.store.qualifies(g.score):
                     self.mode = "name"
                     self.name = [0, 0, 0]
                     self.name_i = 0
@@ -850,6 +901,10 @@ class App:
             fieldbook.draw_guide(self,c)
         elif m in ("academy","practice"):
             self.draw_academy(c)
+        elif m == "debug":
+            self.debug.draw(c, self.r.fonts)
+        elif m == "debugpick":
+            self.debug.draw_pick(c, self.r.fonts)
         elif m in ("play", "pause") and self.g:
             if self.g.phase == "complete" and self.g.ex_state == "liftoff" and self.g.ex_clock >= G.DEPARTURE_END:
                 self.r.draw_summary(c, self.g, self.t)

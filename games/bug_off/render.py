@@ -19,6 +19,9 @@ import tomb_art
 import train_art
 import titan
 import titan_art
+import station
+import station_art
+import station_foes
 import nightgate_art
 import meltdown_art
 import arming
@@ -404,6 +407,10 @@ class Renderer:
 
     # ---- minimap background ---------------------------------------------------------------------------
     def build_minimap(self, g):
+        if g.station:
+            self.mm = pygame.Surface(station_art.map_size(MIDW - 12))
+            self.mm_key = (g.level, g.pname, g.seed, False)
+            return
         mw = MIDW - 12
         mh = int(mw * g.H / g.W)
         s = pygame.Surface((mw, mh))
@@ -458,6 +465,8 @@ class Renderer:
         return cx,cy
 
     def _draw_world(self, surf, g, p, t):
+        if g.station:
+            return station_art.world(self,surf,g,p,t)
         th = g.theme
         width,height = surf.get_size()
         cx, cy = self.camera(g, p, (width,height))
@@ -596,6 +605,12 @@ class Renderer:
                     mission_art.ripples(surf,o,cx,cy,t)
                 self.draw_player(surf, o, cx, cy, t)
                 self.draw_gear(surf, g, o, cx, cy)
+        self.draw_shots(surf,g,cx,cy)
+        self.draw_extras(surf,g,p,cx,cy,t)
+        return cx,cy
+
+    def draw_shots(self,surf,g,cx,cy):
+        width,height = surf.get_size()
         # grenades
         for gr in g.nades:
             u = gr[4] / gr[5]
@@ -639,6 +654,9 @@ class Renderer:
             x, y = q[0] - cx, q[1] - cy
             if 0 < x < width and 0 < y < height:
                 surf.fill(q[6], (x, y, q[7], q[7]))
+
+    def draw_extras(self,surf,g,p,cx,cy,t):
+        width,height = surf.get_size()
         frontier.sky(self,surf,g,p,cx,cy)
         for job in g.objs:
             if job.kind=="blackout" and not job.done:
@@ -682,7 +700,6 @@ class Renderer:
             sx, sy = x - cx, y - cy
             if 0 < sx < width and 0 < sy < height:
                 self.fonts.text(surf, text, 8, col, (sx, sy), "tc")
-        return cx,cy
 
     def draw_wreck(self,surf,x,y,t,full,age=None):
         frame=0 if age is None else min(12,int(age*42))
@@ -1170,6 +1187,9 @@ class Renderer:
             small=pygame.transform.scale_by(img,.67)
             surf.blit(small,small.get_rect(center=(x,y)))
             return
+        if e.kind in station_foes.KINDS:
+            station_art.foe(surf,e,x,y,t)
+            return
         if e.kind in biosphere.SPEC:
             bio_art.creature(self,surf,e,x,y)
             return
@@ -1226,6 +1246,8 @@ class Renderer:
 
     # ---- HUD ----------------------------------------------------------------------------------------------------
     def draw_edge_arrows(self, surf, g, p, cx, cy, t):
+        if g.station:
+            return
         pts = []
         if g.ex_state in ("ready", "countdown", "landing", "open"):
             pts.append(("ex", g.ex[0], g.ex[1]))
@@ -1327,7 +1349,7 @@ class Renderer:
             elif tgt == "ex":
                 self.prompt(surf, PROMPT["ex"])
             elif tgt is not None:
-                self.prompt(surf,tgt.prompt() if isinstance(tgt,(operations.Operation,G.RescueObj)) else PROMPT[tgt.kind])
+                self.prompt(surf,tgt.prompt() if isinstance(tgt,(operations.Operation,G.RescueObj,station.Console)) else PROMPT[tgt.kind])
             if p.hack:
                 if p.hack.freeze:
                     self.draw_mini(surf, p.hack, t)
@@ -1641,6 +1663,10 @@ class Renderer:
         self.draw_mission_strip(c,g,x0,40+self.mm.get_height()+10)
 
     def draw_map(self,c,g,t,mx,my):
+        if g.station:
+            if self.mm_key != (g.level, g.pname, g.seed, False):
+                self.build_minimap(g)
+            return station_art.map_view(self,c,g,t,mx,my)
         f = self.fonts
         if self.mm_key != (g.level, g.pname, g.seed, ecology.flood_active(g)):
             self.build_minimap(g)
@@ -1716,7 +1742,7 @@ class Renderer:
                 f.text(c, st, 8, (170, 176, 210) if not o.done else (110, 255, 130), (x0 + 18, y + 10))
             y += 24 if len(g.objs) <= 6 else 19
         # extraction status
-        lab = {"locked": "LOCKED", "ready": "READY!", "countdown": "%d" % max(0, int(g.ex_t + 0.99)), "landing": "LANDING", "open": "BOARD!", "liftoff": "GO!"}[g.ex_state] if g.ex_state in ("locked", "ready", "countdown", "landing", "open", "liftoff") else ""
+        lab = {"locked": "LOCKED", "ready": "READY!", "countdown": "%d" % max(0, int(g.ex_t + 0.99)), "landing": "LANDING", "open": "BOARD!", "liftoff": "GO!", "escape": "TO PAD"}[g.ex_state] if g.ex_state in ("locked", "ready", "countdown", "landing", "open", "liftoff", "escape") else ""
         f.text(c, "EXTRACT", 8, CYAN, (x0 + 8, y + 2))
         f.text(c, lab, 8, ecol, (x0 + 8, y + 14))
         # score block at bottom
@@ -1745,6 +1771,8 @@ class Renderer:
         c.blit(self.cache[key],(x,y))
 
     def single_arrow(self,c,g,p,cx,cy):
+        if g.station:
+            return
         points = [("ex",*g.ex)] if g.ex_state!="locked" else g.objective_points()
         if not points or p.hack:
             return
@@ -1833,7 +1861,7 @@ class Renderer:
             d.rect(c,color,(obj_x+12,v+1,6,6))
             f.text(c,G.OBJ_LABEL[o.kind],8,color,(obj_x+24,v))
             f.text(c,"DONE" if o.done else "GO" if g.secrets.waiting and o is g.secrets.target else o.status(),8,WHITE,(obj_x+183,v),"tr")
-        lab = f"{math.ceil(g.ex_t)}s" if g.ex_state=="countdown" else g.ex_state.upper()
+        lab = f"{math.ceil(g.ex_t)}s" if g.ex_state=="countdown" else "TO PAD" if g.ex_state=="escape" else g.ex_state.upper()
         if g.ex_state=="open":
             lab = "IN RING" if g.on_boarding_pad(p) else "BOARD!"
         f.text(c,"EXTRACT",8,CYAN,(obj_x+12,y+h-16))
