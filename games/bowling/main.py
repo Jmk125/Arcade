@@ -460,7 +460,7 @@ class Match:
 
 # =====================================================================================
 class App:
-    TITLE_ITEMS = ["PLAY", "PLAYERS", "CPU OPPONENT", "METERS", "AIM STYLE", "VOLUME", "EXIT"]
+    TITLE_ITEMS = ["PLAY", "HOW TO PLAY", "PLAYERS", "CPU OPPONENT", "METERS", "AIM STYLE", "VOLUME", "EXIT"]
 
     def __init__(self, windowed=False):
         pygame.mixer.pre_init(22050, -16, 1, 512)
@@ -558,6 +558,11 @@ class App:
                 self.sfx("select")
                 self.start_game()
                 return
+            if item == "HOW TO PLAY":
+                if a == "ok":
+                    self.mode, self.page = "howto", 0
+                    self.sfx("select")
+                return
             if item == "EXIT" and a == "ok":
                 self.quit()
             if item == "PLAYERS":
@@ -575,6 +580,61 @@ class App:
             self.store.save()
         elif a == "back":
             self.menu_i = n - 1
+
+    # ---- how to play ---------------------------------------------------------------------------
+    HOW_TO = [
+        ("MAKING A THROW", [
+            ("1. PLACE THE BALL", "LEFT/RIGHT SLIDES IT, THEN PRESS A"),
+            ("2. AIM AND HOOK", "LEFT/RIGHT AIMS. UP CURVES LEFT, DOWN CURVES RIGHT"),
+            ("3. POWER", "PRESS A WHEN THE METER IS IN THE GREEN ZONE"),
+            ("4. ACCURACY", "PRESS A IN THE MIDDLE FOR A STRAIGHT THROW"),
+            ("WHILE IT ROLLS", "HOLD A TO FAST FORWARD"),
+        ]),
+        ("BUTTONS AND OPTIONS", [
+            ("A / SPACE", "SELECT AND SET"),
+            ("LB / RB OR Q / E", "MORE OR LESS CURVE"),
+            ("START / ESC", "PAUSE OR QUIT THE MATCH"),
+            ("AIM STYLE: TIMED", "THE BALL AND AIM SWEEP BY THEMSELVES. PRESS A TO STOP THEM"),
+            ("METERS", "CHANGES HOW FAST THE METERS MOVE"),
+        ]),
+        ("SCORING", [
+            ("10 FRAMES", "TWO BALLS A FRAME. EACH PIN IS ONE POINT"),
+            ("STRIKE  X", "ALL 10 ON THE FIRST BALL: 10 PLUS YOUR NEXT TWO BALLS"),
+            ("SPARE  /", "ALL 10 WITH TWO BALLS: 10 PLUS YOUR NEXT BALL"),
+            ("10TH FRAME", "A STRIKE OR SPARE EARNS A THIRD BALL"),
+            ("PERFECT GAME", "12 STRIKES IN A ROW IS 300"),
+        ]),
+    ]
+    page = 0
+
+    def nav_howto(self, a):
+        last = len(self.HOW_TO) - 1
+        if a == "back" or (a == "ok" and self.page == last):
+            self.mode = "title"
+        elif a in ("right", "ok", "down"):
+            self.page = min(last, self.page + 1)
+        elif a in ("left", "up"):
+            self.page = max(0, self.page - 1)
+        self.sfx("menu")
+
+    def draw_howto(self, c):
+        f = self.r.fonts
+        c.blit(self.r.static, (0, 0))
+        sh = pygame.Surface((CW, CH), pygame.SRCALPHA)
+        sh.fill((0, 0, 10, 170))
+        c.blit(sh, (0, 0))
+        title, rows = self.HOW_TO[self.page]
+        if self.page == 0 and self.store.settings["timed"]:      # the first two steps differ by aim style
+            rows = [("1. PLACE THE BALL", "IT SLIDES BY ITSELF. PRESS A TO STOP IT"),
+                    ("2. AIM AND HOOK", "PRESS A TO STOP THE AIM. UP CURVES LEFT, DOWN CURVES RIGHT")] + rows[2:]
+        self.panel(c, title, (100, 40, CW - 200, CH - 80))
+        for i, (head, text) in enumerate(rows):
+            y = 100 + i * 66
+            f.text(c, head, 16, render.CYAN, (CW // 2, y), "tc")
+            f.text(c, text, 8, render.WHITE, (CW // 2, y + 28), "tc")
+        more = "A: DONE" if self.page == len(self.HOW_TO) - 1 else "A: NEXT"
+        f.text(c, "PAGE %d OF %d    LEFT/RIGHT: TURN    %s    B: BACK" % (self.page + 1, len(self.HOW_TO), more),
+               8, (150, 160, 210), (CW // 2, CH - 66), "tc")
 
     def start_game(self):
         self.m = Match(self.store, self.sfx, self.audio)
@@ -690,6 +750,8 @@ class App:
                 self.draw_pause(c)
         elif m == "title":
             self.draw_title(c)
+        elif m == "howto":
+            self.draw_howto(c)
         elif m == "initials":
             self.draw_initials(c)
         self.screen.blit(c, (0, 0))
@@ -726,11 +788,11 @@ class App:
         for i, item in enumerate(self.TITLE_ITEMS):
             sel = i == self.menu_i
             col = render.YELLOW if sel else (170, 180, 220)
-            y = 130 + i * 40
+            y = 130 + i * 36
             f.text(c, ("> " if sel else "  ") + item, 16, col, (24, y))
             if item in vals:
                 f.text(c, ("< " + vals[item] + " >") if sel else vals[item], 16, col, (470, y), "tr")
-        f.text(c, "A/ENTER: SELECT   UP/DOWN: MOVE   LEFT/RIGHT: CHANGE", 8, (150, 160, 210), (24, 394))
+        f.text(c, "A/ENTER: SELECT   UP/DOWN: MOVE   LEFT/RIGHT: CHANGE", 8, (150, 160, 210), (24, 420))
         r = pygame.Rect(CW - 290, 130, 276, 190)
         pygame.draw.rect(c, (6, 4, 18), r)
         pygame.draw.rect(c, render.MAGENTA, r, 2)
