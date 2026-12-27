@@ -1,7 +1,9 @@
 """Detention compound, officer sprites and squad decryptor."""
 from functools import lru_cache
 from math import ceil, sin, cos, tau
+from world_depth import place
 import pygame as pg
+import mission_style as ms
 from field_art import plate, tag, INK, RIM, STEEL, WHITE, GOLD, ICE, HOT, LIME
 import dropship
 
@@ -73,6 +75,7 @@ def platform():
 def cell(r,s,x,y,i,age,active,t):
     c=LIME if age>=0 else ICE if active else HOT
     plate(s,x,y,90,85,EDGE)
+    ms.armor(s, x-44, y-41, 88, 82, RIM)
     s.fill(INK,(x-36,y-35,72,70))
     s.fill((22,44,60),(x-30,y-28,60,54))
     for j in range(6):s.fill(RIM,(x-29,y-27+10*j,58,1))
@@ -82,7 +85,12 @@ def cell(r,s,x,y,i,age,active,t):
         for j in (-25,0,25):
             s.fill(DARK,(a-4,y+j-8,8,16))
             s.fill(c,(a-2,y+j-5,4,10))
-        for j in (-38,38):plate(s,a,y+j,16,10,RIM)
+        for j in (-38,38):
+            plate(s,a,y+j,16,10,RIM)
+            ms.armor(s, a-7, y+j-4, 14, 8, STEEL)
+            s.fill(INK, (a-2,y+j-2,4,4))
+        for j in (-14,11):
+            s.fill(GOLD, (a-3,y+j,6,3))
     plate(s,x,y-37,62,14,RIM)
     r.fonts.text(s,f"CELL 0{i+1}",8,WHITE,(x,y-37),"mc")
     if age<.44:s.blit(officer(i),(x-18,y-25))
@@ -111,7 +119,7 @@ def pad(r,s,x,y,o,t):
     s.blit(platform(),(x-184,y-120))
     for i in range(3):
         age=5 if o is None else o.clock-o.opened[i] if i in o.opened else -1
-        cell(r,s,x+(i-1)*108,y-48,i,age,o is not None and o.active==i,t)
+        place(r, y - 48, cell, r,s,x+(i-1)*108,y-48,i,age,o is not None and o.active==i,t)
     for dx in (-161,161):
         for dy in (-99,99):
             d.circle(s,INK,(x+dx,y+dy),6)
@@ -140,7 +148,7 @@ def shuttle(s,x,y,t,fly=False):
 def cleared(r,s,x,y,t,age):
     x,y=round(x),round(y)
     pad(r,s,x,y,None,t)
-    if age<3:shuttle(s,x,y+44-round(age**2*126),t,True)
+    if age<3:place(r, float("inf"), shuttle, s,x,y+44-round(age**2*126),t,True)
 
 
 def draw(r,s,o,cx,cy,t):
@@ -168,8 +176,8 @@ def draw(r,s,o,cx,cy,t):
             d.circle(s,ICE,(x-7,a),6,3)
             s.fill(ICE,(x-2,a-1,14,3));s.fill(ICE,(x+8,a,3,5))
     if o.phase=="evac":
-        shuttle(s,x,y+44-round(60*min(o.left,3)**2),t,True)
-    if o.phase=="board":shuttle(s,x,y+44,t)
+        place(r, float("inf"), shuttle, s,x,y+44-round(60*min(o.left,3)**2),t,True)
+    if o.phase=="board":place(r, y+44, shuttle, s,x,y+44,t)
     for i,start in o.opened.items():
         age=o.clock-start
         if age<.44:continue
@@ -185,7 +193,7 @@ def draw(r,s,o,cx,cy,t):
             step=1+int(t*9)%2 if u<1 or v else 0
             img=officer(i,step)
             if v>.75:img=pg.transform.scale_by(img,1-(v-.75)*2.9)
-            s.blit(img,img.get_rect(center=(a,b)))
+            place(r, b, s.blit, img,img.get_rect(center=(a,b)))
 
 
 def progress(r,s,o,cx,cy,t):

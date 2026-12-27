@@ -1,7 +1,9 @@
 """Satellite Lock art: the big dishes, the sky tracking screen and the orbital laser."""
+from world_depth import place
 import math
 import random
 import pygame as pg
+import mission_style as ms
 
 import satlock
 
@@ -27,7 +29,7 @@ def dish(s, x, y, aim, t, manned, lamps):
     """A lattice tower with a great bowl that swings to follow the crosshair."""
     ax, ay = aim
     d.ellipse(s, INK, (x - 58, y + 6, 116, 44))
-    d.ellipse(s, RIM, (x - 48, y + 10, 96, 32))
+    ms.plinth(s, x, y + 28, 116, 44)
     for side in (-1, 1):
         beamline(s, (x + side * 38, y + 26), (x + side * 10, y - 46), 7, STEEL)
     for k in range(3):
@@ -51,6 +53,11 @@ def dish(s, x, y, aim, t, manned, lamps):
     for k in range(8):
         a = k * math.tau / 8
         d.line(bowl, STEEL, (cx, cy), (cx + math.cos(a) * 55, cy + math.sin(a) * (tall / 2 - 3)), 2)
+    for radius in (18, 42):
+        h = radius * tall / 116
+        d.ellipse(bowl, STEEL, (cx-radius, cy-h, radius*2, h*2), 1)
+    d.arc(bowl, (236, 255, 255), (cx-56, cy-tall/2+2, 112, tall-4), .6, 2.8, 3)
+    ms.collar(bowl, cx, cy, 10)
     bowl = pg.transform.rotate(bowl, lean)
     s.blit(bowl, (bx - bowl.get_width() / 2, by - bowl.get_height() / 2))
     # feed horn out in front of the bowl
@@ -139,7 +146,7 @@ def draw(r, s, o, cx, cy, t):
         d.line(s, VIOLET if o.locked else RIM, (x - 150, y + 24), (x + 150, y + 24), 3)
         lamps = satlock.LOCKS if o.done else o.locked
         for i, (u, v) in enumerate(o.sites):
-            dish(s, u - cx, v - cy, o.aim[i], t, i in o.riders, lamps)
+            place(r, v - cy, dish, s, u - cx, v - cy, o.aim[i], t, i in o.riders, lamps)
             if o.phase == "track" and i not in o.riders and not o.done:
                 r.fonts.text(s, "MAN THE DISH", 8, VIOLET, (u - cx, v - cy + 58), "mc")
         if o.phase == "track" and o.progress > 0 and not o.done:

@@ -1,6 +1,8 @@
 """Field research art: the shuttle, the scientists, their specimens and scanners."""
+from world_depth import place
 import math
 import pygame as pg
+import mission_style as ms
 
 import field_art
 import research
@@ -20,6 +22,11 @@ def shuttle(s, x, y, lift, t):
     spread = max(10, 80 - lift * 0.15)
     d.ellipse(s, INK, (x - spread, y + 14, spread * 2, spread * 0.45), 0 if lift < 40 else 3)
     field_art.ship(s, x, y - lift, t, lift > 2)
+    for side in (-1, 1):
+        u, v = x + side*34, y - lift
+        ms.armor(s, u-7, v-9, 14, 20, RIM)
+        ms.grille(s, u-5, v-6, 10, 2)
+        d.rect(s, CYAN, (u-4, v+6, 8, 3))
 
 
 def scientist(s, x, y, i, t, moving, down):
@@ -33,12 +40,17 @@ def scientist(s, x, y, i, t, moving, down):
     d.rect(s, INK, (x - 9, y - 7 + bob, 18, 22), 0, 6)
     d.rect(s, WHITE, (x - 7, y - 5 + bob, 14, 17), 0, 4)          # lab coat
     d.line(s, RIM, (x, y - 4 + bob), (x, y + 11 + bob), 1)
-    d.rect(s, CYAN, (x + 2, y + bob, 3, 4))
+    for side in (-1, 1):
+        d.rect(s, (156, 187, 203), (x+side*6-1, y+bob, 3, 10))
+    d.rect(s, INK, (x+1, y+bob, 5, 6))
+    d.rect(s, CYAN, (x+2, y+1+bob, 3, 3))
     d.circle(s, INK, (x, y - 12 + bob), 9)
     d.circle(s, (238, 190, 150), (x, y - 11 + bob), 7)
     d.ellipse(s, HAIR[i], (x - 8, y - 21 + bob, 16, 9))
     for side in (-3, 3):
-        d.circle(s, CYAN, (x + side, y - 11 + bob), 3, 1)
+        d.rect(s, INK, (x+side-3, y-13+bob, 6, 5))
+        d.rect(s, CYAN, (x+side-2, y-12+bob, 4, 2))
+        d.rect(s, WHITE, (x+side-2, y-12+bob, 1, 2))
 
 
 def console(r, s, x, y, t, waiting):
@@ -73,14 +85,14 @@ def draw(r, s, o, cx, cy, t):
     console(r, s, x, y, t, o.phase == "call")
     if o.phase == "landing":
         k = min(1.0, o.clock / o.LANDING)
-        shuttle(s, px, py, (1 - k) ** 2 * 430, t)
+        place(r, float("inf"), shuttle, s, px, py, (1 - k) ** 2 * 430, t)
     elif o.phase in ("request", "scan"):
-        shuttle(s, px, py, 0, t)
+        place(r, py, shuttle, s, px, py, 0, t)
     elif o.phase == "escort":
-        shuttle(s, ex, ey - 6, 0, t)
+        place(r, ey - 6, shuttle, s, ex, ey - 6, 0, t)
         r.fonts.text(s, "BRING THEM ABOARD  %d/3" % len(o.aboard), 8, LIME, (ex, ey + 58), "mc")
     elif o.phase == "takeoff":
-        shuttle(s, ex, ey - 6, (o.clock / o.TAKEOFF) ** 2 * 500, t)
+        place(r, float("inf"), shuttle, s, ex, ey - 6, (o.clock / o.TAKEOFF) ** 2 * 500, t)
     if o.phase == "request" and not o.target.dead:
         u, v = o.target.x - cx, o.target.y - cy
         rad = o.target.r + 10 + math.sin(t * 6) * 3
@@ -112,7 +124,7 @@ def draw(r, s, o, cx, cy, t):
         if i in o.aboard:
             continue
         u, v = o.sites[i][0] - cx, o.sites[i][1] - cy
-        scientist(s, u, v, i, t, not (o.phase == "scan" and i == o.current), o.down[i])
+        place(r, v, scientist, s, u, v, i, t, not (o.phase == "scan" and i == o.current), o.down[i])
         if o.health[i] < 100 or o.down[i]:
             col = LIME if o.health[i] > 50 else GOLD if o.health[i] > 25 else HOT
             d.rect(s, INK, (u - 17, v - 30, 34, 7))

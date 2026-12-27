@@ -2,6 +2,8 @@
 import math
 import random
 import pygame as pg
+import mission_style as ms
+from world_depth import place
 
 import train_chase as T
 
@@ -22,7 +24,7 @@ PLAYER = ((90, 200, 255), (255, 170, 60))
 
 def plate(s, x, y, w, h, col, r=6):
     d.rect(s, INK, (x - 3, y - 3, w + 6, h + 6), 0, r + 2)
-    d.rect(s, col, (x, y, w, h), 0, r)
+    ms.armor(s, x, y, w, h, col, r)
 
 
 def turret(s, x, y, angle, dead):
@@ -57,6 +59,10 @@ def car(s, i, x, y, t, dead=False, spin=0.0):
         d.line(s, IRON, (x + wide, y), (x + wide + 60, y), 8)
     plate(s, x, y - half + 6, wide, half * 2 - 12, dark, 10)
     plate(s, x + 8, y - half + 14, wide - 16, half * 2 - 28, paint, 8)
+    for end in (x+1, x+wide-9):
+        for v in (y-26, y+13):
+            d.rect(s, INK, (end, v, 8, 14))
+            d.rect(s, IRON if dead else GOLD, (end+2, v+2, 4, 10))
     d.line(s, light, (x + 14, y - half + 18), (x + wide - 14, y - half + 18), 3)
     for u in range(int(x) + 16, int(x + wide) - 10, 18):               # rivets
         for v in (-half + 10, half - 10):
@@ -135,6 +141,7 @@ def bike(s, x, y, col, t, face=None, rider=True):
     d.polygon(s, col, [(x - 22, y - 9), (x + 6, y - 7), (x + 28, y), (x + 6, y + 7), (x - 22, y + 9)])
     for side in (-1, 1):
         plate(s, x - 20, y + side * 11 - 4, 18, 8, IRON, 3)
+        d.rect(s, col, (x-17, y+side*11-1, 9, 2))
     d.line(s, PALE, (x + 8, y - 11), (x + 8, y + 11), 4)
     d.circle(s, WHITE, (x + 22, y), 3)
     if rider:
@@ -170,7 +177,10 @@ def planet_tracks(s, o, cx, cy):
 
 def console(r, s, o, cx, cy, t):
     planet_tracks(s, o, cx, cy)
-    x, y = o.x - cx, o.y - cy
+    place(r, o.y - cy, _signal, r, s, o, o.x - cx, o.y - cy, t)
+
+
+def _signal(r, s, o, x, y, t):
     d.ellipse(s, INK, (x - 34, y + 6, 68, 26))
     plate(s, x - 23, y - 31, 46, 50, RIM)
     d.rect(s, (60, 34, 30) if not o.done else (20, 60, 44), (x - 18, y - 27, 36, 22))

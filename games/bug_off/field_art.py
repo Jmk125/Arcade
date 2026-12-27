@@ -1,4 +1,5 @@
 """Field machinery, live construction and saved planet landmarks."""
+from world_depth import place
 import math
 from math import sin,cos
 import pygame as pg
@@ -67,6 +68,14 @@ def ship(s,x,y,t,flame=True):
     plate(s,x,y-19,22,16,ICE)
     d.rect(s,INK,(x-9,y,18,19))
     for j in range(3):d.rect(s,GOLD,(x-6,y+j*6,12,2))
+
+
+def landmark(r, s, k, x, y, t, c, live=True):
+    # Painted landing pads, fossils and pipe runs sit underneath the actors.
+    if k in ("lander", "evac", "rescue", "fuel", "scientists", "bones", "hunt", "pipeline", "pumps", "vents"):
+        machine(s, k, x, y, t, c, live)
+    else:
+        place(r, y, machine, s, k, x, y, t, c, live)
 
 
 def machine(s,k,x,y,t,c,live=True):
@@ -183,16 +192,16 @@ def epic(r,s,o,cx,cy,t):
                 d.ellipse(s,INK,(u,v+(-1)**n*7,11,8))
                 for j in range(3):d.circle(s,c,(u+j*5,v+(-1)**n*7),2)
     elif k!="bones" or o.step==5:
-        machine(s,k,x,y,t,c if k not in ("titan","blackout") or o.step>=3 else STEEL,k!="titan")
+        landmark(r,s,k,x,y,t,c if k not in ("titan","blackout") or o.step>=3 else STEEL,k!="titan")
     if k in ("titan","orbital","portal","blackout","terra","bones","evac"):
         for i,(a,b) in enumerate(o.sites):
             u,v=a-cx,b-cy
             if i in o.fixed:
-                if k=="terra":machine(s,k,u,v,t,c)
+                if k=="terra":place(r, v, machine, s,k,u,v,t,c)
                 else:d.line(s,c,(u,v),(x,y),2)
             plate(s,u,v,24,29,LIME if i in o.fixed else c if i==o.step else RIM)
             r.fonts.text(s,str(i+1),8,INK,(u,v),"mc")
-    for u,v in o.followers:s.blit(r.captive_sprite(),(u-cx-11,v-cy-13))
+    for u,v in o.followers:place(r, v-cy, s.blit, r.captive_sprite(),(u-cx-11,v-cy-13))
     if o.task=="landing":ship(s,x,y-8*o.timer**2,t)
     if o.task in ("impact","fuse"):
         d.circle(s,HOT,(x,y),225,3)
@@ -244,12 +253,12 @@ def history(r,s,g,cx,cy,t):
                 y+=95*sin(age*.72)
             if k=="portal":
                 import nightgate_art
-                nightgate_art.arch(s,x,y,t,3)
+                place(r, y, nightgate_art.arch, s,x,y,t,3)
             elif k=="titan":
                 import titan_art
-                titan_art.walker(s,x,y,t)
+                place(r, y, titan_art.walker, s,x,y,t)
             else:
-                machine(s,k,x,y,t,MISSIONS[k][2] if k in MISSIONS else ICE, k!="portal")
+                landmark(r,s,k,x,y,t,MISSIONS[k][2] if k in MISSIONS else ICE, k!="portal")
             if k=="evac" and age<3:ship(s,x,y-age**2*102,t)
         if age<2:
             d.circle(s,GOLD,(x,y),int(age*149),max(1,int(9-4*age)))
@@ -268,11 +277,11 @@ def stage(r,s,o,cx,cy,t):
         title="DEFEND" if radius else "STAND CLEAR"
         if k=="artillery":
             d.circle(s,GOLD,(x-cx,y-cy-180*(1-left/3)),9)
-        if k=="specimen":machine(s,k,x-cx,y-cy,t,LIME)
+        if k=="specimen":place(r, y-cy, machine, s,k,x-cx,y-cy,t,LIME)
     elif k=="samples" and hasattr(o,"analysis"):
         x,y=o.x,o.y
         radius,left,title=95,5-o.analysis,"ANALYSIS"
-        machine(s,k,x-cx,y-cy,t,LIME)
+        place(r, y-cy, machine, s,k,x-cx,y-cy,t,LIME)
     else:return
     if radius:d.circle(s,ICE,(x-cx,y-cy),radius,2)
     tag(r,s,x-cx,y-cy-88,title+" "+str(math.ceil(left))+"s",ICE)

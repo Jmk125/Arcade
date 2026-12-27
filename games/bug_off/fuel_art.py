@@ -1,7 +1,9 @@
 """Fuel run art: the dispenser pad, the leaking tank, its trail and the allied ship."""
+from world_depth import place
 import math
 import random
 import pygame as pg
+import mission_style as ms
 
 import field_art
 
@@ -33,11 +35,16 @@ def tank_sprite(angle, roll):
         d.rect(s, (214, 92, 36), (8, 12, 58, 36), 0, 16)
         d.rect(s, ORANGE, (8, 14, 58, 18), 0, 9)
         d.line(s, (255, 205, 130), (18, 18), (54, 18), 3)
+        d.rect(s, (153, 57, 35), (17, 41, 40, 5))
+        d.rect(s, (255, 240, 180), (26, 17, 13, 2))
+        for u in (12, 58):
+            ms.grille(s, u, 24, 6, 2)
         for x in (20, 52):
             d.rect(s, INK, (x, 12, 5, 36))
-            d.line(s, STEEL, (x + 2, 13), (x + 2, 47), 1)
+            d.line(s, STEEL, (x + 2, 13), (x + 2, 47), 2)
+            ms.armor(s, x - 1, 26, 7, 8, STEEL)
         d.circle(s, INK, (37, 30), 9)
-        d.circle(s, GOLD, (37, 30), 7)
+        ms.collar(s, 37, 30, 9, GOLD)
         d.circle(s, INK, (37, 30), 2)
         d.polygon(s, INK, [(68, 23), (73, 30), (68, 37)])
         _tanks[key] = pg.transform.rotate(s, -key[0] * 10)
@@ -129,7 +136,7 @@ def draw(r, s, o, cx, cy, t):
             for side in (-28, 28):
                 flame(s, sx + side, sy + 4 - rise, t, side, 1.7)
                 d.line(s, ORANGE, (sx + side, sy + 6 - rise), (sx + side, sy + 6 - rise + min(46, rise)), 6)
-        field_art.ship(s, sx, sy - 36 - rise, t)
+        place(r, float("inf") if rise else sy - 36, field_art.ship, s, sx, sy - 36 - rise, t)
     if o.phase == "launch":
         return
     # hose
@@ -151,7 +158,7 @@ def draw(r, s, o, cx, cy, t):
             sprite = sprite.copy()
             sprite.fill((90, 90, 90), special_flags=pg.BLEND_RGB_MULT)
         shake = math.sin(t * 40) * 1.2 if o.phase == "push" and o.pushing else 0
-        s.blit(sprite, (x - sprite.get_width() // 2 + shake, y - sprite.get_height() // 2))
+        place(r, y, s.blit, sprite, (x - sprite.get_width() // 2 + shake, y - sprite.get_height() // 2))
         if o.phase == "push":
             back = o.heading + math.pi
             for k in range(3):

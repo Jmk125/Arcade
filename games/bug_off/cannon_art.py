@@ -1,7 +1,9 @@
 """Big gun art: the cannon, its shells and console, and the view of the strike from orbit."""
+from world_depth import place
 import math
 import random
 import pygame as pg
+import mission_style as ms
 
 import cannon
 
@@ -45,13 +47,14 @@ def gun(s, o, x, y, t):
     a = math.radians(12 + 56 * elev) + wobble
     ux, uy = math.cos(a), -math.sin(a)
     d.ellipse(s, INK, (x - 102, y - 10, 204, 76))
+    ms.plinth(s, x, y + 28, 204, 76)
     for side in (-1, 1):                                        # splayed feet
         d.line(s, INK, (x + side * 40, y + 8), (x + side * 96, y + 40), 22)
         d.line(s, RIM, (x + side * 40, y + 8), (x + side * 96, y + 40), 14)
         d.circle(s, INK, (x + side * 96, y + 40), 16)
-        d.circle(s, STEEL, (x + side * 96, y + 40), 11)
+        ms.collar(s, x + side * 96, y + 40, 13)
     d.rect(s, INK, (x - 76, y - 18, 152, 62), 0, 14)
-    d.rect(s, RIM, (x - 72, y - 14, 144, 54), 0, 12)
+    ms.armor(s, x - 72, y - 14, 144, 54, RIM, 10)
     for i in range(12):
         d.rect(s, GOLD if i % 2 else INK, (x - 72 + i * 12, y + 30, 12, 9))
     pivot = x - 18, y - 32
@@ -62,6 +65,9 @@ def gun(s, o, x, y, t):
     for start, end, wide, col in ((back, mid, 48, (92, 116, 136)), (mid, tip, 32, STEEL)):
         d.line(s, INK, start, end, wide + 8)
         d.line(s, col, start, end, wide)
+        for frac, tint in ((.35, ms.DARK), (.18, ms.STEEL)):
+            dx, dy = -uy * wide * frac, ux * wide * frac
+            d.line(s, tint, (start[0]+dx, start[1]+dy), (end[0]+dx, end[1]+dy), 5)
         nx, ny = -uy * wide * 0.26, ux * wide * 0.26
         d.line(s, PALE, (start[0] - nx, start[1] - ny), (end[0] - nx, end[1] - ny), 4)
     for f in (0.0, 0.55, 1.0):
@@ -121,9 +127,9 @@ def draw(r, s, o, cx, cy, t):
         d.ellipse(s, INK, (u - 26, v - 2, 52, 22))
         d.ellipse(s, GOLD, (u - 24, v - 1, 48, 20), 2)
         shell(s, u, v + 6, 1.15)
-    gun(s, o, x, y, t)
+    place(r, y, gun, s, o, x, y, t)
     tx, ty = o.terminal[0] - cx, o.terminal[1] - cy
-    console(r, s, o, tx, ty, t)
+    place(r, ty, console, r, s, o, tx, ty, t)
     if o.done:
         return
     if o.phase == "load":

@@ -690,6 +690,9 @@ class App:
             return
         s = self.store.settings
         cpu = s["players"] == 1 and bool(s["cpu"])
+        # Finished objectives stay built for this run only; names and field notes are kept.
+        for world in self.store.worlds.values():
+            world["sites"] = []
         # A station test run keeps nothing: no planet history, discoveries or high score.
         keep = dict(puzzle_bag=getattr(self,"puzzle_bag",None),history=self.store.worlds,save_world=self.store.save,
                     core_progress=self.store.core_progress,discoveries=self.store.discoveries)

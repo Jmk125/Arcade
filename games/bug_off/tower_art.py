@@ -64,6 +64,14 @@ def draw(s, e, x, y, t):
         blob(s, body(2), cx - w * .2, cy - 5, w * .34, h * .36)
         d.arc(s, INK, (cx - w / 2, cy - h / 2 + 3, w, h - 2), pi * 1.12, pi * 1.88, 3)
 
+        # A pulse travels up the exposed vertebrae.
+        for side in (-1, 1):
+            u = cx + side * w * .29
+            d.polygon(s, body(2), [(u, cy), (u+side*8, cy-9), (u+side*5, cy+4)])
+        blob(s, INK, cx, cy+3, 10, 8)
+        blob(s, WHITE if hurt else (185, 252, 106) if sin(t*5-i) > .4 else (86, 148, 91),
+             cx, cy+2, 6, 4)
+
     # spore sacs swelling on the sides
     for i, (dx, up, r) in enumerate(((-27, 16, 10), (25, 26, 12), (-19, 46, 8), (17, 56, 7))):
         pulse = 1 + .16 * sin(t * 4 + seed + i * 1.9) + charge * .25

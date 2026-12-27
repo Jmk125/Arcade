@@ -1,7 +1,10 @@
 """The titan, drawn big: buried, digging itself out, and walking."""
+from world_depth import place
 import math
 import random
 import pygame as pg
+import mission_style as ms
+import mission_style as ms
 
 import titan as T
 
@@ -25,8 +28,7 @@ _body = None
 def plate(s, x, y, w, h, col, r=8):
     """A block of armour centred on x, y."""
     d.rect(s, INK, (x - w / 2 - 3, y - h / 2 - 3, w + 6, h + 6), 0, r + 2)
-    d.rect(s, col, (x - w / 2, y - h / 2, w, h), 0, r)
-    d.line(s, tuple(min(255, c + 36) for c in col), (x - w / 2 + 6, y - h / 2 + 4), (x + w / 2 - 6, y - h / 2 + 4), 3)
+    ms.armor(s, x - w / 2, y - h / 2, w, h, col, r)
 
 
 def limb(s, a, b, wide, col):
@@ -59,6 +61,11 @@ def body(t, walk=0.0, aim=(1.0, 0.3), face=1.0, punch=0.0, awake=True):
     for side in (-1, 1):
         for k in range(3):
             d.line(s, INK, (GX + side * 34, y - 134 + k * 8), (GX + side * 58, y - 140 + k * 8), 4)
+        u = GX + side * 44
+        ms.armor(s, u-13, y-190, 26, 38, RIM)
+        ms.grille(s, u-9, y-184, 18, 4)
+        ms.collar(s, u, y-159, 5)
+    ms.grille(s, GX-24, y-109, 48, 3)
     glow = 17 + math.sin(t * 5) * 2
     d.circle(s, INK, (GX, y - 162), 28)
     d.circle(s, RIM, (GX, y - 162), 24)
@@ -66,6 +73,7 @@ def body(t, walk=0.0, aim=(1.0, 0.3), face=1.0, punch=0.0, awake=True):
     if awake:
         d.circle(s, (240, 255, 255), (GX, y - 162), glow * 0.45)
     plate(s, GX, y - 232, 66, 50, STEEL, 16)                            # head
+    ms.grille(s, GX-13, y-222, 26, 2)
     plate(s, GX, y - 236, 48, 16, INK, 5)
     d.rect(s, CYAN if awake else (60, 40, 40), (GX - 20, y - 240, 40, 8), 0, 3)
     for side in (-1, 1):
@@ -73,6 +81,9 @@ def body(t, walk=0.0, aim=(1.0, 0.3), face=1.0, punch=0.0, awake=True):
         d.circle(s, HOT if awake and int(t * 3) % 2 else RIM, (GX + side * 46, y - 280), 6)
     for side in (-1, 1):                                                # shoulders
         plate(s, GX + side * 94, y - 196, 68, 52, GOLD, 20)
+        for j in (-1, 0, 1):
+            u = GX + side*94 + j*12
+            d.line(s, INK, (u-4, y-185), (u+4, y-194), 5)
         for k in (-16, 0, 16):
             d.circle(s, INK, (GX + side * 94 + k, y - 208), 4)
     gun = 1 if aim[0] >= 0 else -1
@@ -83,6 +94,7 @@ def body(t, walk=0.0, aim=(1.0, 0.3), face=1.0, punch=0.0, awake=True):
     d.line(s, INK, elbow, tip, 34)
     d.line(s, RIM, elbow, tip, 26)
     d.line(s, PALE, elbow, tip, 6)
+    ms.collar(s, *elbow, 14)
     d.circle(s, INK, tip, 17)
     d.circle(s, HOT, tip, 7)
     fist_side = -gun                                                    # the other arm punches
@@ -142,6 +154,10 @@ def draw(r, s, o, cx, cy, t):
         return                  # the history pass draws it from now on
     if not (-460 < x < w + 460 and -460 < y < h + 460):
         return
+    place(r, y, _titan, r, s, o, x, y, cx, cy, t)
+
+
+def _titan(r, s, o, x, y, cx, cy, t):
     if o.phase in ("repair", "rise"):
         # how much of it is out of the ground: head first, more with every repair, then all of it
         shown = 72 + 26 * o.step

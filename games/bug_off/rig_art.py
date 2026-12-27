@@ -1,7 +1,9 @@
 """Deep drill art: the derrick, its bit, pistons and stacks, the cracking ground and the console."""
+from world_depth import place
 import math
 import random
 import pygame as pg
+import mission_style as ms
 
 from cannon_art import arrow
 
@@ -68,6 +70,7 @@ def bit(s, x, y, spin, hot):
 def machine(s, o, x, y, t, running, hot):
     shudder = math.sin(t * 40) * 1.5 if running else 0
     d.ellipse(s, INK, (x - 112, y - 18, 224, 96))
+    ms.plinth(s, x, y + 30, 224, 96)
     d.ellipse(s, (8, 8, 16), (x - 50, y + 4, 100, 42))                   # the bore hole
     # back legs of the derrick
     for side in (-1, 1):
@@ -79,8 +82,10 @@ def machine(s, o, x, y, t, running, hot):
         v = y - 130 + (k * 18 + o.spin * 14) % 80
         d.line(s, INK, (x - 9 + shudder, v), (x + 9 + shudder, v + 6), 3)
     d.rect(s, INK, (x - 46 + shudder, y - 132, 92, 56), 0, 10)
-    d.rect(s, (214, 136, 40), (x - 42 + shudder, y - 128, 84, 48), 0, 8)
+    ms.armor(s, x - 42 + shudder, y - 128, 84, 48, (214, 136, 40))
     d.rect(s, GOLD, (x - 42 + shudder, y - 128, 84, 18), 0, 8)
+    ms.armor(s, x - 37 + shudder, y - 125, 74, 10, GOLD)
+    ms.grille(s, x - 18 + shudder, y - 124, 36, 1)
     for i in range(5):
         d.line(s, INK, (x - 34 + i * 17 + shudder, y - 104), (x - 34 + i * 17 + shudder, y - 86), 5)
     lamp = HOT if hot or o.phase in ("jam", "stall") else LIME if running else GOLD
@@ -197,6 +202,10 @@ def draw(r, s, o, cx, cy, t):
     if o.depth > 0:
         cracks(s, x, y, o.depth)
     running = not o.done and (o.phase == "breach" or (o.phase == "drill" and o.active))
+    place(r, y, _derrick, r, s, o, x, y, cx, cy, t, running, broke)
+
+
+def _derrick(r, s, o, x, y, cx, cy, t, running, broke):
     machine(s, o, x, y, t, running, o.phase == "heat")
     if broke:
         grow = 1.0 if o.done else min(1.0, o.clock / 1.2)

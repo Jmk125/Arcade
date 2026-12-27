@@ -1,7 +1,9 @@
 """Rover art: a six-wheeled crawler with a gun turret, deploy legs, a beam mast and barricades."""
+from world_depth import place
 import math
 import random
 import pygame as pg
+import mission_style as ms
 
 d = pg.draw
 INK = (13, 17, 33)
@@ -27,13 +29,18 @@ def body(angle, roll):
         for x in (10, 58, 106):
             for y in (2, 82):
                 d.rect(s, INK, (x, y, 36, 28), 0, 9)
-                d.rect(s, RIM, (x + 3, y + 3, 30, 22), 0, 7)
+                ms.armor(s, x + 3, y + 3, 30, 22, RIM)
                 for k in range(4):
                     u = x + 4 + (k * 8 + roll * 2) % 29
                     d.line(s, INK, (u, y + 3), (u, y + 24), 3)
         d.polygon(s, INK, [(6, 20), (112, 18), (146, 40), (146, 72), (112, 94), (6, 92)])
         d.polygon(s, AMBER, [(10, 24), (111, 22), (141, 42), (141, 70), (111, 90), (10, 88)])
         d.polygon(s, GOLD, [(10, 24), (111, 22), (137, 40), (137, 54), (10, 54)])
+        for v in (25, 79):
+            ms.armor(s, 30, v, 28, 8, (183, 92, 30))
+            d.rect(s, INK, (104, v, 9, 8))
+            d.rect(s, (208, 255, 252), (106, v+2, 5, 4))
+        d.line(s, (255, 235, 150), (13, 25), (107, 24), 2)
         for i in range(5):                                  # rear hazard stripes
             d.line(s, INK, (12, 28 + i * 13), (26, 38 + i * 13), 6)
         d.rect(s, INK, (28, 34, 30, 44), 0, 5)
@@ -104,7 +111,7 @@ def draw(r, s, o, cx, cy, t):
             r.fonts.text(s, "DEPLOY SITE", 8, GOLD, (bx, by + 72), "mc")
     for e, _ in o.barriers:
         if not e.dead and e in o.g.enemies and -90 < e.x - cx < w + 90 and -90 < e.y - cy < h + 90:
-            barrier(s, e.x - cx, e.y - cy, t, max(0.0, e.hp / e.mhp))
+            place(r, e.y - cy, barrier, s, e.x - cx, e.y - cy, t, max(0.0, e.hp / e.mhp))
     beaming = o.phase == "beam" and not o.done
     if not (-200 < x < w + 200 and -200 < y < h + 200) and not beaming:
         return
@@ -119,6 +126,10 @@ def draw(r, s, o, cx, cy, t):
                 d.line(s, STEEL, (x, y), foot, 7)
                 d.circle(s, INK, foot, 13)
                 d.circle(s, GOLD, foot, 9)
+    place(r, y, _vehicle, r, s, o, x, y, cx, cy, t, out, beaming)
+
+
+def _vehicle(r, s, o, x, y, cx, cy, t, out, beaming):
     sprite = body(o.heading, int(o.rolled / 3) % 4)
     shake = math.sin(t * 34) if o.moving else 0
     s.blit(sprite, (x - sprite.get_width() // 2, y - sprite.get_height() // 2 + shake))
@@ -173,8 +184,14 @@ def draw(r, s, o, cx, cy, t):
         return
     top = y - 74 - 84 * out
     col = LIME if o.hp > 55 else GOLD if o.hp > 25 else HOT
+    frac = o.hp / 100
+    if o.phase == "charge" and not o.stalled:           # the bar fills with the beam; hull sits under it
+        if o.hp < 100:
+            d.rect(s, INK, (x - 44, top + 5, 88, 7), 0, 3)
+            d.rect(s, col, (x - 41, top + 7, int(82 * frac), 3))
+        col, frac = (90, 225, 255), o.charge / o.CHARGE
     d.rect(s, INK, (x - 44, top - 5, 88, 11), 0, 3)
-    d.rect(s, col, (x - 41, top - 2, int(82 * o.hp / 100), 5))
+    d.rect(s, col, (x - 41, top - 2, int(82 * frac), 5))
     label = ("STALLED!" if o.stalled else "CHARGING %d%%" % (100 * o.charge / o.CHARGE) if o.phase == "charge"
              else "ROADBLOCK" if o.blocking() else "HULL %d" % o.hp)
     r.fonts.text(s, label, 8, col, (x, top - 17), "mc")

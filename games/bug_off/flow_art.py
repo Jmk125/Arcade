@@ -1,7 +1,9 @@
 """Flow Race art: pipe tiles, the pump, the refinery, bursts and the gusher."""
+from world_depth import place
 import math
 import random
 import pygame as pg
+import mission_style as ms
 
 import flow
 
@@ -39,8 +41,10 @@ def pipe(s, x, y, sides, rim, body):
         leg(s, x, y, side, 8, body)
         dx, dy = SIDE[side]
         u, v = x + dx * 27, y + dy * 27
+        d.line(s, INK, (u-dy*10, v-dx*10), (u+dy*10, v+dx*10), 9)
         d.line(s, PALE, (u - dy * 9, v - dx * 9), (u + dy * 9, v + dx * 9), 4)
     d.circle(s, body, (x, y), 4)
+    d.circle(s, rim, (x, y), 10, 2)
 
 
 def fluid(s, x, y, came, out, frac, t):
@@ -60,10 +64,13 @@ def pump(r, s, o, x, y, t):
     running = o.phase in ("flow", "gush", "over")
     d.ellipse(s, INK, (x - 42, y + 8, 76, 26))
     d.rect(s, INK, (x - 38, y - 26, 62, 50), 0, 6)
-    d.rect(s, RIM, (x - 35, y - 23, 56, 44), 0, 5)
+    ms.armor(s, x - 35, y - 23, 56, 44, RIM)
+    ms.grille(s, x - 30, y - 4, 18, 3)
     bob = math.sin(t * (9 if running else 2)) * (8 if running else 2)
     d.rect(s, STEEL, (x - 24, y - 40 + bob, 12, 28))
     d.rect(s, GOLD, (x - 29, y - 46 + bob, 22, 9), 0, 3)
+    d.rect(s, PALE, (x - 22, y - 36 + bob, 3, 23))
+    ms.armor(s, x - 29, y - 17, 22, 10, STEEL)
     d.circle(s, INK, (x + 6, y - 2), 13)
     d.circle(s, GOLD if o.phase == "count" and int(t * 4) % 2 else CYAN, (x + 6, y - 2), 9)
     d.line(s, INK, (x + 20, y), (x + 46, y), 22)
@@ -81,7 +88,10 @@ def refinery(r, s, o, x, y, t):
     d.line(s, INK, (x - 54, y), (x - 26, y), 22)
     d.line(s, OIL if full else STEEL, (x - 54, y), (x - 26, y), 10)
     d.rect(s, INK, (x - 30, y - 50, 62, 86), 0, 12)
-    d.rect(s, RIM, (x - 27, y - 47, 56, 80), 0, 10)
+    ms.armor(s, x - 27, y - 47, 56, 80, RIM, 10)
+    d.rect(s, STEEL, (x - 21, y - 37, 6, 59))
+    for i in range(11):
+        d.rect(s, PALE, (x - 14, y - 34 + i * 5, 6 if i % 5 == 0 else 3, 1))
     for k in range(3):
         d.line(s, STEEL, (x - 27, y - 30 + k * 26), (x + 28, y - 30 + k * 26), 3)
     d.rect(s, INK, (x - 8, y - 38, 18, 62))
@@ -126,8 +136,8 @@ def draw(r, s, o, cx, cy, t):
         d.arc(s, HOT, (x - 26, y - 26, 52, 52), 0, math.tau * min(1.0, seconds / o.STOMP), 4)
     px, py = o.pump[0] - cx, o.pump[1] - cy
     rx, ry = o.refinery[0] - cx, o.refinery[1] - cy
-    pump(r, s, o, px, py, t)
-    refinery(r, s, o, rx, ry, t)
+    place(r, py, pump, r, s, o, px, py, t)
+    place(r, ry, refinery, r, s, o, rx, ry, t)
     if o.phase == "waiting" and not o.done:
         d.rect(s, INK, (left + flow.COLS * T / 2 - 136, top - 4, 272, 16), 0, 4)
         r.fonts.text(s, "STAND ON A PIPE AND PRESS ACTION", 8, CYAN, (left + flow.COLS * T / 2, top + 4), "mc")

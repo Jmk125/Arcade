@@ -66,6 +66,9 @@ def floor():
         for y in (20, T.TIGHT[1] + 12):
             d.rect(f, INK, (x - 14, y, 28, 98))
             d.rect(f, STONE, (x - 10, y + 4, 20, 90))
+            for j in range(5):
+                d.rect(f, INK, (x-10, y+8+j*18, 20, 3))
+                d.rect(f, SAND, (x-9, y+11+j*18, 16, 2))
     _floor = f
     return f
 
@@ -277,8 +280,13 @@ def entrance(r, s, o, cx, cy, t):
     x, y = o.x - cx, o.y - cy
     d.ellipse(s, INK, (x - 66, y - 34, 132, 86))
     d.ellipse(s, STONE, (x - 60, y - 30, 120, 76))
+    d.ellipse(s, SAND, (x-56, y-27, 112, 69), 3)
+    d.rect(s, INK, (x-36, y-20, 72, 54), 0, 6)
+    for side in (-1, 1):
+        glyph(s, 1, x+side*45, y+5, GOLD, 6)
     for i in range(5):
         d.rect(s, (150 - i * 30, 122 - i * 25, 84 - i * 17), (x - 34 + i * 4, y - 18 + i * 10, 68 - i * 8, 10))
+        d.rect(s, (205-i*40, 167-i*32, 117-i*22), (x-34+i*4, y-18+i*10, 68-i*8, 2))
     for side in (-1, 1):
         d.rect(s, INK, (x + side * 62 - 9, y - 52, 18, 66), 0, 4)
         d.rect(s, SAND, (x + side * 62 - 6, y - 49, 12, 60), 0, 3)

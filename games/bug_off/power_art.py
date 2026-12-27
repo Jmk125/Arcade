@@ -1,7 +1,9 @@
 """Live Wire art: the generator, the electrified cables and the tesla pylons."""
+from world_depth import place
 import math
 import random
 import pygame as pg
+import mission_style as ms
 
 d = pg.draw
 INK = (13, 17, 33)
@@ -35,16 +37,19 @@ def plug(s, x, y):
 
 def generator(s, x, y, t, live):
     d.ellipse(s, INK, (x - 46, y - 4, 92, 34))
+    ms.plinth(s, x, y + 13, 92, 34)
     d.rect(s, INK, (x - 34, y - 20, 68, 38), 0, 6)
-    d.rect(s, RIM, (x - 31, y - 17, 62, 32), 0, 5)
+    ms.armor(s, x - 31, y - 17, 62, 32, RIM)
     for i in range(6):
         d.rect(s, GOLD if i % 2 else INK, (x - 31 + i * 10.4, y + 8, 11, 7))
     for side in (-24, 24):
         d.rect(s, INK, (x + side - 9, y - 38, 18, 32), 0, 5)
         for j in range(4):
             d.line(s, COPPER, (x + side - 7, y - 34 + j * 7), (x + side + 7, y - 33 + j * 7), 4)
+            d.rect(s, GOLD, (x + side - 5, y - 35 + j * 7, 4, 2))
+        ms.armor(s, x + side - 7, y - 38, 14, 5, STEEL)
     d.circle(s, INK, (x, y - 16), 19)
-    d.circle(s, STEEL, (x, y - 16), 16)
+    ms.collar(s, x, y - 16, 18)
     glow = CYAN if live else (90, 130, 150)
     d.circle(s, mix(INK, glow, 0.55 + 0.3 * math.sin(t * 6)), (x, y - 16), 11)
     for i in range(3):
@@ -122,7 +127,7 @@ def draw(r, s, o, cx, cy, t):
     if o.on and not o.done and o.surge is None:
         d.circle(s, (40, 82, 104), (x, y), int(o.REACH), 1)   # how far the cable reaches
     if not o.done:
-        generator(s, x, y, t, o.on)
+        place(r, y, generator, s, x, y, t, o.on)
         for c in o.cables.values():
             cable(s, [(u - cx, v - cy) for u, v in c.nodes], t, c.integrity)
             u, v = c.p.x - cx, c.p.y - cy
@@ -130,7 +135,7 @@ def draw(r, s, o, cx, cy, t):
             d.rect(s, mix(HOT, CYAN, c.integrity / 100), (u - 15, v + 19, max(0, int(30 * c.integrity / 100)), 3))
     for i, (u, v) in enumerate(ends):
         lit = o.done or i in o.linked
-        pylon(r, s, u, v, t, lit, bool(o.cables) and not lit, i)
+        place(r, v, pylon, r, s, u, v, t, lit, bool(o.cables) and not lit, i)
     if o.done:
         return
     if o.charge is not None and o.surge is None:

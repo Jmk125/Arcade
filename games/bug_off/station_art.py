@@ -3,6 +3,7 @@ import math
 import random
 import pygame as pg
 
+import cinder_lava
 import dropship
 import landing
 import meltdown_art
@@ -27,33 +28,46 @@ BLUE = (80, 150, 255)
 PURPLE = (196, 120, 255)
 KEY = (255, 0, 255)
 DOOR_COL = {"card": RED, "power": BLUE, "shortcut": PURPLE, "crack": (170, 130, 96), "bridge": GOLD}
-MOLTEN = []
 
 
-def molten():
-    """Four frames of a seamless 128px patch of lava."""
-    if not MOLTEN:
-        rng = random.Random(7)
-        blobs = [(rng.randrange(128), rng.randrange(128), rng.randrange(14, 46), rng.randrange(6, 14),
-                  rng.choice([LAVA, HOT, (206, 70, 22), (122, 34, 18)])) for _ in range(46)]
-        for frame in range(4):
-            s = pg.Surface((128, 128))
-            s.fill((150, 44, 18))
-            for x, y, w, h, col in blobs:
-                x = (x + frame * 3) % 128
-                for ox in (-128, 0, 128):
-                    for oy in (-128, 0, 128):
-                        d.ellipse(s, col, (x + ox, y + oy, w, h))
-            MOLTEN.append(s)
-    return MOLTEN
+def furnace_edges(s, m):
+    """Bake the heat tint and jointed steel edging into the static deck."""
+    rim = pg.Surface((TILE, 10))
+    rim.fill(INK)
+    rim.fill((99, 57, 61), (0, 1, TILE, 6))
+    rim.fill((255, 119, 39), (0, 1, TILE, 2))
+    rim.fill((48, 37, 49), (2, 4, TILE-4, 4))
+    for x in (4, 14, 24):
+        d.line(rim, (236, 152, 56), (x, 7), (x+3, 4), 3)
+    glow = pg.Surface((TILE, TILE))
+    for y in range(TILE):
+        k = (1-y/TILE)**2
+        glow.fill((int(109*k), int(29*k), int(4*k)), (0, y, TILE, 1))
+    edges = []
+    for i, (dx, dy) in enumerate(((0,-1), (-1,0), (0,1), (1,0))):
+        edges.append((dx, dy, pg.transform.rotate(rim, i*90), pg.transform.rotate(glow, i*90)))
+    for ty in range(M.TH):
+        for tx in range(M.TW):
+            if m.tile(tx, ty) != M.FLOOR:
+                continue
+            x, y = tx*TILE, ty*TILE
+            for dx, dy, strip, light in edges:
+                neighbor = m.tile(tx+dx, ty+dy)
+                outside = ty >= M.TH - M.CELL_H + 4 and neighbor == M.WALL
+                if neighbor == M.LAVA or outside:
+                    s.blit(light, (x, y), special_flags=pg.BLEND_RGB_ADD)
+                    s.blit(strip, (x + max(dx, 0)*(TILE-10), y + max(dy, 0)*(TILE-10)))
 
 
 def plate(s, x, y, v):
     d.rect(s, (60, 53, 66) if v < 3 else (54, 48, 61), (x, y, TILE, TILE))
     d.rect(s, (38, 32, 44), (x, y, TILE, TILE), 1)
+    d.line(s, (82, 73, 86), (x+2, y+1), (x+29, y+1))
+    d.line(s, (32, 28, 41), (x+2, y+30), (x+29, y+30), 2)
     if v == 7:
         for j in range(3):
             d.rect(s, (26, 20, 30), (x + 6, y + 8 + j * 7, 20, 3))
+            d.rect(s, (99, 83, 93), (x+6, y+11+j*7, 20, 1))
     elif v == 6:
         for u in (5, 26):
             for w in (5, 26):
@@ -75,16 +89,24 @@ def deck(station):
                 if kind == M.FLOOR:
                     plate(s, x, y, v)
                 elif kind == M.WALL and ty >= M.TH - M.CELL_H + 4:
-                    if any(m.tile(tx + i, ty + j) == M.FLOOR for i in (-1, 0, 1) for j in (-1, 0, 1)):
-                        d.rect(s, INK, (x + 12, y + 8, 10, 18))
-                        d.rect(s, PALE, (x + 14, y + 10, 6, 8))
-                        d.line(s, STEEL, (x, y + 14), (x + TILE, y + 14), 3)
+                    # Radial outriggers under the exposed landing platform.
+                    for dx, dy in ((0,1), (0,-1), (1,0), (-1,0)):
+                        if m.tile(tx+dx, ty+dy) != M.FLOOR:
+                            continue
+                        u, v = x+16+dx*16, y+16+dy*16
+                        for length, thickness, col in ((19, 17, INK), (16, 11, (85, 63, 72)), (12, 5, STEEL)):
+                            d.line(s, col, (u,v), (u-dx*length,v-dy*length), thickness)
+                        d.circle(s, INK, (u-dx*14,v-dy*14), 6)
+                        d.circle(s, HOT, (u-dx*14,v-dy*14), 3)
                 elif kind == M.WALL:
                     near = [m.tile(tx + i, ty + j) for i in (-1, 0, 1) for j in (-1, 0, 1)]
                     if any(n != M.WALL for n in near):
                         d.rect(s, STEEL, (x, y, TILE, TILE))
                         d.rect(s, TOP, (x, y, TILE, 9))
                         d.rect(s, INK, (x, y, TILE, TILE), 2)
+                        d.rect(s, (90, 76, 94), (x+4, y+11, 24, 5))
+                        for offset in (5, 24):
+                            d.rect(s, (65, 54, 74), (x+offset, y+4, 3, 3))
                         if m.tile(tx, ty + 1) != M.WALL:            # a face you look at, below the cap
                             d.rect(s, (70, 60, 78), (x, y + 18, TILE, 14))
                             if v < 3:
@@ -95,8 +117,14 @@ def deck(station):
         for u, v in ((-24, 0), (24, 0)):
             d.rect(s, GOLD, (room.x + u - 6, room.y - 42, 12, 84))
         d.rect(s, GOLD, (room.x - 24, room.y - 6, 48, 12))
+        for i in range(32):
+            a = i * math.tau / 32
+            u, v = math.cos(a), math.sin(a)
+            d.line(s, GOLD if i % 4 == 0 else STEEL,
+                   (room.x+102*u, room.y+102*v), (room.x+116*u, room.y+116*v), 5)
         for room in station.rooms.values():
             trim(s, room)
+        furnace_edges(s, m)
         s.set_colorkey(KEY)
         station.deck = s.convert() if pg.display.get_surface() else s
     return station.deck
@@ -336,20 +364,8 @@ def world(app, surf, g, p, t):
         cy += random.uniform(-3, 3)
     cx, cy = int(cx), int(cy)
 
-    patch = molten()[int(t * 4) % 4]
-    for x in range(-(cx % 128), width, 128):
-        for y in range(-(cy % 128), height, 128):
-            surf.blit(patch, (x, y))
+    cinder_lava.draw(surf, cx, cy, t)
     surf.blit(deck(s), (0, 0), (cx, cy, width, height))
-    # pools and channels inside the walls show the lava underneath; give them a lip
-    for ty in range(max(0, cy // TILE), min(M.TH, (cy + height) // TILE + 1)):
-        for tx in range(max(0, cx // TILE), min(M.TW, (cx + width) // TILE + 1)):
-            if s.map.tile(tx, ty) == M.LAVA:
-                x, y = tx * TILE - cx, ty * TILE - cy
-                for i, j, edge in ((0, -1, (x, y, TILE, 5)), (0, 1, (x, y + TILE - 3, TILE, 3)),
-                                   (-1, 0, (x, y, 3, TILE)), (1, 0, (x + TILE - 3, y, 3, TILE))):
-                    if s.map.tile(tx + i, ty + j) != M.LAVA:
-                        surf.fill(INK, edge)
     room = s.pad
     for i in range(8):
         a = i * math.tau / 8 + .39

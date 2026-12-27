@@ -1,4 +1,5 @@
 """Art for the Ancient Gate and the Dark Between."""
+from world_depth import place
 import math
 import random
 import pygame as pg
@@ -31,6 +32,11 @@ def arch(s, x, y, t, rings=0, opened=False, waking=0.0):
         k = 1.0 if opened else waking
         d.circle(s, INK, (cx, cy), 56 * k + 4)
         d.circle(s, (20, 8, 40), (cx, cy), 56 * k)
+        for i in range(5):
+            radius = (53-i*9)*k
+            d.circle(s, (58-i*8, 21-i*4, 110-i*18), (cx, cy), radius)
+            a = t*2 + i*2
+            d.arc(s, VIOLET, (cx-radius, cy-radius, radius*2, radius*2), a, a+1.4, 2)
         for i in range(34):
             f = (i / 34 + t * 0.25) % 1
             a = i * 2.4 + t * 2.2
@@ -48,6 +54,13 @@ def arch(s, x, y, t, rings=0, opened=False, waking=0.0):
     for side in (-1, 1):
         d.rect(s, INK, (cx + side * 62 - 17, cy + 30, 34, 56), 0, 4)
         d.rect(s, STONE, (cx + side * 62 - 14, cy + 33, 28, 50), 0, 3)
+        u = cx + side*62
+        d.rect(s, (147, 136, 171), (u-12, cy+35, 3, 43))
+        d.rect(s, INK, (u-14, cy+73, 28, 5))
+        for j in range(3):
+            v = cy + 41 + 10*j
+            d.lines(s, VIOLET if opened else INK, False,
+                    [(u-7, v), (u, v+5), (u+7, v)], 3)
     for i in range(3):                                              # one socket per relic
         u, v = cx + (i - 1) * 52, cy - (78 if i == 1 else 58)
         d.circle(s, INK, (u, v), 12)
@@ -60,7 +73,8 @@ def arch(s, x, y, t, rings=0, opened=False, waking=0.0):
 
 def planet(r, s, o, cx, cy, t):
     x, y = o.x - cx, o.y - cy
-    arch(s, x, y, t, o.placed, o.phase == "enter", 1 - o.timer / N.OPENING if o.phase == "opening" else 0.0)
+    if not o.done:  # The sealed arch is drawn by field_art.history.
+        place(r, y, arch, s, x, y, t, o.placed, o.phase == "enter", 1 - o.timer / N.OPENING if o.phase == "opening" else 0.0)
     for i, (a, b) in enumerate(o.sites):
         u, v = a - cx, b - cy
         d.ellipse(s, INK, (u - 22, v - 6, 44, 20))

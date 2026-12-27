@@ -76,6 +76,7 @@ PROMPT = {"upload": "PRESS ACTION: START UPLOAD", "hack": "PRESS ACTION: HACK TE
 
 KIND_COL.update(drill_art.COLORS)
 import mission_art
+import world_depth
 import operations
 import campaign
 import expeditions
@@ -514,13 +515,14 @@ class Renderer:
                 age = g.t - st
                 c = shade(col, 0.55 if age < 20 else 0.45)
                 pygame.draw.ellipse(surf, c, (sx - cx - sr, sy - cy - sr * 0.7, sr * 2, sr * 1.4))
-        field_art.history(self,surf,g,cx,cy,t)
-        self.draw_ground_objs(surf, g, cx, cy, t)
-        for o in g.objs:
-            if not (g.secrets.waiting and o is g.secrets.target):field_art.stage(self,surf,o,cx,cy,t)
-        for x,y,state,left in g.plants:
-            if -60<x-cx<width+60 and -60<y-cy<height+60:
-                landscapes.flytrap(surf,x-cx,y-cy,state,left,g.t)
+        with world_depth.collect(self, cy) as ents:
+            field_art.history(self,surf,g,cx,cy,t)
+            self.draw_ground_objs(surf, g, cx, cy, t)
+            for o in g.objs:
+                if not (g.secrets.waiting and o is g.secrets.target):field_art.stage(self,surf,o,cx,cy,t)
+            for x,y,state,left in g.plants:
+                if -60<x-cx<width+60 and -60<y-cy<height+60:
+                    landscapes.flytrap(surf,x-cx,y-cy,state,left,g.t)
         # pickups
         for it in (() if departing or g.phase == "intro" else g.pickups):
             x, y = it["x"] - cx, it["y"] - cy
@@ -534,15 +536,24 @@ class Renderer:
                     s = self.rock(rr, var)
                     surf.blit(s, (rx - cx - s.get_width() // 2, ry - cy - s.get_height() // 2))
         if g.phase == "intro":
+            for _, _, draw in sorted(ents, key=lambda item: item[0]):
+                draw()
             landing.draw_pods(self, surf, g, cx, cy)
             return cx, cy
         if departing:
             for e in g.enemies:
                 if -50 < e.x-cx < width+50 and -50 < e.y-cy < height+50:
-                    self.draw_enemy(surf,e,cx,cy,t)
+                    ents.append((e.y, 0, e))
             for q in g.alive_players():
                 if q.i not in g.boarded:
-                    self.draw_player(surf,q,cx,cy,t)
+                    ents.append((q.y, 1, q))
+            for _, kind, obj in sorted(ents, key=lambda item: item[0]):
+                if kind == 2:
+                    obj()
+                elif kind == 0:
+                    self.draw_enemy(surf,obj,cx,cy,t)
+                else:
+                    self.draw_player(surf,obj,cx,cy,t)
             dropship.draw(self,surf,g,g.ex[0]-cx,g.ex[1]-cy,g.ex_clock)
             return cx,cy
         for x,y,kind,age in g.salvage.opened:
@@ -581,7 +592,6 @@ class Renderer:
                     if e.dead and -80<e.x-cx<width+80 and -80<e.y-cy<height+80:
                         tower_art.stump(surf,e.x-cx,e.y-cy,t)
         # entities (sorted by y)
-        ents = []
         for e in g.enemies:
             m = 150 if e.kind=="tower" else 50          # towers stand tall
             if -m < e.x - cx < width + m and -m < e.y - cy < height + m:
@@ -591,7 +601,9 @@ class Renderer:
                 ents.append((q.y, 1, q))
         ents.sort(key=lambda a: a[0])
         for _, kind, o in ents:
-            if kind == 0:
+            if kind == 2:
+                o()
+            elif kind == 0:
                 self.draw_enemy(surf, o, cx, cy, t)
                 if getattr(o,"specimen",False) or getattr(o,"hatchling",False):
                     mission_art.mark(self,surf,o,cx,cy)
@@ -1037,7 +1049,7 @@ class Renderer:
             if st=="open":
                 pygame.draw.circle(surf,GREEN,(x,y),G.BOARD_RADIUS,2)
         if g.vintage:
-            remote_art.station(self,surf,g.vintage,g.vintage.x-cx,g.vintage.y-cy,t)
+            world_depth.place(self, g.vintage.y-cy, remote_art.station, self,surf,g.vintage,g.vintage.x-cx,g.vintage.y-cy,t)
         for o in g.objs:
             if g.secrets.waiting and o is g.secrets.target:
                 secret_art.beacon(self,surf,g,cx,cy)
@@ -1063,7 +1075,7 @@ class Renderer:
                         a = t*.4+i*math.pi/3
                         pygame.draw.circle(surf,WHITE,(x+34*math.cos(a),y+34*math.sin(a)),3)
                     if o.usable():
-                        remote_art.station(self,surf,o,x,y,t)
+                        world_depth.place(self, y, remote_art.station, self, surf, o, x, y, t)
                         self.fonts.text(surf,"ANCIENT SEAL",8,WHITE,(x,y-94),"tc")
                     else:
                         for ax,ay in (o.sites() if o.phase=="rumble" else [(o.x,o.y)]):
@@ -1071,7 +1083,7 @@ class Renderer:
             elif o.kind in ("upload","hack") or o.kind in G.PUZZLES:
                 x, y = o.x - cx, o.y - cy
                 if -60 < x < width + 60 and -60 < y < height + 96:
-                    remote_art.station(self,surf,o,x,y,t)
+                    world_depth.place(self, y, remote_art.station, self, surf, o, x, y, t)
 
                     if o.kind == "upload" and o.on and not o.done:
                         for k in range(24):

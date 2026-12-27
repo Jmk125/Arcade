@@ -1,7 +1,9 @@
 """Meltdown art: the core, its gauges, the coolant tank and the control rods."""
+from world_depth import place
 import math
 import random
 import pygame as pg
+import mission_style as ms
 
 import meltdown as M
 
@@ -42,12 +44,17 @@ def core(s, o, x, y, t):
     shake = random.uniform(-3, 3) if running and o.temp > 85 else 0
     x += shake
     d.ellipse(s, INK, (x - 92, y - 4, 184, 80))
-    d.ellipse(s, RIM, (x - 82, y, 164, 68))
+    ms.plinth(s, x, y + 36, 184, 80)
     for side in (-1, 1):                                                # cooling stacks
         u = x + side * 66
         d.polygon(s, INK, [(u - 24, y + 24), (u - 15, y - 66), (u + 15, y - 66), (u + 24, y + 24)])
         d.polygon(s, STEEL, [(u - 20, y + 20), (u - 12, y - 62), (u + 12, y - 62), (u + 20, y + 20)])
         d.ellipse(s, INK, (u - 16, y - 72, 32, 14))
+        d.ellipse(s, ms.DARK, (u - 11, y - 69, 22, 7))
+        d.line(s, PALE, (u - 9, y - 56), (u - 16, y + 16), 3)
+        for j in range(3):
+            ms.armor(s, u - 13 - j*2, y - 49 + j*27, 26 + j*4, 8, RIM)
+        ms.grille(s, u - 9, y - 38, 18, 3)
         hot = o.temp > M.HOT and running
         if running or o.hiss > 0:
             for k in range(5):
@@ -57,6 +64,10 @@ def core(s, o, x, y, t):
     d.rect(s, INK, (x - 46, y - 92, 92, 128), 0, 24)                    # the vessel
     d.rect(s, STEEL, (x - 41, y - 87, 82, 118), 0, 20)
     d.rect(s, INK, (x - 25, y - 70, 50, 80), 0, 14)
+    for side in (-1, 1):
+        ms.grille(s, x + side*33 - 6, y - 55, 12, 10)
+    for i in range(5):
+        d.rect(s, ms.DARK, (x-16, y-58+i*14, 32, 6))
     if o.phase == "run" or o.done:
         d.rect(s, mix(INK, col, 0.55), (x - 21, y - 66, 42, 72), 0, 11)
         beat = 1 + math.sin(t * (3 + o.temp / 9)) * 0.18
@@ -116,7 +127,7 @@ def meter(r, s, o, x, y):
     d.line(s, INK, (u, y - 5), (u, y + 19), 7)
     d.line(s, WHITE, (u, y - 4), (u, y + 18), 3)
     col = heat_colour(o.temp)
-    word = "TOO COLD" if o.temp < M.COLD else "CHARGING" if o.temp <= M.HOT else "TOO HOT!"
+    word = "FULL POWER" if o.done else "TOO COLD" if o.temp < M.COLD else "CHARGING" if o.temp <= M.HOT else "TOO HOT!"
     r.fonts.text(s, "%d DEG  %s" % (o.temp, word), 8, col, (x, y - 8), "mc")
     d.rect(s, RIM, (left, y + 24, w, 14), 0, 4)
     d.rect(s, GOLD, (left, y + 24, int(w * o.charge), 14), 0, 4)
@@ -132,12 +143,16 @@ def draw(r, s, o, cx, cy, t):
         for i, (u, v) in enumerate(o.rods):
             rod(r, s, o, i, u - cx, v - cy, x, y, t)
         tank(r, s, o, o.tank[0] - cx, o.tank[1] - cy, t)
+    place(r, y, _vessel, r, s, o, x, y, t)
+
+
+def _vessel(r, s, o, x, y, t):
     core(s, o, x, y, t)
     if o.blast > 0:
         k = 1 - o.blast / 1.6
         for i, col in enumerate((WHITE, CYAN if o.done else HOT, GOLD)):
             d.circle(s, col, (x, y - 30), max(8, 430 * k - i * 26), max(1, int(14 * (1 - k))))
-    if o.phase == "run" and not o.done:
+    if (o.phase == "run" and not o.done) or (o.done and o.blast > 0):   # hold on 100% at the end
         meter(r, s, o, x, y - 168)
     elif o.phase == "off" and not o.done:
         r.fonts.text(s, "START THE REACTOR", 8, LIME, (x, y + 80), "mc")
