@@ -143,8 +143,15 @@ class Titan(operations.Operation):
                 mx, my = mx / n, my / n
             if n > 0.15:
                 g = self.g
+                old_x, old_y = self.tx, self.ty
                 self.tx = max(130.0, min(g.W - 130.0, self.tx + mx * WALK * dt))
                 self.ty = max(220.0, min(g.H - 40.0, self.ty + my * WALK * dt))
+                if g.cut and abs(self.tx-g.cut[0]) < 115:
+                    if not g.crossing_open() or abs(self.ty-g.cut[1]) >= 31:
+                        if abs(old_x-g.cut[0]) >= 115:
+                            self.tx = old_x
+                        else:
+                            self.ty = old_y
                 self.walk += dt * 2.3
                 if abs(mx) > 0.2:
                     self.face = 1.0 if mx > 0 else -1.0

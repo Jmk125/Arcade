@@ -9,6 +9,7 @@ import drills
 import ecology
 import hive
 import operations
+import bridge
 import flow
 import rover
 import cannon
@@ -1857,6 +1858,7 @@ for key in campaign.MISSIONS:
 OBJ_CLASS["core"] = CoreObj
 for key in operations.MISSIONS:
     OBJ_CLASS[key] = partial(operations.Operation,kind=key)
+OBJ_CLASS["bridge"] = bridge.Bridge
 OBJ_CLASS["pipeline"] = flow.FlowRace
 OBJ_CLASS["rover"] = rover.Rover
 OBJ_CLASS["artillery"] = cannon.Cannon
@@ -2055,12 +2057,16 @@ class Game:
         wanted = self.plan["missions"] if self.plan else []
         pts = self.place_points(len(wanted) or min(8, 1 + (L + 2) // 2), 600)
         kinds = list(wanted[:len(pts)]) if wanted else self.pick_kinds(len(pts))
+        bridge.layout(self, kinds, pts)
         self.exclude = [(self.start[0], self.start[1], 260), (self.ex[0], self.ex[1], 220)] + [(x, y, 360) for x, y in pts]
+        if self.cut:
+            self.exclude.extend((self.cut[0], y, 180) for y in range(0, self.H+100, 100))
+            self.exclude.append((self.cut[0]-211, self.cut[1], 250))
         self.gorges=[pt for k,pt in zip(kinds,pts) if k=="bridge"]
         # Reopen historic crossings where the new deployment leaves both banks free.
         self.restored_gaps=[]
         for k,x,y,_ in self.changes:
-            if k=="bridge" and all(math.dist((x,y),pt)>570 for pt in [self.ex,self.start,*pts,*self.restored_gaps]):
+            if k=="bridge" and (not self.cut or abs(x-self.cut[0])>420) and all(math.dist((x,y),pt)>570 for pt in [self.ex,self.start,*pts,*self.restored_gaps]):
                 self.restored_gaps.append((x,y))
         self.gorges.extend(self.restored_gaps)
         self.exclude.extend((a,b,310 if k=="bridge" else 69) for k,a,b,_ in self.changes)
@@ -2220,8 +2226,14 @@ class Game:
             self.rock_list.append(rock)
             cnt += 1
 
+    def crossing_open(self):
+        return any(o.kind=="bridge" and (o.done or o.phase=="built") for o in self.objs)
+
     def in_rock(self, x, y, r=0,ground=True):
         if self.station:return self.station.solid(x,y,r,ground)
+        if ground and self.cut and abs(x-self.cut[0]) < bridge.EDGE+r:
+            if abs(y-self.cut[1])+r >= bridge.LANE or not self.crossing_open():
+                return True
         if ground and self.sky_gaps and frontier.void(self,x,y,r):return True
         cx, cy = int(x) >> 7, int(y) >> 7
         for gx in (cx - 1, cx, cx + 1):
@@ -2242,7 +2254,7 @@ class Game:
                         else:x=u+(154+r)*(1 if x>u else -1)
                         break
             for a,b in self.gorges:
-                if abs(x-a)<120+r and abs(y-b)<277+r:
+                if abs(x-a)<120+r and (self.cut==(a,b) or abs(y-b)<277+r):
                     x=a+(125+r if x>=a else -125-r)
             if not self.in_rock(x, y, r):
                 return x, y
@@ -3278,6 +3290,16 @@ class Game:
             st["px"], st["py"] = p.x, p.y
         if self.weather.meteors:
             mx,my = self.weather.dodge(p,mx,my)
+        if self.cut and lead and self.crossing_open() and not p.hack:
+            x,y = self.cut
+            if abs(p.x-x)<bridge.EDGE or (p.x-x)*(lead.x-x)<0:
+                # Line up on the bank before steering down the deck.
+                side = 1 if p.x>x else -1
+                if abs(p.y-y)>14 and abs(p.x-x)>=bridge.EDGE:
+                    mx,my = x+side*165-p.x, y-p.y
+                else:
+                    mx,my = lead.x-p.x, y-p.y
+
         n = math.hypot(mx, my)
         if n > 1:
             mx, my = mx / n, my / n
@@ -3864,6 +3886,8 @@ class Game:
             return f"BOARD NOW! LIFTOFF IN {self.boarding_seconds}s"
         left = [o for o in self.objs if not o.done]
         for o in left:
+            if o.kind=="bridge" and o.phase=="inbound":
+                return "RETURN TO THE DROP ZONE" if o.paused else f"DEFEND THE BEACON  /  BEAM {len(o.fixed)+1}/3  /  {math.ceil(o.timer)}s"
             if o.kind=="rescue" and o.phase!="call":
                 if o.paused:return "RETURN TO THE DEFENSE ZONE"
                 return {"drop":"DEFEND THE DROP ZONE","collect":"COLLECT THE DECRYPTOR",

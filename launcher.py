@@ -31,6 +31,8 @@ import pygame
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 import updater
+import padmap
+import padsetup
 GAMES_DIR = Path(os.environ.get("ARCADE_GAMES", ROOT / "games"))
 LOG_DIR = ROOT / "logs"
 STATS_FILE = ROOT / "stats.json"
@@ -226,7 +228,10 @@ class App:
         last = self.stats.get("_last")
         self.sel = next((i for i, g in enumerate(self.games) if g.key == last), 0)
         self.top = 0
-        self.mode = "list"            # list | menu | themes | update
+        self.mode = "list"            # list | menu | themes | update | pad | setup
+        self.pad_sel = 0
+        self.setup_run = None         # the controller walk-through, while it is open
+        self.held_since = None        # a button held a long time opens controller setup (rescue for bad wiring)
         self.menu_sel = 0
         self.theme_sel = 0
         self.theme_prev = self.theme_key
@@ -371,13 +376,20 @@ class App:
         try:
             j = pygame.joystick.Joystick(index)
             self.joys[j.get_instance_id()] = j
+            padmap.view(j)                  # remember its button mapping, if it has one
         except pygame.error:
             pass
 
     # ---- input -----------------------------------------------------------
     def poll(self):
         acts = []
+        events = []
         for e in pygame.event.get():
+            if self.mode == "setup" and e.type not in (pygame.QUIT, pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED):
+                self.setup_run.event(e, time.time())       # the walk-through needs the untranslated controls
+            else:
+                events += padmap.translate(e)
+        for e in events:
             if e.type == pygame.QUIT:
                 acts.append("menu")
             elif e.type == pygame.KEYDOWN:
@@ -420,6 +432,19 @@ class App:
 
     def handle(self, act):
         n = len(self.games)
+        if self.mode == "setup":
+            return
+        if self.mode == "pad":
+            items = self.pad_items()
+            if act in ("up", "down"):
+                self.pad_sel = (self.pad_sel + (-1 if act == "up" else 1)) % len(items)
+                self.snd("move")
+            elif act == "menu":
+                self.mode = "menu"
+                self.snd("back")
+            elif act == "select":
+                items[self.pad_sel][1]()
+            return
         if self.mode == "themes":
             if act in ("up", "down", "pgup", "pgdn"):
                 self.theme_sel = (self.theme_sel + (-1 if act in ("up", "pgup") else 1)) % len(THEME_ORDER)
@@ -497,6 +522,10 @@ class App:
             self.theme_sel = THEME_ORDER.index(self.theme_key)
             self.snd("start")
 
+        def controller():
+            self.mode, self.pad_sel = "pad", 0
+            self.snd("start")
+
         def quit_to(cmd):
             def f():
                 self.after_exit = cmd
@@ -506,11 +535,102 @@ class App:
         return [
             ("RESUME", resume),
             ("THEME...", themes),
+            ("CONTROLLER...", controller),
             ("UPDATE GAMES" + (" *" if self.upd.get("state") == "available" else ""), self.open_updates),
             ("EXIT TO DESKTOP", quit_to(None)),
             ("RESTART", quit_to(["systemctl", "reboot"])),
             ("SHUT DOWN", quit_to(["systemctl", "poweroff"])),
         ]
+
+    # ---- arcade controller -----------------------------------------------
+    def pad_items(self):
+        def back():
+            self.mode = "menu"
+            self.snd("back")
+
+        def reset():
+            padmap.clear()
+            self.notice = ("CONTROLLER IS BACK TO NORMAL", time.time() + 4)
+            self.mode = "list"
+            self.snd("start")
+
+        items = [("SET UP BUTTONS", self.open_setup)]
+        if padmap.load():
+            items.append(("RESET TO NORMAL", reset))
+        return items + [("BACK", back)]
+
+    def open_setup(self):
+        if not self.joys:
+            self.notice = ("NO CONTROLLER FOUND", time.time() + 4)
+            self.mode = "list"
+            self.snd("back")
+            return
+        self.setup_run = padsetup.Setup(self.joys, time.time())
+        self.mode = "setup"
+        self.snd("start")
+
+    def tick_setup(self):
+        now = time.time()
+        if self.mode != "setup":
+            down = any(j.get_button(b) for j in self.joys.values() for b in range(j.get_numbuttons()))
+            self.held_since = (self.held_since or now) if down else None
+            if self.held_since and now - self.held_since > 6 and self.mode in ("list", "menu", "pad"):
+                self.held_since = None
+                self.open_setup()
+            return
+        run = self.setup_run
+        step = run.step
+        run.tick(now)
+        if run.step != step:
+            self.snd("move")
+        if run.done:
+            for j in self.joys.values():
+                padmap.view(j)
+            padmap.reset_state()
+            self.axis_state = {}
+            self.held_since = None
+            self.notice = ("CONTROLLER SAVED" if run.done == "saved" else "CONTROLLER SETUP CANCELLED", now + 4)
+            self.setup_run, self.mode = None, "list"
+            self.snd("start" if run.done == "saved" else "back")
+
+    def draw_setup(self):
+        th, win, run = self.th, self.th["kind"] == "win98", self.setup_run
+        d = pygame.Surface((W, H), pygame.SRCALPHA)
+        d.fill((0, 0, 0, 170))
+        self.screen.blit(d, (0, 0))
+        self.texts = []
+        rect = pygame.Rect(30, 24, W - 60, H - 48)
+        self.box(rect, th["sel_border"] if th["kind"] == "synth" else None, title="Controller setup" if win else None)
+        ink = th["text"]
+        strong = ink if win else th["accent"]
+        head = th["accent"] if win else th["title"]
+        left = max(0, int(run.deadline - time.time()) + 1)
+        if not run.reviewing:
+            _, ask, hint = padmap.TARGETS[run.step]
+            self.centered("CONTROLLER SETUP  %d OF %d" % (run.step + 1, len(padmap.TARGETS)), self.f_small, strong, 46)
+            self.centered("PRESS THE ONE YOU WANT FOR", self.f_small, ink, 74)
+            self.centered(ask, self.f_big, head, 92)
+            self.centered(self.label(hint), self.f_small, ink, 130)
+            if run.message:
+                self.centered(run.message, self.f_small, strong, 152)
+            if run.iid is None:
+                self.centered("WAITING FOR THE CONTROLLER... %d" % left, self.f_small, ink, 184)
+            else:
+                self.centered("DON'T HAVE ONE? PRESS A BUTTON YOU ALREADY SET", self.f_small, ink, 178)
+                self.centered("OR WAIT %d SECONDS TO SKIP" % left, self.f_small, ink, 193)
+            self.centered("KEYBOARD: S SKIP, BACKSPACE REDO, ESC CANCEL", self.f_tiny, th["dim"], 224)
+            return
+        self.centered("HERE IS WHAT YOU SET", self.f_med, strong, 42 if win else 36)
+        for i, (name, ask, _) in enumerate(padmap.TARGETS):
+            x, y = (52, 250)[i // 6], 62 + (i % 6) * 19
+            s = run.mapping.get(name)
+            what = "-" if not s else "#%d" % (s[1] + 1) if s[0] == "b" else "STICK"
+            self.text("%s: %s" % (ask, what), self.f_small, ink if s else th["dim"], (x, y))
+        keep = [n for n in ("a", "start") if n in run.mapping]
+        yes = " OR ".join({"a": "A", "start": "START"}[n] for n in keep)
+        self.centered("PRESS %s TO SAVE" % yes if keep else "PRESS ANY BUTTON TO SAVE", self.f_med, head, 186)
+        if keep:
+            self.centered("ANY OTHER BUTTON STARTS OVER  (%d)" % left, self.f_small, ink, 214)
 
     # ---- game updates ----------------------------------------------------
     def upd_start(self, fn, busy_state):
@@ -681,14 +801,18 @@ class App:
         rc = 0
         try:
             with open(LOG_DIR / f"{g.key}.log", "w") as log:
-                proc = subprocess.Popen([sys.executable, g.entry], cwd=g.path, stdout=log, stderr=subprocess.STDOUT)
+                cmd = [sys.executable, g.entry]
+                if padmap.load():                     # start through padmap so the game sees the mapped buttons
+                    cmd = [sys.executable, str(ROOT / "padmap.py"), g.entry]
+                proc = subprocess.Popen(cmd, cwd=g.path, stdout=log, stderr=subprocess.STDOUT)
                 clock = pygame.time.Clock()
                 held = None
                 while proc.poll() is None:
                     pygame.event.pump()                   # keep our window "responsive" for the OS
                     pygame.event.clear()
                     # escape hatch: hold Select + Start on a gamepad for 2 seconds to force-quit a stuck game
-                    both = any(j.get_numbuttons() > 7 and j.get_button(6) and j.get_button(7) for j in self.joys.values())
+                    both = any(j.get_numbuttons() > 7 and j.get_button(6) and j.get_button(7)
+                               for j in map(padmap.view, self.joys.values()))
                     held = (held or time.time()) if both else None
                     if held and time.time() - held > 2:
                         proc.terminate()
@@ -703,6 +827,7 @@ class App:
             (LOG_DIR / f"{g.key}.log").write_text(str(ex))
         self.reload_audio()
         self.axis_state = {}
+        padmap.reset_state()
         self.just_launched = True
         try:                                              # make sure we have keyboard focus again
             from pygame._sdl2.video import Window
@@ -1060,6 +1185,10 @@ class App:
             self.draw_choice_box("System" if self.th["kind"] == "win98" else "SYSTEM", [l for l, _ in self.menu_items()], self.menu_sel, t)
         elif self.mode == "update":
             self.draw_update_box(t)
+        elif self.mode == "pad":
+            self.draw_choice_box("Controller" if self.th["kind"] == "win98" else "CONTROLLER", [l for l, _ in self.pad_items()], self.pad_sel, t)
+        elif self.mode == "setup":
+            self.draw_setup()
         elif self.mode == "themes":
             self.draw_choice_box("Theme" if self.th["kind"] == "win98" else "THEME", [THEMES[k]["name"].title() if self.th["kind"] == "win98" else THEMES[k]["name"] for k in THEME_ORDER], self.theme_sel, t, dim=False)
         if self.th["scan"]:
@@ -1077,6 +1206,7 @@ class App:
                     if self.just_launched:                # drop any input that queued up while the game ran
                         self.just_launched = False
                         break
+                self.tick_setup()
                 if self.mode == "list" and time.time() > self.next_scan:
                     self.refresh_games()
                 if self.mode == "list" and self.upd_ok and not self.upd_busy and time.time() > self.upd_next:
@@ -1093,7 +1223,7 @@ class App:
                         f.write(time.strftime("%Y-%m-%d %H:%M:%S") + "\n" + traceback.format_exc() + "\n")
                 except OSError:
                     pass
-                self.mode = "list"
+                self.mode, self.setup_run = "list", None
                 if errors > 50:
                     raise
             clock.tick(FPS)

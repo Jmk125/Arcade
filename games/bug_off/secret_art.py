@@ -143,9 +143,6 @@ def portrait(r,k,t):
 
 def beacon(r,s,g,cx,cy):
     x,y=g.secrets.site
-    if g.secrets.key=="bridge":
-        import field_art
-        field_art.gorge(s,x-cx,y-cy,1)
     D.circle(s,GOLD,(x-cx,y-cy),31,3)
     r.fonts.text(s,"CROSS" if g.secrets.key=="bridge" else "REGROUP",10,WHITE,(x-cx,y-cy-48),"mc")
 

@@ -7,6 +7,7 @@ __pycache__/
 stats.json
 settings.json
 config.json
+controls.json
 .arcade-device
 .update_prev
 *.zip

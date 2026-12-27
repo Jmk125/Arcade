@@ -228,7 +228,8 @@ def history(r,s,g,cx,cy,t):
             import rescue_art
             rescue_art.cleared(r,s,x,y,t,age)
         elif k=="bridge":
-            if start>=0 or (a,b) in g.restored_gaps:gorge(s,x,y,1)
+            if start>=0:continue  # Active crossings are rendered along the full map.
+            if (a,b) in g.restored_gaps:gorge(s,x,y,1)
             else:
                 for i in range(-6,7):plate(s,x+12*i,y,9,49,STEEL)
         elif k in ("botrun","bombing","orbital","demo","orbitalgun","satellite","breach","charges","eggs","roots","nests","towers"):

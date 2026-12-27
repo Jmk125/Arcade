@@ -389,6 +389,7 @@ def install(g):
     seed = g.seed
     s = Station(g, seed)
     g.station = s
+    g.cut = None
     g.theme = THEME
     g.weather = Weather(THEME, seed)
     g.pname = NAME

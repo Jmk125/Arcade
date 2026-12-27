@@ -1,0 +1,117 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+
+import pygame
+
+import padmap
+import padsetup
+
+
+class FakeStick:
+    """A cabinet encoder: 12 buttons in no particular order, the stick on two axes."""
+
+    def __init__(self, iid=0):
+        self.iid, self.buttons, self.axes = iid, [0] * 12, [0.0, 0.0]
+
+    def get_guid(self): return "cab"
+    def get_instance_id(self): return self.iid
+    def get_numbuttons(self): return 12
+    def get_numaxes(self): return 2
+    def get_numhats(self): return 0
+    def get_button(self, i): return self.buttons[i]
+    def get_axis(self, i): return self.axes[i]
+    def get_hat(self, i): raise pygame.error("no hat")
+
+
+class PadTests(unittest.TestCase):
+    def setUp(self):
+        pygame.init()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.stick = FakeStick()
+        for target, name, value in ((padmap, "CONFIG", Path(folder.name) / "controls.json"),
+                                    (padmap, "_Raw", lambda i: self.stick),
+                                    (pygame.joystick, "get_count", lambda: 1)):
+            self.addCleanup(setattr, target, name, getattr(target, name))
+            setattr(target, name, value)
+        padmap._devices.clear()
+        self.now = 0.0
+
+    def event(self, kind, **k):
+        return pygame.event.Event(kind, instance_id=0, joy=0, **k)
+
+    def press(self, run, button=None, axis=None, value=0.0):
+        self.now += 1
+        if axis is None:
+            self.stick.buttons[button] = 1
+            run.event(self.event(pygame.JOYBUTTONDOWN, button=button), self.now)
+            self.stick.buttons[button] = 0
+        else:
+            self.stick.axes[axis] = value
+            run.event(self.event(pygame.JOYAXISMOTION, axis=axis, value=value), self.now)
+            self.stick.axes[axis] = 0.0
+        run.tick(self.now)
+
+    def walk(self):
+        run = padsetup.Setup({0: self.stick}, self.now)
+        for axis, value in ((1, -1.0), (1, 1.0), (0, -1.0), (0, 1.0)):
+            self.press(run, axis=axis, value=value)
+        for button in (9, 4):                 # A and B are wired somewhere odd
+            self.press(run, button)
+        self.press(run, 9)                    # no X button: press a used one to skip it
+        run.tick(self.now + 100)              # no Y button: wait and it skips itself
+        self.now += 100
+        self.press(run, 0)                    # left bumper
+        self.press(run, 1)
+        self.press(run, 2)                    # select
+        self.press(run, 3)                    # start
+        self.assertTrue(run.reviewing)
+        return run
+
+    def test_walk_through_saves_what_was_pressed(self):
+        run = self.walk()
+        self.press(run, 9)                    # the new A button saves
+        self.assertEqual(run.done, "saved")
+        saved = padmap.load()["cab#0"]
+        self.assertEqual(saved["a"], ["b", 9])
+        self.assertEqual(saved["up"], ["a", 1, -1])
+        self.assertNotIn("x", saved)
+        self.assertNotIn("y", saved)
+
+    def test_other_button_on_last_screen_starts_over(self):
+        run = self.walk()
+        self.press(run, 11)
+        self.assertEqual((run.step, run.mapping, run.done), (0, {}, None))
+
+    def test_mapped_stick_looks_like_a_standard_pad(self):
+        self.press(self.walk(), 9)
+        pad = padmap.view(self.stick)
+        self.stick.buttons[9] = 1
+        self.stick.axes[0] = -1.0
+        self.assertEqual([pad.get_button(i) for i in range(8)], [1, 0, 0, 0, 0, 0, 0, 0])
+        self.assertEqual((pad.get_axis(0), pad.get_axis(1), pad.get_hat(0)), (-1.0, 0.0, (0, 0)))
+        out = padmap.translate(self.event(pygame.JOYBUTTONDOWN, button=9))
+        self.assertEqual([(e.type, e.button) for e in out], [(pygame.JOYBUTTONDOWN, 0)])
+        out = padmap.translate(self.event(pygame.JOYBUTTONUP, button=9))
+        self.assertEqual([(e.type, e.button) for e in out], [(pygame.JOYBUTTONUP, 0)])
+        self.assertEqual(padmap.translate(self.event(pygame.JOYBUTTONDOWN, button=11)), [])
+
+    def test_unmapped_controller_is_untouched(self):
+        self.assertIs(padmap.view(self.stick), self.stick)
+        ev = self.event(pygame.JOYBUTTONDOWN, button=11)
+        self.assertEqual(padmap.translate(ev), [ev])
+
+    def test_walking_away_cancels(self):
+        run = padsetup.Setup({0: self.stick}, 0)
+        run.tick(100)
+        self.assertEqual(run.done, "cancelled")
+        self.assertEqual(padmap.load(), {})
+
+
+if __name__ == "__main__":
+    unittest.main()

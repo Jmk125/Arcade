@@ -50,12 +50,20 @@ BOT=("..###..",".#+++#.","..###..","#######","#.#.#.#")
 SHIP=("...#...","..###..","..#+#..",".##+##.","#######",".#.*.#.")
 GEM=("..#..",".#+#.","##++#",".###.","..#..")
 
+class Screen(pg.Surface):
+    """pygame's fill keeps a rect's full width when it starts off the left or top edge,
+    so scenery that had scrolled away stayed stuck to the side of the screen."""
+    def fill(self,color,rect=None,special_flags=0):
+        if rect is None:return super().fill(color,None,special_flags)
+        r=pg.Rect(rect).clip(self.get_rect())
+        return super().fill(color,r,special_flags) if r else r
+
 class Remote:
     def __init__(self,kind,level):
         self.kind=kind
         self.rank=int(level>=3)+int(level>=6)
         self.r=random.Random(random.getrandbits(32))
-        self.screen=pg.Surface((192,144))
+        self.screen=Screen((192,144))
         self.stars=[(self.r.randrange(192),self.r.randrange(144)) for _ in range(58)]
         self.sound=lambda name,vol:None
         self.checkpoint=0

@@ -5,6 +5,8 @@ import random
 import pygame as pg
 
 import nightgate as N
+import between_art as ruins
+from between_art import floor, mask, stalker, hand
 
 d = pg.draw
 INK = (6, 5, 12)
@@ -90,114 +92,25 @@ def planet(r, s, o, cx, cy, t):
 
 
 # ---- the realm ----------------------------------------------------------------------------------------------
-_floor = None
 _light = None
-
-
-def floor():
-    """The whole realm, painted once."""
-    global _floor
-    if _floor:
-        return _floor
-    s = pg.Surface((N.W, N.H))
-    s.fill((74, 70, 100))
-    rng = random.Random(31)
-    for _ in range(900):
-        x, y = rng.randrange(N.W), rng.randrange(N.H)
-        r = rng.randint(14, 46)
-        d.ellipse(s, rng.choice(((66, 62, 92), (84, 78, 112), (60, 56, 84))), (x - r, y - r * 0.6, r * 2, r * 1.2))
-    for _ in range(420):                                            # cracks
-        x, y = rng.randrange(N.W), rng.randrange(N.H)
-        pts = [(x, y)]
-        for _ in range(4):
-            x += rng.randint(-22, 22)
-            y += rng.randint(-16, 16)
-            pts.append((x, y))
-        d.lines(s, (38, 34, 58), False, pts, 2)
-    for _ in range(46):                                             # broken pillars and their shadows
-        x, y = rng.randrange(60, N.W - 60), rng.randrange(60, N.H - 60)
-        h = rng.randint(34, 92)
-        d.ellipse(s, (30, 26, 46), (x - 26, y - 10, 66, 28))
-        d.rect(s, INK, (x - 17, y - h - 3, 34, h + 8))
-        d.rect(s, (128, 118, 156), (x - 14, y - h, 28, h))
-        d.line(s, (162, 150, 192), (x - 9, y - h + 4), (x - 9, y - 6), 4)
-        d.polygon(s, INK, [(x - 15, y - h), (x - 4, y - h + 12), (x + 3, y - h - 2), (x + 15, y - h + 8), (x + 15, y - h - 6), (x - 15, y - h - 6)])
-    for _ in range(110):                                            # bones and faces in the floor
-        x, y = rng.randrange(N.W), rng.randrange(N.H)
-        if rng.random() < 0.7:
-            d.line(s, (188, 180, 176), (x, y), (x + rng.randint(-16, 16), y + rng.randint(-8, 8)), 4)
-        else:
-            d.ellipse(s, (170, 164, 172), (x - 9, y - 11, 18, 22))
-            for side in (-4, 4):
-                d.circle(s, (30, 26, 46), (x + side, y - 2), 3)
-    _floor = s
-    return s
-
-
-def limbs(s, pts, wide, col):
-    for i in range(len(pts) - 1):
-        w = max(3, wide - i * 2)
-        d.line(s, INK, pts[i], pts[i + 1], w + 4)
-        d.line(s, col, pts[i], pts[i + 1], w)
-
-
-def stalker(s, x, y, t, flash):
-    col = (255, 255, 255) if flash else (152, 142, 170)
-    for side in (-1, 1):
-        limbs(s, [(x, y), (x + side * 18, y + 8), (x + side * 27, y + 30)], 7, col)
-        limbs(s, [(x, y - 12), (x + side * 26, y - 22), (x + side * 37, y + 2)], 6, col)
-    d.ellipse(s, INK, (x - 13, y - 34, 26, 54))
-    d.ellipse(s, col, (x - 10, y - 31, 20, 48))
-    d.ellipse(s, PALE, (x - 9, y - 43, 18, 23))
-    d.line(s, INK, (x - 5, y - 25), (x + 5, y - 25), 2)
-
-
-def hand(s, x, y, t, flash):
-    col = (255, 255, 255) if flash else (196, 178, 188)
-    for i in range(5):
-        a = -0.2 + i * 0.85
-        bend = math.sin(t * 14 + i * 2) * 5
-        limbs(s, [(x, y), (x + math.cos(a) * 16, y + math.sin(a) * 10 - 9 + bend),
-                  (x + math.cos(a) * 29, y + math.sin(a) * 18 + bend * 0.4)], 7, col)
-    d.circle(s, INK, (x, y), 13)
-    d.circle(s, col, (x, y), 11)
-    d.circle(s, RED, (x, y - 1), 4)
-
-
-def mask(s, x, y, t, size=1.0, flash=False, tendrils=True):
-    face = (255, 255, 255) if flash else (226, 220, 210)
-
-    def at(u, v):
-        return (x + u * size, y + v * size)
-    if tendrils:
-        for i in range(9):
-            a = math.pi * (0.12 + i * 0.095)
-            u, v = math.cos(a) * 40, 34 + math.sin(a) * 18
-            sway = math.sin(t * 3 + i) * 10
-            limbs(s, [at(u, v), at(u * 1.6 + sway * 0.5, v + 36), at(u * 1.3 + sway, v + 72),
-                      at(u * 1.9 - sway, v + 100)], max(4, int(13 * size)), (52, 36, 92))
-    d.polygon(s, INK, [at(-56, -44), at(56, -44), at(38, 36), at(0, 72), at(-38, 36)])
-    d.polygon(s, face, [at(-48, -38), at(48, -38), at(32, 32), at(0, 62), at(-32, 32)])
-    for side in (-1, 1):
-        d.ellipse(s, INK, (*at(side * 22 - 12, -16), 24 * size, 32 * size))
-        limbs(s, [at(side * 30, -42), at(side * 58, -78), at(side * 44, -106)], max(4, int(11 * size)), GOLD)
-    d.line(s, INK, at(0, -36), at(8, -4), 3)
-    d.line(s, INK, at(8, -4), at(-2, 20), 2)
+_beams = None
 
 
 def mask_eyes(s, x, y, t, size=1.0, color=VIOLET):
     for side in (-1, 1):
+        ruins.glow(s,x+side*22*size,y+2*size,19,(142,24,37) if color==RED else (85,34,153))
         d.circle(s, color, (x + side * 22 * size, y + 2 * size), max(3, 5 * size + math.sin(t * 7)))
         d.circle(s, PALE, (x + side * 22 * size, y + 2 * size), max(1, 2 * size))
 
 
 def lightmap(o, cx, cy):
     """What can be seen: brighter shapes painted over near-blackness, at half size."""
-    global _light
+    global _light, _beams
     if _light is None:
         _light = pg.Surface((480, 270))
+        _beams = pg.Surface((480, 270))
     s = _light
-    s.fill((15, 14, 30))
+    s.fill((30, 27, 52))
 
     def at(x, y):
         return ((x - cx) / 2, (y - cy) / 2)
@@ -207,12 +120,21 @@ def lightmap(o, cx, cy):
         if o.lit[i] and not o.spent[i]:
             big = 1.45 if o.king and o.king.state == "stunned" and getattr(o, "flare", -1) == i else 1.0
             flick = 1 + math.sin(o.time * 6 + i) * 0.03
-            for k, col in ((1.0, (70, 52, 104)), (0.72, (130, 100, 176)), (0.42, (200, 172, 232))):
+            for step in range(16, 0, -1):
+                k = step/16
+                strength = (1-k*k)**1.5
+                col = (30+int(190*strength), 27+int(160*strength), 52+int(203*strength))
                 d.circle(s, col, at(bx, by), N.BEACON_GLOW * k * big * flick / 2)
     if o.phase == "run":
         for k, col in ((1.0, (80, 50, 130)), (0.6, (170, 130, 255))):
             d.circle(s, col, at(*N.ENTRY), 90 * k)
-    for long, wide, col in ((1.0, 1.12, (74, 66, 60)), (0.93, 0.94, (156, 144, 120)), (0.74, 0.66, (255, 242, 214))):
+    ambient = s
+    s = _beams
+    s.fill((0,0,0))
+    for step in range(9):
+        f = step/8
+        long, wide = 1-.26*f, 1.12-.46*f
+        col = (49+int(206*f), 44+int(198*f), 52+int(162*f))
         for m in o.souls:
             if m.down or not m.lamp or o.lights_out:
                 continue
@@ -230,6 +152,7 @@ def lightmap(o, cx, cy):
             d.circle(s, (255, 244, 228), at(m.x, m.y), N.FOOT / 2.9)
         else:
             d.circle(s, (120, 60, 60), at(m.x, m.y), 20)
+    s.blit(ambient,(0,0),special_flags=pg.BLEND_RGB_MAX)
     for x, y, size, age, col in o.bursts:
         d.circle(s, (200, 180, 220), at(x, y), size * (0.5 + age) / 2)
     return pg.transform.smoothscale(s, (960, 540))
@@ -246,9 +169,7 @@ def draw(r, c, o, t):
     for i, (bx, by) in enumerate(N.BEACONS):                        # the beacons themselves
         if on(bx, by):
             u, v = bx - cx, by - cy
-            d.ellipse(s, INK, (u - 30, v - 4, 60, 26))
-            d.polygon(s, INK, [(u - 18, v + 10), (u - 9, v - 48), (u + 9, v - 48), (u + 18, v + 10)])
-            d.polygon(s, STONE, [(u - 14, v + 7), (u - 6, v - 45), (u + 6, v - 45), (u + 14, v + 7)])
+            ruins.altar(s,u,v,i,o.lit[i],o.spent[i])
     for t_ in o.things:
         if not on(t_.x, t_.y):
             continue
@@ -258,21 +179,9 @@ def draw(r, c, o, t):
         elif t_.kind == "hand":
             hand(s, x, y, o.time, t_.flash > 0)
         elif t_.awake:                                              # the mimic shows its true shape
-            for side in (-1, 1):
-                for k in range(3):
-                    limbs(s, [(x, y), (x + side * (24 + k * 6), y - 16 + k * 14 + math.sin(o.time * 18 + k) * 5),
-                              (x + side * (38 + k * 4), y + k * 16)], 6, (150, 60, 80))
-            d.circle(s, INK, (x, y - 6), 20)
-            d.circle(s, (176, 74, 96) if not t_.flash else PALE, (x, y - 6), 17)
-            for k in range(5):
-                d.polygon(s, PALE, [(x - 13 + k * 6, y - 2), (x - 7 + k * 6, y - 2), (x - 10 + k * 6, y + 8)])
-        else:                                                       # sitting still, pretending
-            for side in (-1, 1):
-                d.line(s, (40, 20, 34), (x + side * 8, y + 4), (x + side * (19 + math.sin(o.time * 2) * 3), y + 13), 4)
-            d.ellipse(s, INK, (x - 18, y - 2, 36, 18))
-    for x, y, m in o.dropped:
-        d.rect(s, INK, (x - cx - 8, y - cy - 8, 16, 16), 0, 4)
-        d.rect(s, (255, 240, 190), (x - cx - 5, y - cy - 5, 10, 10), 0, 3)
+            ruins.mimic(s,x,y,o.time,t_.flash>0)
+        else:
+            ruins.altar(s,x,y+8,0,False,False)
     k = o.king
     if k and o.phase in ("mask", "night", "shatter"):
         mask(s, k.x - cx, k.y - cy - 20, o.time, 1.0, k.flash > 0)
@@ -294,35 +203,33 @@ def draw(r, c, o, t):
     s.blit(lightmap(o, cx, cy), (0, 0), special_flags=pg.BLEND_RGB_MULT)
 
     # ---- things that give off their own light, drawn after the darkness
+    ruins.dust(s,cx,cy,o.time)
+    for x, y, owner in o.dropped:
+        ruins.lantern(s,x-cx,y-cy,o.time)
     goal = o.goal()
     for i, (bx, by) in enumerate(N.BEACONS):
         if not on(bx, by):
             continue
         u, v = bx - cx, by - cy - 56
         if o.lit[i] and not o.spent[i]:
-            for j in range(3):
-                h = 13 - j * 4 + math.sin(o.time * 11 + j) * 2
-                d.ellipse(s, ((126, 70, 220), VIOLET, PALE)[j], (u - h * 0.6, v - h, h * 1.2, h * 1.6))
+            # Keep the fire behind the floating masks during the court trial.
+            if o.phase != "court" or all(math.dist((u,v),(mx-cx,my-cy))>68 for mx,my in o.masks):
+                ruins.fire(s,u,v,o.time)
+            if o.phase=="night" and k and k.state!="stunned":
+                d.circle(s,(113,76,168),(u,v+56),175,2)
         elif goal == (bx, by) and o.phase == "seek":
-            d.circle(s, (120, 74, 196), (u, v), 7 + math.sin(o.time * 4) * 3)
-            d.circle(s, PALE, (u, v), 2)
-            if o.progress[i]:
-                d.rect(s, INK, (u - 26, v + 84, 52, 10))
-                d.rect(s, VIOLET, (u - 24, v + 86, int(48 * o.progress[i]), 6))
-            elif any(math.dist((m.x, m.y), (bx, by)) < 70 for m in o.humans()):
-                r.fonts.text(s, "HOLD ACTION: LIGHT IT", 8, PALE, (u, v + 90), "mc")
+            ruins.spark(s,u,v,o.time)
     for t_ in o.things:
         if not on(t_.x, t_.y, 0):
             continue
         x, y = t_.x - cx, t_.y - cy
         if t_.kind == "mimic" and not t_.awake:                     # looks just like a beacon's spark
-            d.circle(s, (120, 74, 196), (x, y - 48), 7 + math.sin(o.time * 4 + 1) * 3)
-            d.circle(s, PALE, (x, y - 48), 2)
+            ruins.spark(s,x,y-48,o.time+.25)
         elif t_.kind == "stalker":
             for side in (-4, 4):
                 d.circle(s, RED, (x + side, y - 33), 2)
         elif t_.kind == "hand" and t_.holds:
-            d.circle(s, (255, 240, 190), (x, y - 14), 6)
+            ruins.lantern(s,x,y-20,o.time)
     if o.phase == "run":
         arch(s, N.ENTRY[0] - cx, N.ENTRY[1] - cy + 40, o.time, 3, True)
     if k and o.phase in ("mask", "night", "shatter"):
@@ -332,6 +239,7 @@ def draw(r, c, o, t):
         elif k.state != "stunned":
             mask_eyes(s, u, v, o.time, 1.0)
     for q in o.orbs:
+        ruins.glow(s,q[0]-cx,q[1]-cy,22,(96,44,144))
         d.circle(s, (130, 60, 220), (q[0] - cx, q[1] - cy), 9)
         d.circle(s, PALE, (q[0] - cx, q[1] - cy), 3)
     for q in o.shots:
@@ -367,12 +275,19 @@ def hud(r, c, o):
         d.rect(c, (70, 30, 44), (x + 58, 19, 154, 16))
         if not m.down:
             d.rect(c, (115, 254, 155), (x + 58, 19, int(154 * max(0, min(1, m.p.hp / m.p.mhp))), 16))
+        for j in range(1,10):
+            d.rect(c, INK, (x+58+int(j*15.4),19,2,16))
     d.rect(c, INK, (820, 10, 126, 34), 0, 7)
     for i in range(3):
-        d.circle(c, VIOLET if o.lit[i] and not o.spent[i] else (48, 42, 66), (846 + i * 37, 27), 11)
+        u = 846 + i*37
+        color = VIOLET if o.lit[i] and not o.spent[i] else (74,64,98)
+        ruins.diamond(c,u,27,16,15,color)
+        ruins.sigil(c,u,27,i,PALE if o.lit[i] and not o.spent[i] else INK)
     k = o.king
     if k and o.phase in ("mask", "court", "night"):
         d.rect(c, INK, (250, 492, 460, 40), 0, 8)
+        for side in (-1,1):
+            ruins.diamond(c,480+side*217,503,6,8,GOLD)
         f.text(c, "THE FACELESS KING", 8, PALE, (480, 503), "mc")
         d.rect(c, (60, 30, 70), (262, 514, 436, 10))
         part = {"mask": 0, "court": 1, "night": 2}[o.phase]
@@ -380,6 +295,21 @@ def hud(r, c, o):
         d.rect(c, VIOLET, (262, 514, int(436 * total), 10))
         for j in (1, 2):
             d.rect(c, INK, (262 + 436 * j // 3, 514, 3, 10))
+    if o.phase in ("seek", "night", "run"):
+        label = {"seek": "LIGHT THE BEACONS", "night": "LURE THE KING", "run": "RETURN TO THE GATE"}[o.phase]
+        d.rect(c, INK, (618,10,202,34),0,5)
+        f.text(c,label,8,PALE,(719,27),"mc")
+    if o.phase == "seek":
+        goal = o.goal()
+        i = N.BEACONS.index(goal)
+        close = any(math.dist((m.x,m.y),goal) < 60 and not m.down for m in o.humans())
+        if close or o.progress[i]:
+            d.rect(c, INK, (354,488,252,44),0,5)
+            label = "HOLD ACTION TO IGNITE" if close else "RETURN TO SHRINE"
+            f.text(c,label,8,PALE,(480,502),"mc")
+            for j in range(20):
+                color = VIOLET if j < int(o.progress[i]*20) else (55,44,78)
+                d.rect(c,color,(371+11*j,515,9,8))
     if o.until > 0:
         f.text(c, o.message, 12, PALE, (480, 78), "mc")
     veil = None

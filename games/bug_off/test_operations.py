@@ -39,6 +39,15 @@ class Fields(unittest.TestCase):
         for k in ops.MISSIONS:
             with self.subTest(kind=k):
                 o = self.make(k)
+                if k=="bridge":
+                    p.x,p.y = o.anchor
+                    for i in range(3):
+                        self.assertIs(g.interact_target(p),o)
+                        o.interact(p,True,True,.1)
+                        self.assertFalse(o.targets())
+                        for _ in range(25):
+                            o.update(.5)
+                        self.assertEqual(len(o.fixed),i+1)
                 if k in ("eggs","roots","specimen"):
                     for e in o.parts:
                         g.dmg_enemy(e,99999)

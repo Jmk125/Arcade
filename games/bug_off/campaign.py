@@ -52,16 +52,16 @@ def complete(g,o):
 
 
 def block(g,p,old):
-    # A built bridge has a real crossing. The ends of the gorge stay passable.
+    # Old landmarks keep their local gorge. The active fault spans the planet.
     crossings=[(o.start,o.done or (g.secrets.waiting and g.secrets.target is o)) for o in g.objs if o.kind=="bridge"]
     crossings.extend((pt,True) for pt in g.restored_gaps)
     for (x,y),built in crossings:
         dx,dy=p.x-x,p.y-y
-        if abs(dx)<115 and abs(dy)<272 and not (built and abs(dy)<31):
+        if abs(dx)<115 and ((x,y) not in g.restored_gaps or abs(dy)<272) and not (built and abs(dy)<31):
             if abs(old[0]-x)>=115:
                 p.x=old[0]
                 p.vx=0
-            elif abs(old[1]-y)>=272 or built and abs(old[1]-y)<31:
+            elif ((x,y) in g.restored_gaps and abs(old[1]-y)>=272) or built and abs(old[1]-y)<31:
                 p.y=old[1]
                 p.vy=0
             else:
@@ -90,7 +90,7 @@ def route(g,start):
             x,y=pos(nxt)
             cost=costs[cur]+math.hypot(dx,dy)
             if cost>=costs.get(nxt,1e9) or not (58<x<g.W-58 and 58<y<g.H-58):continue
-            if g.in_rock(x,y,38) or any(abs(x-u)<148 and abs(y-v)<320 for u,v in gaps):continue
+            if g.in_rock(x,y,38) or any(abs(x-u)<148 and (g.cut==(u,v) or abs(y-v)<320) for u,v in gaps):continue
             costs[nxt],prev[nxt]=cost,cur
             heapq.heappush(opened,(cost+math.dist(nxt,goal),nxt))
     path=[]

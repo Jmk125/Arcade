@@ -2,6 +2,7 @@
 from math import sin,cos,pi
 import pygame as pg
 import biosphere as bio
+from wildlife_art import wildlife, climate
 
 D=pg.draw
 INK=(12,12,31)
@@ -137,38 +138,6 @@ def specimen(r,key,angle,t,elite=False,flash=False):
     return s
 
 
-def wildlife(s,k,x,y,t,panic=0,angle=0):
-    if k=="lights":
-        for j in range(11):
-            radius=12+j+panic*27
-            u,v=x+radius*sin(j*1.9+t),y+radius*.65*cos(j*5+t*2)
-            D.circle(s,(47,138,130),(u,v),3)
-            D.circle(s,(235,255,135),(u,v),2 if j%2 else 1)
-        return
-    h=1 if cos(angle)>0 else -1
-    big=k=="grazer"
-    c=(108,171,151) if big else (176,93,153)
-    w=30 if big else 19
-    D.ellipse(s,INK,(x-w,y-6,w*2,17))
-    for j in (-1,1):
-        for i in (-1,1):
-            u=x+i*w*.55+j*4
-            D.line(s,INK,(u,y-8),(u+4*sin(7*t+i*j),y+7),6)
-    D.line(s,INK,(x-h*w/2,y-8),(x-h*(w+12),y-12+6*sin(t*4)),5)
-    D.ellipse(s,INK,(x-w,y-27,w*2,27))
-    D.ellipse(s,c,(x-w+2,y-25,w*2-4,23))
-    for j in range(5):
-        u=x+(j-2)*w*.31
-        D.polygon(s,dim(c,.48),[(u-5,y-19),(u,y-33+j%2*5),(u+5,y-18)])
-    u=x+h*w
-    D.circle(s,INK,(u,y-13),12)
-    D.circle(s,c,(u,y-14),10)
-    D.circle(s,GOLD,(u+h*5,y-16),2)
-    if big:
-        for i in (-1,1):D.line(s,(238,221,174),(u+i*5,y-20),(u+i*12,y-34),4)
-    else:D.line(s,LIGHT,(u+h*6,y-10),(u+h*4,y-2),3)
-
-
 def creature(r,s,e,x,y):
     k=e.kind
     c=bio.SPEC[k].col
@@ -204,9 +173,15 @@ def creature(r,s,e,x,y):
 
 def ground(r,s,g,cx,cy):
     w,h=s.get_size()
-    for a in g.wild:
+    coat = climate(g.theme['name'])
+    for i,a in enumerate(g.wild):
         x,y=a.x-cx,a.y-cy
-        if -80<x<w+80 and -80<y<h+80:wildlife(s,a.kind,x,y,g.t+a.seed,a.panic,a.angle)
+        if -80<x<w+80 and -80<y<h+80:
+            # Successive herd members have different horns, crests and builds.
+            form = (i + g.seed) % 3
+            shade = (coat + 1) % 4 if a.seed < 1.25 else coat
+            wildlife(s,a.kind,x,y,g.t+a.seed,a.panic,a.angle,shade,form,
+                     getattr(a,"prey",None) is not None)
     for z in g.zones:
         k,x,y,left,total,*_=z
         x-=cx
@@ -367,7 +342,7 @@ def journal(app,s):
         img=field_portrait(app.r,k,t)
     elif wild:
         img=pg.Surface((100,76),pg.SRCALPHA)
-        wildlife(img,k,50,45,t,0,0)
+        wildlife(img,k,50,38 if k=="lights" else 57,t,coat=int(t//4)%4,form=int(t//4)%3)
         img=pg.transform.scale(img,(240,182))
     else:
         img=specimen(app.r,k,.48*sin(t*1.6),t,rank==2)

@@ -171,3 +171,13 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual(g.salvage.timers["shield"],30)
         self.assertEqual(g.ex_state,"locked")
         self.assertNotIn(o,g.objs)
+
+
+class ScrollingSceneryTests(unittest.TestCase):
+    def test_scrolled_off_platforms_leave_the_screen(self):
+        screen = ops.Screen((192, 144))
+        screen.fill((255, 0, 0), (-40, 0, 70, 10))
+        self.assertEqual(screen.get_at((29, 5))[:3], (255, 0, 0))
+        self.assertEqual(screen.get_at((30, 5))[:3], (0, 0, 0))
+        screen.fill((0, 255, 0), (-90, 20, 70, 10))
+        self.assertEqual(screen.get_at((0, 25))[:3], (0, 0, 0))

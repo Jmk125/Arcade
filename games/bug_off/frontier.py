@@ -189,6 +189,27 @@ def ground(s,g,cx,cy):
                 D.rect(s,(222,211,150),(u-3,y+h1-8,7,5))
 
 
+def shade_view(s, mask, px, py):
+    """Crop a double-size light mask to the viewport even at camera limits."""
+    w,h = s.get_size()
+    u = max(0, min(w, round(px)))
+    v = max(0, min(h, round(py)))
+    s.blit(mask, (0,0), (w-u,h-v,w,h))
+
+
+def sunlight(height):
+    """One continuous taper with a soft edge and a brighter center."""
+    shaft = pg.Surface((288,height),pg.SRCALPHA)
+    for i in range(32):
+        f = i/32
+        top = round(53*(1-f))
+        bottom = round(83*(1-f))
+        alpha = round(54*f*f*(3-2*f))
+        D.polygon(shaft,(255,226,168,alpha),
+                  [(224-top,0),(224+top,0),(84+bottom,height),(84-bottom,height)])
+    return shaft
+
+
 def sky(r,s,g,p,cx,cy):
     name=g.theme["name"]
     w,h=s.get_size()
@@ -204,16 +225,12 @@ def sky(r,s,g,p,cx,cy):
             for j in range(15,-1,-1):
                 D.circle(a,(7,3,18,alpha*j//16),(w,h),radius+j*8)
             r.cache[key]=a
-        s.blit(r.cache[key],(p.x-cx-w,p.y-cy-h))
+        shade_view(s,r.cache[key],p.x-cx,p.y-cy)
         if name=="THE HOLLOW":
             key=("sunshaft",h)
             if key not in r.cache:
-                a=pg.Surface((288,h),pg.SRCALPHA)
-                for i in range(5):
-                    x=185+i*16
-                    D.polygon(a,(255,226,168,19+i*8),[(x,0),(x+14,0),(x-112,h),(x-174,h)])
-                r.cache[key]=a
-            for j in range(cx//430-1,(cx+w)//430+1):
+                r.cache[key]=sunlight(h)
+            for j in range(cx//430-1,(cx+w+31)//430+1):
                 s.blit(r.cache[key],(j*430-cx+int(31*sin(t*.43+j)),0))
     if name=="TEMPEST":
         if (t%8)<.14:

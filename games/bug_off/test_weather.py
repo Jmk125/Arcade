@@ -31,10 +31,10 @@ class WeatherTests(unittest.TestCase):
     def test_timing(self):
         for kind in FORECAST:
             w = self.event(kind)
-            self.assertTrue(10<=w.duration<=15)
+            self.assertTrue(20<=w.duration<=30)
             w.update(self.g,w.left+.1)
             self.assertEqual(w.phase,"clear")
-            self.assertTrue(38<=w.left<=68)
+            self.assertTrue(38<=w.left+w.duration/2<=68)
             self.assertFalse(w.meteors)
 
     def test_calm_planets(self):

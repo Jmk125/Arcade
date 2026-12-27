@@ -76,6 +76,7 @@ PROMPT = {"upload": "PRESS ACTION: START UPLOAD", "hack": "PRESS ACTION: HACK TE
 
 KIND_COL.update(drill_art.COLORS)
 import mission_art
+import bridge_art
 import world_depth
 import operations
 import campaign
@@ -515,6 +516,9 @@ class Renderer:
                 age = g.t - st
                 c = shade(col, 0.55 if age < 20 else 0.45)
                 pygame.draw.ellipse(surf, c, (sx - cx - sr, sy - cy - sr * 0.7, sr * 2, sr * 1.4))
+        for job in g.objs:
+            if job.kind == "bridge":
+                bridge_art.fault(surf, job, cx, cy, t)
         with world_depth.collect(self, cy) as ents:
             field_art.history(self,surf,g,cx,cy,t)
             self.draw_ground_objs(surf, g, cx, cy, t)
@@ -669,18 +673,19 @@ class Renderer:
 
     def draw_extras(self,surf,g,p,cx,cy,t):
         width,height = surf.get_size()
-        frontier.sky(self,surf,g,p,cx,cy)
+        focus = p if p.alive or p.respawn else next((q for q in g.players if q.alive),p)
+        frontier.sky(self,surf,g,focus,cx,cy)
         for job in g.objs:
             if job.kind=="blackout" and not job.done:
                 shade_key=(surf.get_size(),job.step)
                 if getattr(self,"dark_key",None)!=shade_key:
                     self.dark_key=shade_key
-                    self.dark=pygame.Surface(surf.get_size(),pygame.SRCALPHA)
+                    self.dark=pygame.Surface((2*width,2*height),pygame.SRCALPHA)
                     alpha=168-48*job.step
                     self.dark.fill((4,6,25,alpha))
                     for i in range(12,0,-1):
-                        pygame.draw.circle(self.dark,(4,6,25,alpha*(i-1)//12),surf.get_rect().center,76+i*13)
-                surf.blit(self.dark,(p.x-cx-surf.get_width()/2,p.y-cy-surf.get_height()/2))
+                        pygame.draw.circle(self.dark,(4,6,25,alpha*(i-1)//12),(width,height),76+i*13)
+                frontier.shade_view(surf,self.dark,focus.x-cx,focus.y-cy)
         if g.weather.phase=="active":
             self.draw_weather(surf,g,p,cx,cy)
         for mate in g.players:
@@ -904,7 +909,7 @@ class Renderer:
                     d.circle(mask,(*color,alpha),(width,height),r)
                 d.circle(mask,(*color,0),(width,height),inner)
             mask.set_alpha(int(255*strength))
-            surf.blit(mask,(0,0),(width-px,height-py,width,height))
+            frontier.shade_view(surf,mask,px,py)
             if sand:
                 for j in range(int(len(self.grains)*strength)):
                     sx,sy,speed = self.grains[j]
@@ -1690,8 +1695,8 @@ class Renderer:
         for job in g.objs:
             if job.kind=="bridge":
                 a,b=mx+job.x*k,my+job.y*k
-                pygame.draw.rect(c,(20,11,33),(a-115*k,b-272*k,230*k,544*k))
-                if job.done:pygame.draw.line(c,YELLOW,(a-115*k,b),(a+115*k,b),2)
+                pygame.draw.rect(c,(20,11,33),(a-115*k,my,230*k,mm.get_height()))
+                if job.done or job.phase=="built":pygame.draw.line(c,YELLOW,(a-115*k,b),(a+115*k,b),2)
         if any(p.n("scanner") for p in g.players):
             for x,y,_ in g.salvage.pods:
                 u,v = round(mx+x*k),round(my+y*k)

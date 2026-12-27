@@ -58,6 +58,9 @@ class Campaign(unittest.TestCase):
         g,p=self.g,self.p
         g.phase,p.pod,g.ex_state="play",0,"locked"
         g.enemies.clear()
+        # This fixture replaces the generated mission, so discard its random
+        # encounter too. A Silent ambush can otherwise start after the heist.
+        g.secrets.key = g.secrets.target = None
         o=G.OBJ_CLASS["train"](g,1200,1300)
         g.objs=[o]
         p.x,p.y=o.x,o.y

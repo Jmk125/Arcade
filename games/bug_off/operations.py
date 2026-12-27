@@ -11,7 +11,7 @@ MISSIONS = {
     "artillery": ("CANNON","HAUL FIVE SHELLS, ARM IT AND FIRE",(255,188,72)),
     "breach": ("BREACHES","SEAL THE THREE BUG TUNNELS",(244,124,84)),
     "scientists": ("SCIENCE","CALL THE SHUTTLE AND HELP THEM RESEARCH",(118,246,223)),
-    "bridge": ("BRIDGE","COLLECT THREE BEAMS AND BUILD A BRIDGE",(246,195,101)),
+    "bridge": ("BRIDGE","CALL THREE BEAM DROPS AND DEFEND THE BEACON",(246,195,101)),
     "drill": ("DRILL","START IT, KEEP IT RUNNING, DEFEND IT",(120,200,254)),
     "specimen": ("CAPTURE","WEAKEN THE BUG THEN HOLD ACTION TO TRAP IT",(158,255,127)),
     "dishes": ("DISHES","TRACK THREE SATELLITES FROM THE DISHES",(210,159,255)),
@@ -29,7 +29,7 @@ LOCAL = dict(zip(("OVERGROWTH","NEON CITY","OCEANIC","THE SHARD","SUNDRIFT","FRO
 GENERAL = tuple(k for k in MISSIONS if k not in LOCAL.values())
 STATIONS = {"breach":"SEAL BREACH","district":"POWER DISTRICT",
             "pumps":"START PUMP","charges":"ARM CHARGE","temple":"DIG","heaters":"START HEATER",
-            "vents":"CAP VENT","bridge":"TAKE BEAM","artillery":"LOAD SHELL"}
+            "vents":"CAP VENT","artillery":"LOAD SHELL"}
 STATIC = ("egg","root")
 
 
@@ -73,8 +73,6 @@ class Operation:
         elif kind=="rover":
             self.path=None
             self.index=0
-        elif kind=="bridge":
-            self.sites=[(x-226,y+168),(x-252,y-118),(x-155,y-259)]
         if kind not in ("eggs","specimen","rover","drill"):
             g.make_pack(x,y,min(7,2+g.level//2),320,spread=140)
 
@@ -83,9 +81,7 @@ class Operation:
         self.path=campaign.route(self.g,self.start) or [self.start]
 
     def finish(self):
-        finales={"bridge":("BUILDING BRIDGE",8),
-                 "breach":("CLEAR THE BREACH",5),
-                 
+        finales={"breach":("CLEAR THE BREACH",5),
                  "specimen":("CONTAINMENT",6),
                  "recorder":("DECRYPTING",5),"district":("RESTORING POWER",6),
                  "vents":("PURGING VENTS",5)}
@@ -93,7 +89,7 @@ class Operation:
             title,self.timer=finales[self.kind]
             self.phase="finale"
             self.duration=self.timer
-            self.anchor={"bridge":(self.x-145,self.y),"recorder":self.g.ex,
+            self.anchor={"recorder":self.g.ex,
                          "scientists":self.g.ex}.get(self.kind,(self.x,self.y))
             self.g.banner(title,2)
             if self.timer>=6:self.g.spawn_wave(*self.anchor,5,210,295)
@@ -115,7 +111,6 @@ class Operation:
         if self.done:
             return []
         if self.phase=="finale":return [self.anchor]
-        if self.kind=="bridge" and not self.remaining():return [(self.x-145,self.y)]
         if self.parts:
             return [(e.x,e.y) for e in self.parts if not e.dead]
         if self.kind=="scientists":
@@ -147,7 +142,7 @@ class Operation:
         if k=="scientists" and all(self.guides[i] for i in self.remaining()):
             return "TO PAD"
         if not self.remaining():
-            return {"bridge":"BUILD","artillery":"AIM","temple":"RELIC"}.get(k,"ARMED")
+            return {"artillery":"AIM","temple":"RELIC"}.get(k,"ARMED")
         return f"{len(self.fixed)}/{len(self.sites)}"
 
     def weakened(self):
@@ -173,7 +168,7 @@ class Operation:
 
     def prompt(self):
         if not self.remaining():
-            return {"artillery":"ACTION WHEN AIM IS GREEN","bridge":"HOLD ACTION TO BUILD",
+            return {"artillery":"ACTION WHEN AIM IS GREEN",
                     "temple":"ACTION TO TAKE RELIC"}.get(self.kind,"STAND CLEAR")
         return {"rover":"ACTION TO START ROVER","drill":"ACTION TO START DRILL",
                 "recorder":"ACTION TO TAKE BLACK BOX","scientists":"ACTION TO RECRUIT",
@@ -202,7 +197,7 @@ class Operation:
         else:
             if not held:
                 return
-            self.progress[i] += dt/(1.8 if k in ("breach","bridge") else 1.15)
+            self.progress[i] += dt/(1.8 if k=="breach" else 1.15)
             if self.progress[i]<1:
                 return
         g.sfx("beep",.8)
@@ -254,8 +249,8 @@ class Operation:
             if k=="charges":
                 self.phase,self.timer = "fuse",3.
                 g.banner("CHARGES ARMED - STAND CLEAR",2)
-            elif k in ("artillery","bridge","temple"):
-                g.banner({"artillery":"FIRE THE CANNON","bridge":"BUILD AT THE CROSSING",
+            elif k in ("artillery","temple"):
+                g.banner({"artillery":"FIRE THE CANNON",
                           "temple":"THE STAIRS ARE OPEN"}[k],1.8)
             else:
                 if k=="pumps":

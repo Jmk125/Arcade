@@ -4,6 +4,7 @@ import random
 import pygame as pg
 
 import cinder_lava
+import cinder_rooms
 import dropship
 import landing
 import meltdown_art
@@ -122,8 +123,8 @@ def deck(station):
             u, v = math.cos(a), math.sin(a)
             d.line(s, GOLD if i % 4 == 0 else STEEL,
                    (room.x+102*u, room.y+102*v), (room.x+116*u, room.y+116*v), 5)
-        for room in station.rooms.values():
-            trim(s, room)
+        for room, kind in cinder_rooms.bays(station):
+            cinder_rooms.fittings(s, room, kind)
         furnace_edges(s, m)
         s.set_colorkey(KEY)
         station.deck = s.convert() if pg.display.get_surface() else s
@@ -131,79 +132,6 @@ def deck(station):
 
 
 PAD_INNER = 72
-
-
-def crate(s, x, y):
-    d.rect(s, INK, (x - 21, y - 21, 42, 42))
-    d.rect(s, (150, 112, 62), (x - 18, y - 18, 36, 36))
-    d.line(s, INK, (x - 16, y - 16), (x + 16, y + 16), 3)
-
-
-def trim(s, room):
-    """Fittings that make a landmark recognisable. All of them are flat, so nothing snags on them."""
-    x, y = int(room.x), int(room.y)
-    w, h = room.w * TILE // 2, room.h * TILE // 2
-    if room.kind == "control":
-        d.ellipse(s, (44, 58, 86), (x - 150, y - 100, 300, 200), 6)
-        for i in range(-3, 4):
-            u = x + i * 70
-            d.rect(s, INK, (u - 28, y - h + 6, 56, 34))
-            d.rect(s, (30, 110, 140) if i % 2 else (40, 140, 90), (u - 23, y - h + 11, 46, 22))
-            for j in range(3):
-                d.line(s, CYAN, (u - 18, y - h + 16 + j * 6), (u - 18 + (i * 7 + j * 11) % 36, y - h + 16 + j * 6), 2)
-    elif room.kind == "foundry":
-        d.rect(s, INK, (x - 74, y - h + 2, 148, 62))
-        d.rect(s, (100, 80, 82), (x - 68, y - h + 6, 136, 52))
-        d.rect(s, LAVA, (x - 40, y - h + 20, 80, 38))
-        d.rect(s, HOT, (x - 24, y - h + 34, 48, 24))
-        for u in (-1, 1):
-            d.line(s, (84, 76, 94), (x + u * 62, y - h + 70), (x + u * 62, y + h - 20), 6)
-    elif room.kind == "core":
-        for r in (232, 176, 120):
-            d.ellipse(s, (96, 66, 62), (x - r, y - 20 - int(r * .82), r * 2, int(r * 1.64)), 4)
-        for i in range(12):
-            a = i * math.tau / 12
-            d.line(s, (120, 90, 60), (x + math.cos(a) * 240, y - 20 + math.sin(a) * 196),
-                   (x + math.cos(a) * 270, y - 20 + math.sin(a) * 222), 8)
-    elif room.kind == "cardroom":
-        for i in range(5):
-            u = x - 120 + i * 60
-            d.rect(s, INK, (u - 22, y - h + 6, 44, 48))
-            d.rect(s, (62, 92, 110), (u - 18, y - h + 10, 36, 40))
-            d.circle(s, RED, (u + 10, y - h + 30), 3)
-        d.circle(s, (120, 46, 44), (x, y), 34, 3)
-    elif room.kind == "generator":
-        for u in (-1, 1):
-            d.rect(s, INK, (x + u * 130 - 34, y - 54, 68, 108))
-            d.rect(s, (86, 104, 128), (x + u * 130 - 29, y - 49, 58, 98))
-            for j in range(6):
-                d.line(s, (48, 62, 84), (x + u * 130 - 29, y - 40 + j * 16), (x + u * 130 + 28, y - 40 + j * 16), 4)
-            d.line(s, BLUE, (x + u * 96, y), (x + u * 24, y - 60), 5)
-    elif room.kind == "bridgeworks":
-        for u in (-1, 1):
-            d.circle(s, INK, (x + u * 120, y), 40)
-            d.circle(s, (170, 140, 80), (x + u * 120, y), 34, 7)
-            for i in range(6):
-                a = i * math.tau / 6
-                d.line(s, (170, 140, 80), (x + u * 120, y), (x + u * 120 + math.cos(a) * 32, y + math.sin(a) * 32), 4)
-    elif room.kind == "medbay":
-        for u in (-110, 110):
-            d.rect(s, INK, (x + u - 26, y + 20, 52, 88))
-            d.rect(s, WHITE, (x + u - 21, y + 25, 42, 78))
-            d.rect(s, (120, 190, 220), (x + u - 21, y + 25, 42, 22))
-        d.rect(s, RED, (x - 8, y + 34, 16, 52))
-        d.rect(s, RED, (x - 26, y + 52, 52, 16))
-    elif room.kind == "armory":
-        for i in range(6):
-            u = x - 100 + i * 40
-            d.rect(s, INK, (u - 8, y - h + 8, 16, 58))
-            d.line(s, PALE, (u, y - h + 14), (u, y - h + 56), 4)
-        for u in (-120, 120):
-            crate(s, x + u, y + 70)
-    elif room.kind == "entry":
-        for j in range(5):
-            d.line(s, (150, 124, 60), (x - 40, y + h - 20 - j * 34), (x, y + h - 46 - j * 34), 6)
-            d.line(s, (150, 124, 60), (x, y + h - 46 - j * 34), (x + 40, y + h - 20 - j * 34), 6)
 
 
 def door(s, door, cx, cy, t, font):
@@ -261,6 +189,8 @@ def door(s, door, cx, cy, t, font):
 def console(s, c, x, y, t):
     d.ellipse(s, INK, (x - 26, y + 8, 52, 18))
     if c.kind == "shortcut":
+        d.rect(s, INK, (x-23, y-30, 46, 54), 0, 8)
+        d.rect(s, PURPLE, (x-23, y-30, 46, 54), 2, 8)
         d.rect(s, INK, (x - 17, y - 6, 34, 26))
         d.rect(s, STEEL, (x - 14, y - 3, 28, 20))
         end = (x + (14 if c.done else -14), y - 24)
@@ -366,6 +296,7 @@ def world(app, surf, g, p, t):
 
     cinder_lava.draw(surf, cx, cy, t)
     surf.blit(deck(s), (0, 0), (cx, cy, width, height))
+    cinder_rooms.instruments(app, surf, s, cx, cy, t)
     room = s.pad
     for i in range(8):
         a = i * math.tau / 8 + .39

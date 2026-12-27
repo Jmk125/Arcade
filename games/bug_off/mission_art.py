@@ -157,6 +157,9 @@ def box(s,x,y,c):
 import field_art
 
 def operation(r,s,o,cx,cy,t):
+    if o.kind=="bridge":
+        import bridge_art
+        return bridge_art.draw(r,s,o,cx,cy,t)
     if o.kind=="dishes":
         import satlock_art
         satlock_art.draw(r,s,o,cx,cy,t)
@@ -263,11 +266,6 @@ def operation(r,s,o,cx,cy,t):
             d.line(s,INK,(x-43,y-51),(x+43,y-51),8)
             d.line(s,OK,(x-13,y-51),(x+13,y-51),5)
             d.circle(s,ICE,(x+40*sin(o.elapsed*2.4),y-51),4)
-    elif k=="bridge":
-        field_art.gorge(s,x,y,1-o.timer/o.duration if o.phase=="finale" else 0)
-        label("CROSSING",x-145,y)
-        bar(s,x-145,y+21,52,o.progress[3],c)
-
     elif k=="temple":
         for i in range(4):
             d.rect(s,(142,92,59),(x-42+8*i,y+13-9*i,84-16*i,8))
@@ -291,7 +289,7 @@ def operation(r,s,o,cx,cy,t):
         u,v = a-cx,b-cy
         fixed = i in o.fixed
         col = OK if fixed else c
-        if k in ("bridge","artillery","scientists","temple") and fixed:
+        if k in ("artillery","scientists","temple") and fixed:
             continue
         if k=="scientists":
             s.blit(r.captive_sprite(),(u-11,v-13))
@@ -299,10 +297,7 @@ def operation(r,s,o,cx,cy,t):
                 s.fill((220,105,255),(u-7,v-9,13,3))
             label("CREW" if not o.guides[i] else "+",u,v)
             continue
-        if k=="bridge":
-            for j in (-6,0,6):
-                d.rect(s,c,(u-20,v+j,40,4))
-        elif k in ("breach","vents"):
+        if k in ("breach","vents"):
             d.ellipse(s,INK,(u-24,v-14,48,28))
             d.ellipse(s,col,(u-24,v-14,48,28),4)
             if fixed:
@@ -335,7 +330,7 @@ def operation(r,s,o,cx,cy,t):
         else:
             box(s,u,v,col)
         if not fixed:
-            title = str(i+1) if k=="reactor" else {"artillery":"SHELL","bridge":"BEAM","temple":"DIG"}.get(k,MISSIONS[k][0])
+            title = str(i+1) if k=="reactor" else {"artillery":"SHELL","temple":"DIG"}.get(k,MISSIONS[k][0])
             label(title,u,v)
             if o.progress[i]:
                 bar(s,u,v+20,38,o.progress[i],c)

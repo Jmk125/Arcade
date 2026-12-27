@@ -55,13 +55,14 @@ class Weather:
                 g.sfx("weather",1)
             elif self.phase=="warning":
                 self.phase = "active"
-                self.duration = self.left = self.rng.uniform(10,15)
+                self.duration = self.left = self.rng.uniform(20,30)
                 self.next_rock = 0
                 self.next_arc = 0
                 g.sfx("impact" if self.kind=="meteor" else "gust",.75)
             else:
                 self.phase = "clear"
-                self.left = self.rng.uniform(38,68)
+                # Events come as often as before: the longer storm comes out of the calm.
+                self.left = self.rng.uniform(38,68)-self.duration/2
                 self.meteors.clear()
                 self.lanes.clear()
         if self.phase=="active" and self.kind=="meteor":
