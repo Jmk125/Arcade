@@ -1,20 +1,92 @@
-"""The CONTROLLER setup walk-through: asks for each direction and button in turn and records what was pressed.
-Works on the raw controller, so it does not matter how the cabinet is wired or what was mapped before."""
+"""The CONTROLLER screens: pick which controller to set up, then answer for each direction and button in turn.
+Both work on the raw controller, so it does not matter how the cabinet is wired or what was mapped before."""
 import pygame
 
 import padmap
 
 SKIP_AFTER = 15.0        # seconds with nothing pressed before a question is skipped
 REVIEW_FOR = 60.0        # the last screen cancels itself after this long
+HOLD = 2.0               # holding a button this long picks a controller; holding the stick goes back
+PICK_FOR = 40.0          # the picking screen closes itself after this long with nothing pressed
+
+
+def order(joys):
+    """Controller numbers as shown on screen: in the order they were connected."""
+    return sorted(joys)
+
+
+class Picker:
+    """Shows which controller is which: whatever is pressed lights up on that controller's line."""
+
+    def __init__(self, joys, now):
+        self.joys = joys
+        self.result = None                    # ("setup", instance id) | ("back", None)
+        self.deadline = now + PICK_FOR
+        self.last = {}                        # instance id -> (what was last pressed, when)
+        self.since = {}                       # instance id -> (kind, when the hold started)
+        self.rest = {}
+        self.ignore = {i for i, j in joys.items() if self._pressed(i, j)}    # must let go first
+
+    def _pressed(self, iid, joy):
+        """(kind, label) for what is held on this controller right now, or None."""
+        try:
+            for b in range(joy.get_numbuttons()):
+                if joy.get_button(b):
+                    return "button", "BUTTON %d" % (b + 1)
+            for a in range(joy.get_numaxes()):
+                value = joy.get_axis(a)
+                rest = self.rest.setdefault((iid, a), value)
+                if abs(value) > 0.7 and abs(value - rest) > 0.7:
+                    return "stick", "STICK"
+            for h in range(joy.get_numhats()):
+                if joy.get_hat(h) != (0, 0):
+                    return "stick", "STICK"
+        except pygame.error:
+            pass
+        return None
+
+    def progress(self, iid, now):
+        """How far a held button has got towards picking this controller, 0..1."""
+        kind, start = self.since.get(iid, (None, now))
+        return min(1.0, (now - start) / HOLD) if kind == "button" else 0.0
+
+    def event(self, ev, now):
+        if ev.type != pygame.KEYDOWN:
+            return
+        ids, n = order(self.joys), ev.key - pygame.K_1
+        if ev.key == pygame.K_ESCAPE:
+            self.result = ("back", None)
+        elif 0 <= n < min(9, len(ids)):
+            self.result = ("setup", ids[n])
+
+    def tick(self, now):
+        for iid, joy in list(self.joys.items()):
+            pressed = self._pressed(iid, joy)
+            if pressed is None:
+                self.ignore.discard(iid)
+                self.since.pop(iid, None)
+                continue
+            if iid in self.ignore:
+                continue
+            kind, label = pressed
+            self.last[iid] = (label, now)
+            self.deadline = now + PICK_FOR
+            if self.since.get(iid, (None,))[0] != kind:
+                self.since[iid] = (kind, now)
+            elif now - self.since[iid][1] >= HOLD and not self.result:
+                self.result = ("setup", iid) if kind == "button" else ("back", None)
+        if not self.result and (now >= self.deadline or not self.joys):
+            self.result = ("back", None)
 
 
 class Setup:
-    def __init__(self, joys, now):
+    def __init__(self, joys, now, iid):
         self.joys = joys                      # instance id -> raw joystick (the launcher's live dictionary)
+        self.iid = iid                        # the controller being set up; the others are ignored
         self.restart(now)
 
     def restart(self, now):
-        self.iid = None                       # the controller being set up: whichever is pressed first
+        self.touched = False                  # has anything been pressed on it yet?
         self.step = 0
         self.mapping = {}
         self.deadline = now + SKIP_AFTER
@@ -78,7 +150,7 @@ class Setup:
         if ev.type not in (pygame.JOYBUTTONDOWN, pygame.JOYHATMOTION, pygame.JOYAXISMOTION):
             return
         source = self._source(ev)
-        if source is None or self.wait_for or (self.iid is not None and ev.instance_id != self.iid):
+        if source is None or self.wait_for or ev.instance_id != self.iid:
             return
         if self.reviewing:
             keep = [self.mapping[t] for t in ("a", "start") if t in self.mapping]
@@ -89,7 +161,7 @@ class Setup:
                 self.restart(now)
                 self.wait_for = [(ev.instance_id, source)]
             return
-        self.iid = ev.instance_id
+        self.touched = True
         self.wait_for = [(ev.instance_id, source)]
         if source in self.mapping.values():       # pressing something already used means "I don't have that one"
             self.skip(now)
@@ -99,13 +171,16 @@ class Setup:
         self._next(now)
 
     def tick(self, now):
+        if self.iid not in self.joys:               # unplugged
+            self.done = "cancelled"
+            return
         if self.wait_for:
             self.wait_for = [(i, s) for i, s in self.wait_for if i in self.joys and padmap.raw_held(self.joys[i], s)]
             if self.wait_for:
                 self.deadline = max(self.deadline, now + 5)
         if self.done or now < self.deadline:
             return
-        if self.reviewing or self.iid is None:      # nobody is there
+        if self.reviewing or not self.touched:      # nobody is there
             self.done = "cancelled"
         else:
             self.skip(now)

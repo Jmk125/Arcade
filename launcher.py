@@ -228,9 +228,9 @@ class App:
         last = self.stats.get("_last")
         self.sel = next((i for i, g in enumerate(self.games) if g.key == last), 0)
         self.top = 0
-        self.mode = "list"            # list | menu | themes | update | pad | setup
+        self.mode = "list"            # list | menu | themes | update | pad | pick | setup
         self.pad_sel = 0
-        self.setup_run = None         # the controller walk-through, while it is open
+        self.setup_run = None         # the controller picking screen or walk-through, while one is open
         self.held_since = None        # a button held a long time opens controller setup (rescue for bad wiring)
         self.menu_sel = 0
         self.theme_sel = 0
@@ -385,7 +385,7 @@ class App:
         acts = []
         events = []
         for e in pygame.event.get():
-            if self.mode == "setup" and e.type not in (pygame.QUIT, pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED):
+            if self.mode in ("pick", "setup") and e.type not in (pygame.QUIT, pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED):
                 self.setup_run.event(e, time.time())       # the walk-through needs the untranslated controls
             else:
                 events += padmap.translate(e)
@@ -432,7 +432,7 @@ class App:
 
     def handle(self, act):
         n = len(self.games)
-        if self.mode == "setup":
+        if self.mode in ("pick", "setup"):
             return
         if self.mode == "pad":
             items = self.pad_items()
@@ -554,29 +554,50 @@ class App:
             self.mode = "list"
             self.snd("start")
 
-        items = [("SET UP BUTTONS", self.open_setup)]
+        items = [("SET UP BUTTONS", self.open_picker)]
         if padmap.load():
             items.append(("RESET TO NORMAL", reset))
         return items + [("BACK", back)]
 
-    def open_setup(self):
+    def open_picker(self):
         if not self.joys:
             self.notice = ("NO CONTROLLER FOUND", time.time() + 4)
             self.mode = "list"
             self.snd("back")
             return
-        self.setup_run = padsetup.Setup(self.joys, time.time())
+        self.setup_run = padsetup.Picker(self.joys, time.time())
+        self.mode = "pick"
+        self.snd("start")
+
+    def open_setup(self, iid):
+        self.setup_run = padsetup.Setup(self.joys, time.time(), iid)
         self.mode = "setup"
         self.snd("start")
 
+    def tick_picker(self, now):
+        run = self.setup_run
+        run.tick(now)
+        if not run.result:
+            return
+        what, iid = run.result
+        if what == "setup":
+            self.open_setup(iid)
+        else:
+            self.axis_state, self.held_since = {}, None
+            self.setup_run, self.mode = None, "list"
+            self.snd("back")
+
     def tick_setup(self):
         now = time.time()
+        if self.mode == "pick":
+            self.tick_picker(now)
+            return
         if self.mode != "setup":
             down = any(j.get_button(b) for j in self.joys.values() for b in range(j.get_numbuttons()))
             self.held_since = (self.held_since or now) if down else None
             if self.held_since and now - self.held_since > 6 and self.mode in ("list", "menu", "pad"):
                 self.held_since = None
-                self.open_setup()
+                self.open_picker()
             return
         run = self.setup_run
         step = run.step
@@ -593,6 +614,45 @@ class App:
             self.setup_run, self.mode = None, "list"
             self.snd("start" if run.done == "saved" else "back")
 
+    def draw_picker(self):
+        th, win, run, now = self.th, self.th["kind"] == "win98", self.setup_run, time.time()
+        d = pygame.Surface((W, H), pygame.SRCALPHA)
+        d.fill((0, 0, 0, 170))
+        self.screen.blit(d, (0, 0))
+        self.texts = []
+        rect = pygame.Rect(30, 24, W - 60, H - 48)
+        self.box(rect, th["sel_border"] if th["kind"] == "synth" else None, title="Controller setup" if win else None)
+        ink = th["text"]
+        strong = ink if win else th["accent"]
+        self.centered("WHICH CONTROLLER?", self.f_med, strong, 42 if win else 36)
+        self.centered("PRESS SOMETHING AND ITS LINE LIGHTS UP", self.f_small, ink, 60)
+        ids, saved = padsetup.order(self.joys), padmap.load()
+        first = 0
+        lit = [n for n, i in enumerate(ids) if i in run.last]
+        if len(ids) > 4 and lit:                       # keep the one being pressed on screen
+            latest = max(lit, key=lambda n: run.last[ids[n]][1])
+            first = max(0, min(latest - 1, len(ids) - 4))
+        for row, iid in enumerate(ids[first:first + 4]):
+            joy, y = self.joys[iid], 78 + row * 31
+            label, when = run.last.get(iid, ("", 0.0))
+            on = now - when < 0.4
+            r = pygame.Rect(44, y, W - 88, 30)
+            if on:
+                pygame.draw.rect(self.screen, th["sel_fill"], r)
+            pygame.draw.rect(self.screen, th["sel_border"] if on else th["dim"], r, 1)
+            col = th["text_sel"] if on else ink
+            key = padmap.device_key(joy)
+            state = "SET UP" if key in saved else "SAME AS ITS TWIN" if key.rsplit("#", 1)[0] + "#0" in saved else "NOT SET UP"
+            self.text("CONTROLLER %d" % (first + row + 1), self.f_med, col, (52, y + 2))
+            self.text(self.fit(self.label(joy.get_name()), self.f_tiny, 190), self.f_tiny, col, (52, y + 17))
+            right = label if on else state
+            self.text(right, self.f_small, col, (W - 52 - self.f_small.size(right)[0], y + 8))
+            done = run.progress(iid, now)
+            if done:
+                pygame.draw.rect(self.screen, col, (r.x + 1, r.bottom - 3, int((r.w - 2) * done), 2))
+        self.centered("HOLD A BUTTON TO SET THAT ONE UP", self.f_small, strong, 205)
+        self.centered("HOLD THE STICK TO GO BACK", self.f_small, ink, 220)
+
     def draw_setup(self):
         th, win, run = self.th, self.th["kind"] == "win98", self.setup_run
         d = pygame.Surface((W, H), pygame.SRCALPHA)
@@ -607,13 +667,14 @@ class App:
         left = max(0, int(run.deadline - time.time()) + 1)
         if not run.reviewing:
             _, ask, hint = padmap.TARGETS[run.step]
-            self.centered("CONTROLLER SETUP  %d OF %d" % (run.step + 1, len(padmap.TARGETS)), self.f_small, strong, 46)
+            number = padsetup.order(self.joys).index(run.iid) + 1 if run.iid in self.joys else 0
+            self.centered("CONTROLLER %d SETUP  %d OF %d" % (number, run.step + 1, len(padmap.TARGETS)), self.f_small, strong, 46)
             self.centered("PRESS THE ONE YOU WANT FOR", self.f_small, ink, 74)
             self.centered(ask, self.f_big, head, 92)
             self.centered(self.label(hint), self.f_small, ink, 130)
             if run.message:
                 self.centered(run.message, self.f_small, strong, 152)
-            if run.iid is None:
+            if not run.touched:
                 self.centered("WAITING FOR THE CONTROLLER... %d" % left, self.f_small, ink, 184)
             else:
                 self.centered("DON'T HAVE ONE? PRESS A BUTTON YOU ALREADY SET", self.f_small, ink, 178)
@@ -1187,6 +1248,8 @@ class App:
             self.draw_update_box(t)
         elif self.mode == "pad":
             self.draw_choice_box("Controller" if self.th["kind"] == "win98" else "CONTROLLER", [l for l, _ in self.pad_items()], self.pad_sel, t)
+        elif self.mode == "pick":
+            self.draw_picker()
         elif self.mode == "setup":
             self.draw_setup()
         elif self.mode == "themes":

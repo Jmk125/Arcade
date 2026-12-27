@@ -58,7 +58,7 @@ class PadTests(unittest.TestCase):
         run.tick(self.now)
 
     def walk(self):
-        run = padsetup.Setup({0: self.stick}, self.now)
+        run = padsetup.Setup({0: self.stick}, self.now, 0)
         for axis, value in ((1, -1.0), (1, 1.0), (0, -1.0), (0, 1.0)):
             self.press(run, axis=axis, value=value)
         for button in (9, 4):                 # A and B are wired somewhere odd
@@ -106,8 +106,32 @@ class PadTests(unittest.TestCase):
         ev = self.event(pygame.JOYBUTTONDOWN, button=11)
         self.assertEqual(padmap.translate(ev), [ev])
 
+    def test_holding_a_button_picks_that_controller(self):
+        other = FakeStick(1)
+        pick = padsetup.Picker({0: self.stick, 1: other}, 0)
+        other.buttons[5] = 1
+        pick.tick(1)
+        self.assertEqual(pick.last[1][0], "BUTTON 6")
+        self.assertNotIn(0, pick.last)
+        self.assertIsNone(pick.result)          # a tap only identifies
+        pick.tick(3.5)
+        self.assertEqual(pick.result, ("setup", 1))
+
+    def test_holding_the_stick_goes_back(self):
+        pick = padsetup.Picker({0: self.stick}, 0)
+        pick.tick(0.5)
+        self.stick.axes[0] = 1.0
+        pick.tick(1)
+        pick.tick(3.5)
+        self.assertEqual(pick.result, ("back", None))
+
+    def test_setup_ignores_the_other_controller(self):
+        run = padsetup.Setup({0: self.stick, 1: FakeStick(1)}, 0, 1)
+        run.event(self.event(pygame.JOYBUTTONDOWN, button=2), 1)
+        self.assertEqual(run.mapping, {})
+
     def test_walking_away_cancels(self):
-        run = padsetup.Setup({0: self.stick}, 0)
+        run = padsetup.Setup({0: self.stick}, 0, 0)
         run.tick(100)
         self.assertEqual(run.done, "cancelled")
         self.assertEqual(padmap.load(), {})
