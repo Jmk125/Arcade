@@ -15,6 +15,36 @@ def order(joys):
     return sorted(joys)
 
 
+def active(joy, rest, iid):
+    """The first input being held on a controller, or None.  rest remembers where each axis idles."""
+    try:
+        for b in range(joy.get_numbuttons()):
+            if joy.get_button(b):
+                return ["b", b]
+        for a in range(joy.get_numaxes()):
+            value = joy.get_axis(a)
+            idle = rest.setdefault((iid, a), value)
+            if abs(value) > 0.7 and abs(value - idle) > 0.7:
+                return ["a", a, 1 if value > 0 else -1]
+        for h in range(joy.get_numhats()):
+            x, y = joy.get_hat(h)
+            if (x == 0) != (y == 0):
+                return ["h", h, x, y]
+    except pygame.error:
+        pass
+    return None
+
+
+def describe(source):
+    """An input in words, so odd wiring can be seen on screen."""
+    if source[0] == "b":
+        return "BUTTON %d" % (source[1] + 1)
+    if source[0] == "a":
+        return "AXIS %d %s" % (source[1] + 1, "+" if source[2] > 0 else "-")
+    x, y = source[2], source[3]
+    return "HAT " + ("LEFT" if x < 0 else "RIGHT" if x > 0 else "UP" if y > 0 else "DOWN")
+
+
 class Picker:
     """Shows which controller is which: whatever is pressed lights up on that controller's line."""
 
@@ -29,21 +59,10 @@ class Picker:
 
     def _pressed(self, iid, joy):
         """(kind, label) for what is held on this controller right now, or None."""
-        try:
-            for b in range(joy.get_numbuttons()):
-                if joy.get_button(b):
-                    return "button", "BUTTON %d" % (b + 1)
-            for a in range(joy.get_numaxes()):
-                value = joy.get_axis(a)
-                rest = self.rest.setdefault((iid, a), value)
-                if abs(value) > 0.7 and abs(value - rest) > 0.7:
-                    return "stick", "STICK"
-            for h in range(joy.get_numhats()):
-                if joy.get_hat(h) != (0, 0):
-                    return "stick", "STICK"
-        except pygame.error:
-            pass
-        return None
+        source = active(joy, self.rest, iid)
+        if source is None:
+            return None
+        return "button" if source[0] == "b" else "stick", describe(source)
 
     def progress(self, iid, now):
         """How far a held button has got towards picking this controller, 0..1."""
@@ -150,24 +169,33 @@ class Setup:
         if ev.type not in (pygame.JOYBUTTONDOWN, pygame.JOYHATMOTION, pygame.JOYAXISMOTION):
             return
         source = self._source(ev)
-        if source is None or self.wait_for or ev.instance_id != self.iid:
+        if source is not None and ev.instance_id == self.iid:
+            self._take(source, now)
+
+    def _take(self, source, now):
+        if self.wait_for or self.done:
             return
         if self.reviewing:
             keep = [self.mapping[t] for t in ("a", "start") if t in self.mapping]
-            self.wait_for = [(ev.instance_id, source)]
+            self.wait_for = [(self.iid, source)]
             if not keep or source in keep:
                 self._save()
             else:
                 self.restart(now)
-                self.wait_for = [(ev.instance_id, source)]
+                self.wait_for = [(self.iid, source)]
             return
         self.touched = True
-        self.wait_for = [(ev.instance_id, source)]
-        if source in self.mapping.values():       # pressing something already used means "I don't have that one"
-            self.skip(now)
+        self.wait_for = [(self.iid, source)]
+        used = next((t for t, s in self.mapping.items() if s == source), None)
+        if used:
+            names = {name: ask for name, ask, _ in padmap.TARGETS}
+            if padmap.TARGETS[self.step][0] in ("up", "down", "left", "right"):   # a stick is never skipped by accident
+                self.message = "THAT SENDS THE SAME AS %s (%s)" % (names[used], describe(source))
+            else:                                  # pressing something already used means "I don't have that one"
+                self.skip(now)
             return
         self.mapping[padmap.TARGETS[self.step][0]] = source
-        self.message = "GOT IT"
+        self.message = "GOT IT: " + describe(source)
         self._next(now)
 
     def tick(self, now):
@@ -178,6 +206,11 @@ class Setup:
             self.wait_for = [(i, s) for i, s in self.wait_for if i in self.joys and padmap.raw_held(self.joys[i], s)]
             if self.wait_for:
                 self.deadline = max(self.deadline, now + 5)
+        elif not self.done:
+            # also read the controller directly, the same way the picking screen does, in case no event arrived
+            source = active(self.joys[self.iid], {(self.iid, a): v for (i, a), v in self.rest.items() if i == self.iid}, self.iid)
+            if source is not None:
+                self._take(source, now)
         if self.done or now < self.deadline:
             return
         if self.reviewing or not self.touched:      # nobody is there

@@ -130,6 +130,22 @@ class PadTests(unittest.TestCase):
         run.event(self.event(pygame.JOYBUTTONDOWN, button=2), 1)
         self.assertEqual(run.mapping, {})
 
+    def test_stick_is_read_even_without_an_event(self):
+        run = padsetup.Setup({0: self.stick}, 0, 0)
+        run.step = 3                            # asking for STICK RIGHT
+        self.stick.axes[0] = 1.0
+        run.tick(1)
+        self.assertEqual(run.mapping["right"], ["a", 0, 1])
+        self.assertEqual(run.message, "GOT IT: AXIS 1 +")
+
+    def test_direction_sending_a_used_signal_says_so_and_waits(self):
+        run = padsetup.Setup({0: self.stick}, 0, 0)
+        run.step, run.mapping = 3, {"left": ["a", 0, -1]}
+        self.stick.axes[0] = -1.0
+        run.tick(1)
+        self.assertEqual(run.step, 3)
+        self.assertIn("STICK LEFT", run.message)
+
     def test_walking_away_cancels(self):
         run = padsetup.Setup({0: self.stick}, 0, 0)
         run.tick(100)
