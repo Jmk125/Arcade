@@ -31,6 +31,10 @@ FIVE MORE ORIGINAL-SIZE STAGES
   * Radio Tower - touch a lit beacon to clear rolling and bouncing gears.
     Each beacon fires once per attempt. Bombs and sparks stay in play.
 
+TWO PLAYERS
+  A player who goes down sits out the rest of the level. If the other player
+  finishes it, nobody loses a life. Lives are only lost when both go down.
+
 LARGE STAGES
   Ten larger maps are mixed into the same shuffle. Each fits on one screen
   with ten floors, smaller sprites, and 50% more time on the bonus clock.

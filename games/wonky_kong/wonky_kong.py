@@ -3899,7 +3899,6 @@ class Game:
         p.state = "dead"
         p.dead_t = 0.0
         p.vy = -150.0
-        p.prof.lives -= 1
         self.death_why = why
         self.death_cause = getattr(self, "last_hit", "hit") if why == "HIT" else why.lower()
         self.audio.play("die")
@@ -3907,6 +3906,10 @@ class Game:
         if self.alive_players():
             self.popup(max(24, min(self.stage.width - 24, p.x)), max(40, p.y - 30), "P%d DOWN!" % (p.idx + 1), (255, 110, 110))
         else:
+            # Lives are only paid when nobody is left. A player who goes down while their
+            # partner finishes the level keeps their life.
+            for q in self.players:
+                q.prof.lives -= 1
             self.pstate = "dying"
             self.st_t = 2.2
             self.audio.music(None)
@@ -4365,7 +4368,8 @@ class Game:
             ax = W - 6 if right else 6
             self.txt(f"{k + 1}UP", ax, 2, lc, right=right)
             self.txt(f"{pr.score:07d}", ax, 11, (255, 255, 255), right=right)
-            spare = max(0, pr.lives - (0 if down else 1))
+            paid = down and self.pstate == "dying"    # until then a downed player still has that life
+            spare = max(0, pr.lives - (0 if paid else 1))
             if out:
                 self.txt("OUT", 172 if right else 28, 3, (255, 90, 90))
             elif spare <= 3:
