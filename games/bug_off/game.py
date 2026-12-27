@@ -2539,8 +2539,28 @@ class Game:
             self.kill(e, pi)
 
     # ---- per frame ---------------------------------------------------------------------------------------------------
+    def facing_fire(self, inputs):
+        """For players on the FACING WAY scheme, turn any fire button into "shoot the way I face".
+
+        The movement stick sets the facing even when the player cannot walk (turrets, vehicles),
+        so it also does the aiming there."""
+        out = list(inputs)
+        for p in self.players:
+            inp = out[p.i] if p.i < len(out) else {}
+            if not inp.get("facing"):
+                continue
+            mx, my = inp.get("mx", 0.0), inp.get("my", 0.0)
+            n = math.hypot(mx, my)
+            if n > 0.5:
+                p.face = (mx / n, my / n)
+            if inp.get("fx") or inp.get("fy"):
+                out[p.i] = dict(inp, fx=p.face[0], fy=p.face[1])
+        return out
+
     def update(self, dt, inputs):
         dt = min(dt, 0.05)
+        if self.phase == "play":
+            inputs = self.facing_fire(inputs)
         if self.banner_t:
             self.banner_t[1] -= dt
             if self.banner_t[1] <= 0:

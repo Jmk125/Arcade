@@ -38,3 +38,25 @@ class StickTests(unittest.TestCase):
         self.assertAlmostEqual(p.face[1]/p.face[0],.28/.65)
         g.upd_player(p,{},1/60)
         self.assertFalse(p.firing)
+
+
+class FacingFireTests(unittest.TestCase):
+    def fire(self, **inp):
+        p = Mock(i=0, face=(1.0, 0.0))
+        g = Mock(players=[p])
+        base = dict(mx=0.0, my=0.0, fx=0, fy=0, facing=True)
+        return game.Game.facing_fire(g, [dict(base, **inp)])[0]
+
+    def test_any_fire_button_shoots_the_way_you_face(self):
+        for button in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            out = self.fire(fx=button[0], fy=button[1])
+            self.assertEqual((out["fx"], out["fy"]), (1.0, 0.0))
+
+    def test_the_stick_turns_you_first(self):
+        out = self.fire(my=-1.0, fy=1)
+        self.assertEqual((out["fx"], out["fy"]), (0.0, -1.0))
+
+    def test_no_button_no_shot_and_normal_scheme_is_unchanged(self):
+        self.assertEqual(self.fire(mx=1.0)["fx"], 0)
+        out = self.fire(facing=False, fx=-1)
+        self.assertEqual((out["fx"], out["fy"]), (-1, 0))

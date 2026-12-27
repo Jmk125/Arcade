@@ -31,7 +31,7 @@ from audio import Audio
 SAVE = os.path.join(HERE, "bugoff_save.json")
 FONT = os.path.join(HERE, "assets", "font.ttf")
 CW, CH = render.CW, render.CH
-DEFAULTS = {"players": 2, "cpu": 0, "diff": 1, "ff": 0, "volume": 7, "fullscreen": True, "pads": {}}
+DEFAULTS = {"players": 2, "cpu": 0, "diff": 1, "ff": 0, "volume": 7, "fullscreen": True, "pads": {}, "facing": [0, 0]}
 DIFF_LABELS = ["EASY", "NORMAL", "HARD"]
 ACTIONS = ["left", "right", "up", "down", "fu", "fd", "fl", "fr", "act", "wpn"]
 ACTION_LABEL = {"left": "MOVE LEFT", "right": "MOVE RIGHT", "up": "MOVE UP", "down": "MOVE DOWN", "fu": "FIRE UP",
@@ -294,6 +294,11 @@ class Pad:
             return 0,0
         return (x,y) if math.hypot(x,y) >= .30 else (0,0)
 
+    def facing(self, p):
+        """True if this player chose the easy scheme: every fire button shoots the way they face."""
+        chosen = self.store.settings.get("facing")
+        return bool(isinstance(chosen, list) and p < len(chosen) and chosen[p])
+
     def inputs(self, n):
         res = []
         for p in range(n):
@@ -303,7 +308,7 @@ class Pad:
                 fx,fy = self.stick_aim(p)
             res.append(dict(
                 mx=float(h["right"]) - float(h["left"]), my=float(h["down"]) - float(h["up"]),
-                fx=fx, fy=fy,
+                fx=fx, fy=fy, facing=self.facing(p),
                 act=h["act"], actp=pr["act"], fp=[FIRE_LETTER[a] for a in FIRE_LETTER if pr[a]], wpnp=pr["wpn"]))
         return res
 
@@ -349,7 +354,7 @@ class App:
     TITLE_ITEMS = ["PLAY", "ACADEMY", "PLAYERS", "DIFFICULTY", "FRIENDLY FIRE", "CONTROLS", "VOLUME", "EXIT"]
     PAUSE_ITEMS = ["RESUME", "ITEM GUIDE", "QUIT MISSION", "EXIT TO ARCADE"]
     OVER_ITEMS = ["PLAY AGAIN", "MAIN MENU"]
-    CTRL_ITEMS = ["PLAYER 1 BUTTONS", "PLAYER 2 BUTTONS", "BUTTON TEST", "BACK"]
+    CTRL_ITEMS = ["PLAYER 1 BUTTONS", "PLAYER 2 BUTTONS", "P1 SHOOTING", "P2 SHOOTING", "BUTTON TEST", "BACK"]
 
     def __init__(self, windowed=False):
         pygame.mixer.pre_init(22050, -16, 1, 512)
@@ -783,17 +788,27 @@ class App:
             self.ctrl_i = self.menu_move(a, self.ctrl_i, n)
         elif a == "back":
             self.mode = "title"
+        elif a in ("left", "right") and self.ctrl_i in (2, 3):
+            self.toggle_facing(self.ctrl_i - 2)
         elif a == "ok":
             self.sfx("select")
-            if self.ctrl_i < 2:
+            if self.ctrl_i in (2, 3):
+                self.toggle_facing(self.ctrl_i - 2)
+            elif self.ctrl_i < 2:
                 self.remap_p = self.ctrl_i
                 self.remap_i = 0
                 self.mode = "remap"
-            elif self.ctrl_i == 2:
+            elif self.ctrl_i == 4:
                 self.raw = []
                 self.mode = "test"
             else:
                 self.mode = "title"
+
+    def toggle_facing(self, p):
+        chosen = [int(self.pad.facing(0)), int(self.pad.facing(1))]
+        chosen[p] = 1 - chosen[p]
+        self.store.settings["facing"] = chosen
+        self.store.save()
 
     def nav_test(self, a):
         if a == "back":
@@ -1028,7 +1043,10 @@ class App:
             self.panel(c, "CONTROLS", (250, 130, 460, 290))
             for i, item in enumerate(self.CTRL_ITEMS):
                 sel = i == self.ctrl_i
-                f.text(c, ("> " if sel else "  ") + item, 16, render.YELLOW if sel else (170, 180, 220), (290, 200 + i * 44))
+                if i in (2, 3):
+                    item += ": FACING WAY" if self.pad.facing(i - 2) else ": AIMED"
+                f.text(c, ("> " if sel else "  ") + item, 16, render.YELLOW if sel else (170, 180, 220), (290, 176 + i * 30))
+            f.text(c, "FACING WAY: ANY FIRE BUTTON SHOOTS WHERE YOU FACE", 8, render.CYAN, (CW // 2, 368), "tc")
             f.text(c, "KEYBOARD: P1 WASD + IJKL + U   P2 ARROWS + NUMPAD", 8, render.GREY, (CW // 2, 395), "tc")
         elif m == "test":
             self.panel(c, "BUTTON TEST", (200, 80, 560, 380))
