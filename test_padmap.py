@@ -146,6 +146,14 @@ class PadTests(unittest.TestCase):
         self.assertEqual(run.step, 3)
         self.assertIn("STICK LEFT", run.message)
 
+    def test_bad_starting_reading_does_not_block_a_direction(self):
+        self.stick.axes[1] = 1.0                # reads as "down" when the walk-through starts
+        run = padsetup.Setup({0: self.stick}, 0, 0)
+        self.stick.axes[1] = 0.0
+        run.step = 1                            # asking for STICK DOWN
+        self.press(run, axis=1, value=1.0)
+        self.assertEqual(run.mapping["down"], ["a", 1, 1])
+
     def test_walking_away_cancels(self):
         run = padsetup.Setup({0: self.stick}, 0, 0)
         run.tick(100)

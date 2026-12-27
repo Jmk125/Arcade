@@ -23,7 +23,9 @@ def active(joy, rest, iid):
                 return ["b", b]
         for a in range(joy.get_numaxes()):
             value = joy.get_axis(a)
-            idle = rest.setdefault((iid, a), value)
+            # axes 1 and 2 are the stick, which always rests in the middle: a bad first reading must not
+            # block a direction.  Only the others (triggers) can idle at one end.
+            idle = 0.0 if a < 2 else rest.setdefault((iid, a), value)
             if abs(value) > 0.7 and abs(value - idle) > 0.7:
                 return ["a", a, 1 if value > 0 else -1]
         for h in range(joy.get_numhats()):
@@ -128,7 +130,8 @@ class Setup:
             x, y = ev.value
             return ["h", ev.hat, x, y] if (x == 0) != (y == 0) else None
         if ev.type == pygame.JOYAXISMOTION and abs(ev.value) > 0.7:
-            if abs(ev.value - self.rest.get((ev.instance_id, ev.axis), 0.0)) > 0.7:
+            idle = 0.0 if ev.axis < 2 else self.rest.get((ev.instance_id, ev.axis), 0.0)
+            if abs(ev.value - idle) > 0.7:
                 return ["a", ev.axis, 1 if ev.value > 0 else -1]
         return None
 
