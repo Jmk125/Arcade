@@ -261,6 +261,40 @@ AXIS_RIGHT = "axis_right"
 AXIS_UP = "axis_up"
 AXIS_DOWN = "axis_down"
 
+# A direction means the D-pad OR the stick, whichever the profile happens to name, so arcade
+# sticks (which only report axes) work with the standard bindings.
+DIRECTIONS = {HAT_LEFT: (0, -1), HAT_RIGHT: (0, 1), HAT_UP: (1, -1), HAT_DOWN: (1, 1),
+              AXIS_LEFT: (0, -1), AXIS_RIGHT: (0, 1), AXIS_UP: (1, -1), AXIS_DOWN: (1, 1)}
+
+
+def direction_held(controller, binding, threshold=0.3):
+    axis, sign = DIRECTIONS[binding]
+    if controller.get_numhats() > 0:
+        hat = controller.get_hat(0)
+        if (hat[0] if axis == 0 else -hat[1]) == sign:     # hat "up" is +1, stick "up" is -1
+            return True
+    return controller.get_numaxes() > axis and controller.get_axis(axis) * sign > threshold
+
+
+# Mark the event where the stick first crosses into a direction, so holding it (or an analog
+# stick sending a stream of values) moves a menu one step, not many.
+_stick_sides = {}
+_raw_event_get = pygame.event.get
+
+
+def _get_events_marking_pushes(*args, **kwargs):
+    events = _raw_event_get(*args, **kwargs)
+    for event in events:
+        if event.type == pygame.JOYAXISMOTION:
+            key = (getattr(event, 'instance_id', None), event.axis)
+            side = -1 if event.value < -0.5 else 1 if event.value > 0.5 else 0
+            event.pushed = side if side != _stick_sides.get(key, 0) else 0
+            _stick_sides[key] = side
+    return events
+
+
+pygame.event.get = _get_events_marking_pushes
+
 
 class ProfileManager:
     """Manages control profiles with save/load functionality"""
@@ -4658,32 +4692,8 @@ class AchievementScreen:
                 return self.controller.get_button(button)
             return False
 
-        if isinstance(button, str):
-            if button in (HAT_UP, HAT_DOWN, HAT_LEFT, HAT_RIGHT):
-                if self.controller.get_numhats() == 0:
-                    return False
-                hat = self.controller.get_hat(0)
-                if button == HAT_UP:
-                    return hat[1] == 1
-                if button == HAT_DOWN:
-                    return hat[1] == -1
-                if button == HAT_LEFT:
-                    return hat[0] == -1
-                if button == HAT_RIGHT:
-                    return hat[0] == 1
-            if button in (AXIS_UP, AXIS_DOWN, AXIS_LEFT, AXIS_RIGHT):
-                if self.controller.get_numaxes() < 2:
-                    return False
-                axis_x = self.controller.get_axis(0)
-                axis_y = self.controller.get_axis(1)
-                if button == AXIS_UP:
-                    return axis_y < -threshold
-                if button == AXIS_DOWN:
-                    return axis_y > threshold
-                if button == AXIS_LEFT:
-                    return axis_x < -threshold
-                if button == AXIS_RIGHT:
-                    return axis_x > threshold
+        if button in DIRECTIONS:
+            return direction_held(self.controller, button, threshold)
         return False
 
     def handle_events(self):
@@ -5348,35 +5358,12 @@ class Player:
             left_pressed = False
             right_pressed = False
 
-            def hat_matches(binding):
-                if binding == HAT_LEFT:
-                    return hat[0] == -1
-                if binding == HAT_RIGHT:
-                    return hat[0] == 1
-                if binding == HAT_UP:
-                    return hat[1] == 1
-                if binding == HAT_DOWN:
-                    return hat[1] == -1
-                return False
-
-            def axis_matches(binding):
-                threshold = 0.3
-                if binding == AXIS_LEFT:
-                    return axis_x < -threshold
-                if binding == AXIS_RIGHT:
-                    return axis_x > threshold
-                if binding == AXIS_UP:
-                    return axis_y < -threshold
-                if binding == AXIS_DOWN:
-                    return axis_y > threshold
-                return False
-
             if isinstance(left_button, str):
-                left_pressed = hat_matches(left_button) or axis_matches(left_button)
+                left_pressed = left_button in DIRECTIONS and direction_held(self.controller, left_button)
             if isinstance(left_button, int) and self.controller.get_numbuttons() > left_button:
                 left_pressed = self.controller.get_button(left_button)
             if isinstance(right_button, str):
-                right_pressed = hat_matches(right_button) or axis_matches(right_button)
+                right_pressed = right_button in DIRECTIONS and direction_held(self.controller, right_button)
             if isinstance(right_button, int) and self.controller.get_numbuttons() > right_button:
                 right_pressed = self.controller.get_button(right_button)
 
@@ -10383,27 +10370,14 @@ def is_button_pressed(event, key_bindings, button_binding_key, threshold=0.5):
     if event.type == pygame.JOYBUTTONDOWN and isinstance(button, int):
         return event.button == button
 
-    # Check for HAT (D-pad) bindings
-    if event.type == pygame.JOYHATMOTION:
-        if button == HAT_LEFT and event.value[0] == -1:
-            return True
-        if button == HAT_RIGHT and event.value[0] == 1:
-            return True
-        if button == HAT_UP and event.value[1] == 1:
-            return True
-        if button == HAT_DOWN and event.value[1] == -1:
-            return True
-
-    # Check for AXIS (analog stick) bindings
-    if event.type == pygame.JOYAXISMOTION:
-        if button == AXIS_LEFT and event.axis == 0 and event.value < -threshold:
-            return True
-        if button == AXIS_RIGHT and event.axis == 0 and event.value > threshold:
-            return True
-        if button == AXIS_UP and event.axis == 1 and event.value < -threshold:
-            return True
-        if button == AXIS_DOWN and event.axis == 1 and event.value > threshold:
-            return True
+    # Directions: D-pad or stick
+    if button in DIRECTIONS:
+        axis, sign = DIRECTIONS[button]
+        if event.type == pygame.JOYHATMOTION:
+            return (event.value[0] if axis == 0 else -event.value[1]) == sign
+        if event.type == pygame.JOYAXISMOTION and event.axis == axis:
+            pushed = getattr(event, 'pushed', None)
+            return pushed == sign if pushed is not None else event.value * sign > threshold
 
     return False
 

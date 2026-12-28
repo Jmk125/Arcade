@@ -240,7 +240,7 @@ class Match:
         self.angle = math.atan2(H / 2 - c.y, P.FOOT[0] - c.x)
 
     def fire(self, power, noise=None):
-        speed = 150 + 1350 * power
+        speed = 150 + (2850 if self.break_shot else 1350) * power     # the break gets a much bigger hit
         err = self.rng.gauss(0, (0.0012 + 0.011 * power * power) * SHOT_ERR[self.diff]) if noise is None else noise
         off = math.hypot(self.spin_a, self.spin_b)
         if off > 0.8:                                 # miscue
