@@ -190,6 +190,9 @@ DEPARTURE_END = 4.35
 DIR_VEC = {"u": (0, -1), "d": (0, 1), "l": (-1, 0), "r": (1, 0)}
 
 
+AUTO_AIM_RANGE = 440          # how far AUTO AIM looks, roughly what is on screen
+
+
 class Player:
     COLORS = [(90, 200, 255), (255, 170, 60)]
 
@@ -2540,22 +2543,41 @@ class Game:
 
     # ---- per frame ---------------------------------------------------------------------------------------------------
     def facing_fire(self, inputs):
-        """For players on the FACING WAY scheme, turn any fire button into "shoot the way I face".
+        """For the easier schemes, turn any fire button into "shoot the way I face" (FACING WAY)
+        or "shoot the closest enemy" (AUTO AIM; with nothing in reach it shoots the way you face).
 
         The movement stick sets the facing even when the player cannot walk (turrets, vehicles),
         so it also does the aiming there."""
         out = list(inputs)
         for p in self.players:
             inp = out[p.i] if p.i < len(out) else {}
-            if not inp.get("facing"):
+            if not (inp.get("facing") or inp.get("auto")):
                 continue
             mx, my = inp.get("mx", 0.0), inp.get("my", 0.0)
             n = math.hypot(mx, my)
             if n > 0.5:
                 p.face = (mx / n, my / n)
             if inp.get("fx") or inp.get("fy"):
-                out[p.i] = dict(inp, fx=p.face[0], fy=p.face[1])
+                aim = (self.auto_aim(p) if inp.get("auto") else None) or p.face
+                out[p.i] = dict(inp, fx=aim[0], fy=aim[1])
         return out
+
+    def auto_aim(self, p):
+        """Direction to the closest enemy this player's gun can reach, or None."""
+        w = WEAPONS[p.weapon]
+        reach = min(AUTO_AIM_RANGE, w["spd"] * w["life"])
+        near = []
+        for e in self.enemies:
+            if e.dead or getattr(e, "under", False) or (e.kind in ("tendril", "abyss") and e.t < .6):
+                continue                                  # the same things bullets pass straight through
+            d = math.hypot(e.x - p.x, e.y - p.y)
+            if 0 < d < reach + e.r:
+                near.append((d, id(e), e))
+        for d, _, e in sorted(near):
+            dx, dy = (e.x - p.x) / d, (e.y - p.y) / d
+            if not any(self.in_rock(p.x + dx * k, p.y + dy * k, 0, ground=False) for k in range(14, int(d - e.r), 8)):
+                return dx, dy                             # first one with a clear shot
+        return None
 
     def update(self, dt, inputs):
         dt = min(dt, 0.05)

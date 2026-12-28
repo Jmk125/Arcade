@@ -31,6 +31,10 @@ from audio import Audio
 SAVE = os.path.join(HERE, "bugoff_save.json")
 FONT = os.path.join(HERE, "assets", "font.ttf")
 CW, CH = render.CW, render.CH
+SCHEMES = ["AIMED", "FACING WAY", "AUTO AIM"]
+SCHEME_HELP = ["AIMED: EACH FIRE BUTTON SHOOTS ITS OWN WAY",
+               "FACING WAY: ANY FIRE BUTTON SHOOTS WHERE YOU FACE",
+               "AUTO AIM: ANY FIRE BUTTON SHOOTS THE CLOSEST ENEMY"]
 DEFAULTS = {"players": 2, "cpu": 0, "diff": 1, "ff": 0, "volume": 7, "fullscreen": True, "pads": {}, "facing": [0, 0]}
 DIFF_LABELS = ["EASY", "NORMAL", "HARD"]
 ACTIONS = ["left", "right", "up", "down", "fu", "fd", "fl", "fr", "act", "wpn"]
@@ -294,10 +298,12 @@ class Pad:
             return 0,0
         return (x,y) if math.hypot(x,y) >= .30 else (0,0)
 
-    def facing(self, p):
-        """True if this player chose the easy scheme: every fire button shoots the way they face."""
+    def scheme(self, p):
+        """This player's shooting option: 0 aimed, 1 the way you face, 2 auto aim."""
         chosen = self.store.settings.get("facing")
-        return bool(isinstance(chosen, list) and p < len(chosen) and chosen[p])
+        if isinstance(chosen, list) and p < len(chosen) and chosen[p] in (1, 2):
+            return int(chosen[p])
+        return 0
 
     def inputs(self, n):
         res = []
@@ -308,7 +314,7 @@ class Pad:
                 fx,fy = self.stick_aim(p)
             res.append(dict(
                 mx=float(h["right"]) - float(h["left"]), my=float(h["down"]) - float(h["up"]),
-                fx=fx, fy=fy, facing=self.facing(p),
+                fx=fx, fy=fy, facing=self.scheme(p) == 1, auto=self.scheme(p) == 2,
                 act=h["act"], actp=pr["act"], fp=[FIRE_LETTER[a] for a in FIRE_LETTER if pr[a]], wpnp=pr["wpn"]))
         return res
 
@@ -789,11 +795,11 @@ class App:
         elif a == "back":
             self.mode = "title"
         elif a in ("left", "right") and self.ctrl_i in (2, 3):
-            self.toggle_facing(self.ctrl_i - 2)
+            self.change_scheme(self.ctrl_i - 2, -1 if a == "left" else 1)
         elif a == "ok":
             self.sfx("select")
             if self.ctrl_i in (2, 3):
-                self.toggle_facing(self.ctrl_i - 2)
+                self.change_scheme(self.ctrl_i - 2, 1)
             elif self.ctrl_i < 2:
                 self.remap_p = self.ctrl_i
                 self.remap_i = 0
@@ -804,9 +810,9 @@ class App:
             else:
                 self.mode = "title"
 
-    def toggle_facing(self, p):
-        chosen = [int(self.pad.facing(0)), int(self.pad.facing(1))]
-        chosen[p] = 1 - chosen[p]
+    def change_scheme(self, p, step):
+        chosen = [self.pad.scheme(0), self.pad.scheme(1)]
+        chosen[p] = (chosen[p] + step) % len(SCHEMES)
         self.store.settings["facing"] = chosen
         self.store.save()
 
@@ -1044,9 +1050,10 @@ class App:
             for i, item in enumerate(self.CTRL_ITEMS):
                 sel = i == self.ctrl_i
                 if i in (2, 3):
-                    item += ": FACING WAY" if self.pad.facing(i - 2) else ": AIMED"
+                    item += ": " + SCHEMES[self.pad.scheme(i - 2)]
                 f.text(c, ("> " if sel else "  ") + item, 16, render.YELLOW if sel else (170, 180, 220), (290, 176 + i * 30))
-            f.text(c, "FACING WAY: ANY FIRE BUTTON SHOOTS WHERE YOU FACE", 8, render.CYAN, (CW // 2, 368), "tc")
+            shown = self.pad.scheme(self.ctrl_i - 2 if self.ctrl_i in (2, 3) else 0)
+            f.text(c, SCHEME_HELP[shown], 8, render.CYAN, (CW // 2, 368), "tc")
             f.text(c, "KEYBOARD: P1 WASD + IJKL + U   P2 ARROWS + NUMPAD", 8, render.GREY, (CW // 2, 395), "tc")
         elif m == "test":
             self.panel(c, "BUTTON TEST", (200, 80, 560, 380))

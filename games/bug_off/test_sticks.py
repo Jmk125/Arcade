@@ -56,6 +56,23 @@ class FacingFireTests(unittest.TestCase):
         out = self.fire(my=-1.0, fy=1)
         self.assertEqual((out["fx"], out["fy"]), (0.0, -1.0))
 
+    def test_auto_aim_picks_the_closest_reachable_enemy(self):
+        g = game.Game(1, seed=24)
+        p = g.players[0]
+        g.in_rock = lambda *a, **k: False
+        g.enemies = [game.Enemy("drone" if "drone" in game.ENEMY else next(iter(game.ENEMY)), p.x + dx, p.y, 1, 1)
+                     for dx in (-90, 200, 2000)]
+        out = g.facing_fire([dict(mx=0.0, my=-1.0, fx=1, fy=0, auto=True)])[0]
+        self.assertEqual((out["fx"], out["fy"]), (-1.0, 0.0))        # nearest, not the way they run
+        g.enemies[0].dead = True
+        out = g.facing_fire([dict(mx=0.0, my=-1.0, fx=1, fy=0, auto=True)])[0]
+        self.assertEqual((out["fx"], out["fy"]), (1.0, 0.0))
+        g.enemies = g.enemies[2:]                                    # only one far out of reach
+        out = g.facing_fire([dict(mx=0.0, my=-1.0, fx=1, fy=0, auto=True)])[0]
+        self.assertEqual((out["fx"], out["fy"]), (0.0, -1.0))
+        out = g.facing_fire([dict(mx=0.0, my=-1.0, fx=0, fy=0, auto=True)])[0]
+        self.assertEqual((out["fx"], out["fy"]), (0, 0))             # still needs the button
+
     def test_no_button_no_shot_and_normal_scheme_is_unchanged(self):
         self.assertEqual(self.fire(mx=1.0)["fx"], 0)
         out = self.fire(facing=False, fx=-1)
