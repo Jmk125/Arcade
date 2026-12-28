@@ -49,7 +49,8 @@ BTN_MENU = {1, 3, 6}
 
 # ----------------------------------------------------------------------------- themes
 # kind: "synth" (neon grid), "win98" (bevelled windows + taskbar), "flat" (plain framed panels),
-#       "modern" (smooth rounded cards, drawn at full resolution: see modern.py)
+#       "modern" (smooth rounded cards, drawn at full resolution: see modern.py),
+#       "console" (a light grey 16-bit game console with purple buttons)
 THEMES = {
     "synth": dict(
         name="SYNTHWAVE", kind="synth", bg1=(6, 2, 24), bg2=(40, 8, 70), panel=(14, 8, 40, 215),
@@ -81,6 +82,12 @@ THEMES = {
         hint=(150, 138, 224), title=(190, 180, 250), accent=(150, 138, 224), sel_fill=(150, 138, 224),
         sel_border=(190, 180, 250), warn=(255, 255, 255), new=(255, 255, 255), body=(190, 180, 250),
         scan=35, shadow=False, upper=True, tint=((40, 28, 110), (200, 190, 255))),
+    "super16": dict(
+        name="SUPER 16-BIT", kind="console", bg1=(216, 214, 224), bg2=(184, 181, 196), panel=(238, 237, 243, 255),
+        border=(122, 117, 138), bw=2, text=(66, 58, 96), text_sel=(255, 255, 255), dim=(114, 108, 138),
+        hint=(70, 58, 112), title=(82, 58, 146), accent=(104, 78, 176), sel_fill=(104, 78, 176),
+        sel_border=(68, 48, 124), warn=(172, 36, 84), new=(166, 52, 144), body=(72, 66, 94),
+        scan=0, shadow=False, upper=True, tint=None),
     "modern_dark": dict(
         name="MODERN DARK", kind="modern", bg1=(13, 15, 21), bg2=(23, 27, 38), panel=(29, 33, 45),
         border=(48, 54, 72), bw=1, text=(200, 206, 220), text_sel=(255, 255, 255), dim=(126, 135, 158),
@@ -94,7 +101,7 @@ THEMES = {
         sel_border=(48, 94, 226), warn=(204, 46, 58), new=(10, 134, 92), body=(82, 90, 110),
         scan=0, shadow=False, upper=False, tint=None, drop=26, shade=110),
 }
-THEME_ORDER = ["synth", "win98", "terminal", "gameboy", "c64", "modern_dark", "modern_light"]
+THEME_ORDER = ["synth", "win98", "terminal", "gameboy", "c64", "super16", "modern_dark", "modern_light"]
 
 COVER_W, COVER_H = 208, 96
 
@@ -1005,6 +1012,12 @@ class App:
         if th["kind"] == "modern":
             modern.card(self, r)
             return
+        if th["kind"] == "console":                  # a raised grey plastic panel
+            pygame.draw.rect(self.screen, (150, 146, 164), r.move(0, 3), border_radius=9)
+            pygame.draw.rect(self.screen, th["panel"][:3], r, border_radius=9)
+            pygame.draw.rect(self.screen, th["border"], r, 2, border_radius=9)
+            pygame.draw.line(self.screen, (255, 255, 255), (r.x + 9, r.y + 2), (r.right - 10, r.y + 2))
+            return
         if th["kind"] == "win98":
             self.bevel(r, True, (192, 192, 192))
             if title is not None:
@@ -1022,6 +1035,13 @@ class App:
         th, r = self.th, pygame.Rect(rect)
         if th["kind"] == "modern":
             modern.rect(self, r, th["sel_fill"], 6)
+            return
+        if th["kind"] == "console":                  # a purple button, pressed into its socket
+            pygame.draw.rect(self.screen, th["sel_border"], r, border_radius=8)
+            pygame.draw.rect(self.screen, th["sel_fill"], (r.x + 1, r.y + 1, r.w - 2, r.h - 4), border_radius=7)
+            pygame.draw.line(self.screen, (156, 136, 214), (r.x + 7, r.y + 2), (r.right - 8, r.y + 2))
+            if arrow:
+                pygame.draw.circle(self.screen, (206, 194, 240), (r.x + 9, r.centery - 1), 3)
             return
         pygame.draw.rect(self.screen, th["sel_fill"], r)
         if th["kind"] != "win98":
@@ -1121,11 +1141,35 @@ class App:
             self.screen.blit(band, (0, int((t * 45) % (H + 36)) - 36))
         elif self.theme_key == "c64":
             pygame.draw.rect(self.screen, th["panel"][:3], (8, 4, W - 16, H - 8))
+        elif k == "console":                              # moulded ribs along the bottom edge
+            for y in (262, 265, 268):
+                pygame.draw.line(self.screen, (160, 157, 174), (0, y), (W, y))
+                pygame.draw.line(self.screen, (226, 224, 233), (0, y + 1), (W, y + 1))
 
     def draw_title(self, t):
         th, k = self.th, self.th["kind"]
         if k == "modern":
             modern.draw_title(self)
+            return
+        if k == "console":
+            title = self.title_raw.upper()
+            w = self.f_big.size(title)[0]
+            self.text(title, self.f_big, (168, 150, 214), (19, 5))
+            self.text(title, self.f_big, th["title"], (18, 4))
+            x = 30 + int(w)
+            for i, c in enumerate(((188, 172, 232), (146, 124, 204), (104, 78, 176), (74, 52, 132))):    # speed stripes
+                left = x + i * 9
+                pygame.draw.polygon(self.screen, c, [(left + 9, 9), (left + 16, 9), (left + 7, 27), (left, 27)])
+            # four face buttons in a diamond, on their two tilted plates
+            for a, b in (((418, 20), (436, 9)), ((438, 29), (456, 18))):
+                pygame.draw.line(self.screen, (168, 165, 180), a, b, 15)
+                pygame.draw.circle(self.screen, (168, 165, 180), a, 8)
+                pygame.draw.circle(self.screen, (168, 165, 180), b, 8)
+            for pos, c in (((418, 20), (176, 158, 226)), ((436, 9), (176, 158, 226)),
+                           ((438, 29), (90, 66, 158)), ((456, 18), (90, 66, 158))):
+                pygame.draw.circle(self.screen, (66, 56, 98), (pos[0], pos[1] + 1), 6)
+                pygame.draw.circle(self.screen, c, pos, 6)
+                pygame.draw.circle(self.screen, (232, 226, 250), (pos[0] - 2, pos[1] - 2), 1)
             return
         if k == "win98":
             self.bevel((12, 4, W - 24, 28), True, (192, 192, 192))
@@ -1229,6 +1273,8 @@ class App:
         self.screen.blit(self.build_cover(g), (252, cy))
         if win:
             self.bevel((249, cy - 3, COVER_W + 6, COVER_H + 6), False)
+        elif k == "console":                               # a dark bezel, like a little television
+            pygame.draw.rect(self.screen, (84, 76, 110), (248, cy - 4, COVER_W + 8, COVER_H + 8), 4, border_radius=6)
         elif k == "synth":
             pygame.draw.rect(self.screen, (0, 0, 0), (251, cy - 1, COVER_W + 2, COVER_H + 2), 1)
             pygame.draw.rect(self.screen, (255, 64, 160), (250, cy - 2, COVER_W + 4, COVER_H + 4), 1)
