@@ -96,6 +96,11 @@ class LargeStages(unittest.TestCase):
                     p2.x,p2.y = g.level_key[0],g.level_key[1]+10
                     p2.seg = g.stage.seg_at(g.stage.last_key[0],p2.x)
                     g.update_play(1/60)
+                    self.assertEqual((g.pstate,p1.state),("run","done"))     # first one up waits
+                    p2.x,p2.y = g.core[0],g.core[1]+8
+                    p2.seg = g.stage.seg_at(d["core"][0],p2.x)
+                    p2.state = "ground"
+                    g.update_play(1/60)
                     self.assertEqual(g.pstate,"clear")
                     self.assertIs(g.winner,p1)
                 g.finish_log("quit")
@@ -105,6 +110,59 @@ class LargeStages(unittest.TestCase):
                 for name in routes:
                     self.assertIn(name,report)
                     self.assertEqual(stats["levels"][name]["clears"],1)
+
+    def coop_level(self):
+        g = self.game
+        g.run = wk.Run(coop=True)
+        g.load_stage()
+        g.pstate = "run"
+        g.sparks.clear()
+        g.boss.next = 999
+        return g
+
+    def wait(self, g, seconds):
+        for _ in range(int(seconds*60)):
+            g.update_play(1/60)
+
+    def test_coop_downed_player_returns_while_partner_waits(self):
+        g = self.coop_level()
+        p1, p2 = g.players
+        p1.state = "done"
+        g.kill_player("HIT", p2)
+        self.assertEqual((g.pstate, p2.prof.lives, p1.prof.lives), ("run", wk.TUNE["lives"]-1, wk.TUNE["lives"]))
+        g.draw_play()
+        self.wait(g, 2.2)
+        back = g.players[1]
+        self.assertIsNot(back, p2)
+        self.assertEqual(back.state, "ground")
+        g.draw_play()
+
+    def test_coop_both_down_restarts(self):
+        g = self.coop_level()
+        p1, p2 = g.players
+        g.kill_player("HIT", p1)
+        g.kill_player("HIT", p2)
+        self.assertEqual(g.pstate, "dying")
+        self.assertEqual([p.lives for p in g.run.profiles], [wk.TUNE["lives"]-1]*2)
+
+    def test_coop_partner_out_then_revived(self):
+        g = self.coop_level()
+        p1, p2 = g.players
+        p2.prof.lives = 1
+        p1.state = "done"
+        g.kill_player("HIT", p2)                     # last life: the waiting player clears it
+        self.assertEqual((g.pstate, p2.prof.lives), ("clear", 0))
+        g.start_upgrade()
+        self.assertEqual(g.up_queue, [0])
+        card = g.choices[-1]
+        self.assertEqual((len(g.choices), card["id"]), (3, "revive"))
+        g.sel = 2
+        g.draw_upgrade()
+        g.finish_pick(card)
+        self.assertEqual(g.run.profiles[1].lives, wk.REVIVE_LIVES)
+        self.assertEqual(len(g.players), 2)
+        g.start_upgrade()
+        self.assertNotIn("revive", [u["id"] for u in g.choices])
 
     def test_spawns_and_display(self):
         g = self.game

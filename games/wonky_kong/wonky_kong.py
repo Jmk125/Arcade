@@ -2678,6 +2678,9 @@ LIQUIDS = {
 }
 
 
+REVIVE_LIVES = 2            # lives a co-op player comes back with when their partner revives them
+
+
 class Profile:
     """One player's roguelike state: lives, score and the upgrades they picked."""
 
@@ -3779,7 +3782,7 @@ class Game:
         return self.inp.held, self.inp.pressed
 
     def alive_players(self):
-        return [p for p in self.players if p.state != "dead"]
+        return [p for p in self.players if p.state not in ("dead", "done")]   # "done" = at the core, waiting
 
     @property
     def player(self):
@@ -3812,6 +3815,7 @@ class Game:
         ez = LEVEL_EASE.get(st.name, st.d.get("ease", 1.0))
         self.diff_speed *= 0.5 + 0.5 * ez
         self.throw_interval /= ez
+        self.bonus_start = self.bonus
         self.bonus_acc = 0.0
         if run.fx_round != r:               # spend the "next round" items once, on the first try of a round
             run.fx_round = r
@@ -3894,7 +3898,7 @@ class Game:
 
     def kill_player(self, why="", p=None):
         p = p or self.player
-        if p.state == "dead" or self.pstate != "run":
+        if p.state in ("dead", "done") or self.pstate != "run":
             return
         p.state = "dead"
         p.dead_t = 0.0
@@ -3903,18 +3907,55 @@ class Game:
         self.death_cause = getattr(self, "last_hit", "hit") if why == "HIT" else why.lower()
         self.audio.play("die")
         self.burst(p.x, p.y - 8, 14, (255, 200, 80), 90)
-        if self.alive_players():
-            self.popup(max(24, min(self.stage.width - 24, p.x)), max(40, p.y - 30), "P%d DOWN!" % (p.idx + 1), (255, 110, 110))
+        p.prof.lives -= 1
+        if any(q.state != "dead" for q in self.players):
+            # Their partner is still playing or waiting at the core, so this player jumps back in
+            # (if they have a life left) instead of the level restarting.
+            word = "DOWN!" if p.prof.lives > 0 else "OUT!"
+            self.popup(max(24, min(self.stage.width - 24, p.x)), max(40, p.y - 30), "P%d %s" % (p.idx + 1, word), (255, 110, 110))
+            self.check_clear()
         else:
-            # Lives are only paid when nobody is left. A player who goes down while their
-            # partner finishes the level keeps their life.
-            for q in self.players:
-                q.prof.lives -= 1
             self.pstate = "dying"
             self.st_t = 2.2
             self.audio.music(None)
             if self.rlog:
                 self.rlog.end_attempt("death", self.death_cause, len(self.players))
+
+    def respawn_player(self, p):
+        """Put a downed co-op player back at the bottom of the level that is still being played."""
+        st = self.stage
+        sx = st.spawn + 16 * p.idx * (1 if st.spawn < st.width / 2 else -1)
+        new = Player(st, p.prof, p.idx, sx)
+        new.invuln = 2.5
+        new.shield = 0                          # bubble shields are handed out once per attempt
+        self.players[self.players.index(p)] = new
+        self.gears = [g for g in self.gears if math.hypot(g.x - new.x, g.y - new.y) > 40]
+        if self.liquid:                         # or they would come back underwater
+            self.liq_y = st.height + 6.0
+            self.liq_t = 0.0
+        self.bonus = max(self.bonus, self.bonus_start // 2)     # or a time-out would kill them again at once
+        self.audio.play("pickup")
+        self.burst(new.x, new.y - 8, 12, self.PCOL[p.idx], 70)
+
+    def check_clear(self):
+        """The level is won once everybody who still has a life is standing at the core."""
+        done = [q for q in self.players if q.state == "done"]
+        if not done or any(q.state != "done" and q.prof.lives > 0 for q in self.players):
+            return
+        self.pstate = "clear"
+        if self.rlog:
+            self.rlog.end_attempt("clear", "", sum(1 for z in self.players if z.state == "dead"))
+        self.st_t = 0.0
+        self.core_t = 0.0
+        self.audio.music(None)
+        self.audio.play("core")
+        self.burst(self.core[0], self.core[1], 30, (255, 240, 120), 110)
+        for g in self.gears:
+            self.burst(g.x, g.y, 4, (200, 200, 220))
+        for s in self.sparks:
+            self.burst(s.x, s.y - 6, 4, (255, 120, 40))
+        self.gears, self.sparks = [], []
+        self.boss.spin = 0.0
 
     def hit_player(self, p):
         if p.invuln > 0:
@@ -4021,7 +4062,9 @@ class Game:
                     q.dead_t += dt
                     q.vy += G * dt
                     q.y += q.vy * dt
-                else:
+                    if q.dead_t >= 2.0 and q.prof.lives > 0:
+                        self.respawn_player(q)
+                elif q.state != "done":
                     q.update(self, dt)
             self.update_boss(dt)
             if self.pstate != "run":
@@ -4073,22 +4116,15 @@ class Game:
                             self.audio.play("warn")
                             self.lock_notice = self.run_t + 2
                         continue
-                    self.winner = q
-                    self.pstate = "clear"
-                    if self.rlog:
-                        self.rlog.end_attempt("clear", "", sum(1 for z in self.players if z.state == "dead"))
-                    self.st_t = 0.0
-                    self.core_t = 0.0
-                    self.audio.music(None)
-                    self.audio.play("core")
-                    self.burst(self.core[0], self.core[1], 30, (255, 240, 120), 110)
-                    for g in self.gears:
-                        self.burst(g.x, g.y, 4, (200, 200, 220))
-                    for s in self.sparks:
-                        self.burst(s.x, s.y - 6, 4, (255, 120, 40))
-                    self.gears, self.sparks = [], []
-                    b.spin = 0.0
-                    break
+                    if not any(z.state == "done" for z in self.players):
+                        self.winner = q          # first one up gets the time bonus
+                    q.state = "done"
+                    q.vx = q.vy = 0.0
+                    q.hammer = 0.0
+                    self.audio.play("pickup")
+                    self.check_clear()
+                    if self.pstate != "run":
+                        break
             return
         if st == "dying":
             for q in self.players:
@@ -4368,8 +4404,7 @@ class Game:
             ax = W - 6 if right else 6
             self.txt(f"{k + 1}UP", ax, 2, lc, right=right)
             self.txt(f"{pr.score:07d}", ax, 11, (255, 255, 255), right=right)
-            paid = down and self.pstate == "dying"    # until then a downed player still has that life
-            spare = max(0, pr.lives - (0 if paid else 1))
+            spare = max(0, pr.lives - (0 if down else 1))     # a death is paid for straight away
             if out:
                 self.txt("OUT", 172 if right else 28, 3, (255, 90, 90))
             elif spare <= 3:
@@ -4493,6 +4528,9 @@ class Game:
                 img = pygame.transform.rotate(hero["jump"], ang)
                 scr.blit(img, (int(p.x - img.get_width() / 2), int(p.y - 8 - img.get_height() / 2)))
             return
+        if p.state == "done" and self.pstate == "run":
+            side = 42 if p.x < self.stage.width - 75 else -42     # beside them: above the top floor is the HUD
+            self.txt("P%d WAITING" % (p.idx + 1), p.x + side, p.y - 12, self.PCOL[p.idx], center=True)
         if self.run.coop and (self.pstate == "intro" or self.run_t < 3.0):
             self.txt(f"P{p.idx + 1}", p.x, p.y - 34, self.PCOL[p.idx], center=True)
         if p.invuln > 0 and int(self.t * 20) % 2:
@@ -4567,6 +4605,12 @@ class Game:
         self.up_who = self.run.profiles[self.up_queue[0]]
         left = len(LEVELS) - len(self.run.banned)
         self.choices = self.up_who.choices(3, skip=("banish",) if left <= 10 else ())
+        out = self.partner_out()
+        if out:                                  # a third card: bring them back instead of upgrading
+            self.choices = self.choices[:2] + [dict(
+                id="revive", name="Revive P%d" % (out.idx + 1), icon="+", color=self.PCOL[out.idx], max=99,
+                kind="instant", tag="PARTNER",
+                desc="Bring player %d back with %d lives instead of taking an upgrade." % (out.idx + 1, REVIVE_LIVES))]
         self.ban_mode = False
         self.sel = 0
         self.up_t = 0.0
@@ -4574,6 +4618,12 @@ class Game:
             self.rlog.pick_start()
         self.scene = "upgrade"
         self.audio.music("upgrade")
+
+    def partner_out(self):
+        """The other co-op player's profile if they have no lives left, else None."""
+        if not self.run.coop:
+            return None
+        return next((p for p in self.run.profiles if p is not self.up_who and p.lives <= 0), None)
 
     def update_upgrade(self, dt):
         self.up_t += dt
@@ -4610,7 +4660,9 @@ class Game:
         who.up[u["id"]] = who.n(u["id"]) + 1
         if self.rlog:
             self.rlog.pick_end()
-        if u["id"] == "life":
+        if u["id"] == "revive":
+            self.partner_out().lives = REVIVE_LIVES
+        elif u["id"] == "life":
             who.lives += 1
         elif u["id"] == "points":
             who.score += 1500

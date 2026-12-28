@@ -32,8 +32,11 @@ FIVE MORE ORIGINAL-SIZE STAGES
     Each beacon fires once per attempt. Bombs and sparks stay in play.
 
 TWO PLAYERS
-  A player who goes down sits out the rest of the level. If the other player
-  finishes it, nobody loses a life. Lives are only lost when both go down.
+  Both players have to reach the Power Core to clear a level. The first one up
+  waits there. A player who goes down loses a life and jumps back in from the
+  bottom a moment later. If both are down at once, the level restarts.
+  If one player runs out of lives, the other carries on alone, and after the
+  next boss can pick REVIVE instead of an upgrade to bring them back (2 lives).
 
 LARGE STAGES
   Ten larger maps are mixed into the same shuffle. Each fits on one screen
@@ -93,9 +96,10 @@ Scores and settings are saved to %APPDATA%\WonkyKong\wonky_kong_save.json
   * Pick "2 PLAYER CO-OP" on the title screen.
   * Player 1: W A S D to move/climb, SPACE (or Z / X / F) to jump - or the first gamepad.
   * Player 2: ARROW KEYS to move/climb, RIGHT CTRL (or K / L / Right Shift) to jump - or the second gamepad.
-  * If EITHER player grabs the Power Core, the level is cleared and everyone moves on.
-  * A player who dies loses a life and sits out the rest of that level, then comes back on the next one.
-    If both die the level restarts. A player with no lives left is out; the other keeps going.
+  * BOTH players must reach the Power Core; the first one there waits for the other.
+  * A player who dies loses a life and comes back at the bottom of the level a moment later.
+    If both are down at once the level restarts. A player with no lives left is out; the other keeps going
+    and can revive them when picking an upgrade after a boss.
   * Each player has their own lives, score and upgrades. After every boss you each pick your own
     upgrade (player 1 first, then player 2) from your own random choices.
   * Co-op has its own high score table (team score = both players added up, with both players' initials).
