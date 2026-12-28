@@ -5,7 +5,10 @@ A home-built cabinet reports its buttons in whatever order they happen to be wir
 CONTROLLER setup records which wire is which (controls.json), and this module makes a mapped controller
 look like an ordinary gamepad:
 
-    buttons 0=A 1=B 2=X 3=Y 4=LB 5=RB 6=SELECT 7=START, stick on axes 0 and 1
+    buttons 0=A 1=B 2=X 3=Y 4=LB 5=RB 6=SELECT 7=START 8=EXTRA 1 10=EXTRA 2, stick on axes 0 and 1
+
+It also records which controller is player 1. Games number players in the order pygame lists controllers, so
+the patch below puts player 1's controller first. Unless one has been chosen, that is the set-up (arcade) one.
 
 The launcher translates its own events with translate(). Games are started through this file
 (python padmap.py <game.py>), which patches pygame before the game runs, so no game needs changing.
@@ -30,41 +33,98 @@ TARGETS = [
     ("b", "BUTTON B", "the second button: back, cancel"),
     ("x", "BUTTON X", "third action button"),
     ("y", "BUTTON Y", "fourth action button"),
+    ("extra1", "EXTRA BUTTON 1", "a fifth button on the panel"),
+    ("extra2", "EXTRA BUTTON 2", "a sixth button on the panel"),
     ("lb", "LEFT BUMPER", "extra button on the left, pinball flipper"),
     ("rb", "RIGHT BUMPER", "extra button on the right, pinball flipper"),
     ("select", "SELECT / COIN", "menu, back"),
     ("start", "START", "start and pause"),
 ]
-BUTTONS = ["a", "b", "x", "y", "lb", "rb", "select", "start"]      # position = virtual button number
+# position = virtual button number.  9 is left empty: some games read it as Start.
+BUTTONS = ["a", "b", "x", "y", "lb", "rb", "select", "start", "extra1", None, "extra2"]
 THRESHOLD = 0.6
 
 _Raw = pygame.joystick.Joystick      # the real class, kept from before any patching
 _devices = {}                        # instance id -> Device, only for controllers that have a mapping
+_seats = {}                          # controller count -> real pygame index for each player position
 
 
-def load():
+def _read():
     try:
-        data = json.loads(CONFIG.read_text(encoding="utf-8"))["devices"]
+        data = json.loads(CONFIG.read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
     except Exception:
         return {}
 
 
-def _write(devices):
+def load():
+    data = _read().get("devices")
+    return data if isinstance(data, dict) else {}
+
+
+def chosen():
+    """The controller picked as player 1, or None if nobody has picked."""
+    return _read().get("player1")
+
+
+def _write(devices, player1):
+    data = {"devices": devices}
+    if player1:
+        data["player1"] = player1
     tmp = CONFIG.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"devices": devices}, indent=1), encoding="utf-8")
+    tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
     os.replace(tmp, CONFIG)
     _devices.clear()
+    _seats.clear()
 
 
 def save(key, mapping):
     devices = load()
     devices[key] = mapping
-    _write(devices)
+    _write(devices, chosen())
+
+
+def set_player1(key):
+    _write(load(), key)
 
 
 def clear():
-    _write({})
+    _write({}, None)
+
+
+def _mapping(devices, key):
+    return devices.get(key) or devices.get(key.rsplit("#", 1)[0] + "#0")
+
+
+def first(joys):
+    """Which of these controllers is player 1: the chosen one, else the first that was set up, else the first."""
+    if not joys:
+        return 0
+    keys = [device_key(j) for j in joys]
+    want = chosen()
+    if want in keys:
+        return keys.index(want)
+    devices = load()
+    return next((n for n, key in enumerate(keys) if _mapping(devices, key)), 0)
+
+
+def seats():
+    """Real pygame controller numbers, in player order."""
+    count = pygame.joystick.get_count()
+    if count not in _seats:
+        order = list(range(count))
+        if count > 1:
+            try:
+                order.insert(0, order.pop(first([_Raw(i) for i in range(count)])))
+            except pygame.error:
+                pass
+        _seats[count] = order
+    return _seats[count]
+
+
+def real_index(index):
+    order = seats()
+    return order[index] if 0 <= index < len(order) else index
 
 
 def device_key(joy):
@@ -174,7 +234,7 @@ def view(joy):
     if not devices:
         return joy
     key = device_key(joy)
-    mapping = devices.get(key) or devices.get(key.rsplit("#", 1)[0] + "#0")
+    mapping = _mapping(devices, key)
     if not mapping:
         return joy
     iid = joy.get_instance_id()
@@ -190,6 +250,8 @@ RAW_EVENTS = (pygame.JOYBUTTONDOWN, pygame.JOYBUTTONUP, pygame.JOYAXISMOTION, py
 
 def translate(ev):
     """List of events to act on in place of ev."""
+    if ev.type in (pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED):
+        _seats.clear()                        # who is plugged in has changed
     if ev.type in RAW_EVENTS:
         dev = _devices.get(getattr(ev, "instance_id", None))
         if dev:
@@ -207,34 +269,44 @@ def install():
     get, poll, wait = pygame.event.get, pygame.event.poll, pygame.event.wait
     queue = []
 
+    def seated(ev):
+        """A newly added controller is announced under the number the game will find it at."""
+        out = translate(ev)
+        if ev.type == pygame.JOYDEVICEADDED and ev.device_index in seats():
+            data = dict(ev.dict, device_index=seats().index(ev.device_index))
+            out = [pygame.event.Event(ev.type, data)]
+        return out
+
     def new_get(*a, **k):
         out = queue[:]
         queue.clear()
         for ev in get(*a, **k):
-            out.extend(translate(ev))
+            out.extend(seated(ev))
         return out
 
     def single(fetch):
         def f(*a, **k):
             if not queue:
-                queue.extend(translate(fetch(*a, **k)))
+                queue.extend(seated(fetch(*a, **k)))
             return queue.pop(0) if queue else pygame.event.Event(pygame.NOEVENT)
         return f
 
     pygame.event.get, pygame.event.poll, pygame.event.wait = new_get, single(poll), single(wait)
-    pygame.joystick.Joystick = lambda index: view(_Raw(index))
+    pygame.joystick.Joystick = lambda index: view(_Raw(real_index(index)))
 
     try:                                   # SDL's own gamepad layer would bypass the mapping: hide mapped pads from it
         from pygame._sdl2 import controller
     except ImportError:
         return
-    is_controller = controller.is_controller
+    is_controller, make_controller = controller.is_controller, controller.Controller
 
     def new_is_controller(index):
+        index = real_index(index)
         if isinstance(view(_Raw(index)), Device):
             return False
         return is_controller(index)
     controller.is_controller = new_is_controller
+    controller.Controller = lambda index: make_controller(real_index(index))
 
 
 def run_game(entry):

@@ -40,6 +40,7 @@ class PadTests(unittest.TestCase):
             self.addCleanup(setattr, target, name, getattr(target, name))
             setattr(target, name, value)
         padmap._devices.clear()
+        padmap._seats.clear()
         self.now = 0.0
 
     def event(self, kind, **k):
@@ -66,6 +67,8 @@ class PadTests(unittest.TestCase):
         self.press(run, 9)                    # no X button: press a used one to skip it
         run.tick(self.now + 100)              # no Y button: wait and it skips itself
         self.now += 100
+        self.press(run, 9)                    # no extra buttons either
+        self.press(run, 9)
         self.press(run, 0)                    # left bumper
         self.press(run, 1)
         self.press(run, 2)                    # select
@@ -116,6 +119,39 @@ class PadTests(unittest.TestCase):
         self.assertIsNone(pick.result)          # a tap only identifies
         pick.tick(3.5)
         self.assertEqual(pick.result, ("setup", 1))
+
+    def two_pads(self):
+        """An 8BitDo-like pad in the first port and the cabinet in the second."""
+        bt, cab = FakeStick(0), FakeStick(1)
+        bt.get_guid = lambda: "bt"
+        padmap._Raw = lambda i: (bt, cab)[i]
+        pygame.joystick.get_count = lambda: 2
+        return bt, cab
+
+    def test_set_up_controller_is_player_one_until_another_is_chosen(self):
+        bt, cab = self.two_pads()
+        self.assertEqual(padmap.seats(), [0, 1])
+        padmap.save("cab#0", {"a": ["b", 3]})
+        self.assertEqual(padmap.seats(), [1, 0])
+        self.assertEqual(padmap.real_index(0), 1)
+        padmap.set_player1("bt#0")
+        self.assertEqual(padmap.seats(), [0, 1])
+        padmap.save("cab#0", {"a": ["b", 4]})             # setting buttons up keeps the choice
+        self.assertEqual(padmap.chosen(), "bt#0")
+        padmap.clear()
+        self.assertIsNone(padmap.chosen())
+
+    def test_missing_player_one_falls_back(self):
+        self.two_pads()
+        padmap.save("cab#0", {"a": ["b", 3]})
+        padmap.set_player1("gone#0")
+        self.assertEqual(padmap.seats(), [1, 0])
+
+    def test_extra_buttons(self):
+        padmap.save("cab#0", {"extra1": ["b", 6], "extra2": ["b", 7]})
+        pad = padmap.view(self.stick)
+        self.stick.buttons[6] = self.stick.buttons[7] = 1
+        self.assertEqual([i for i in range(pad.get_numbuttons()) if pad.get_button(i)], [8, 10])
 
     def test_holding_the_stick_goes_back(self):
         pick = padsetup.Picker({0: self.stick}, 0)

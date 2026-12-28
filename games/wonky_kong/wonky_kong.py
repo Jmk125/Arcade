@@ -666,8 +666,19 @@ class Input:
             self._c = _c
         except Exception:
             self._c = None
+        self.order = []   # controller ids, player 1 first
         for i in range(pygame.joystick.get_count()):
             self.add_pad(i)
+        self.read_order()
+
+    def read_order(self):
+        """Players follow the order pygame lists controllers in (the launcher puts player 1 first)."""
+        self.order = []
+        for i in range(pygame.joystick.get_count()):
+            try:
+                self.order.append(pygame.joystick.Joystick(i).get_instance_id())
+            except pygame.error:
+                pass
 
     def add_pad(self, index):
         try:
@@ -736,10 +747,12 @@ class Input:
                     self.ev_pressed.add("confirm")
             elif e.type == pygame.JOYDEVICEADDED:
                 self.add_pad(e.device_index)
+                self.read_order()
             elif e.type == pygame.JOYDEVICEREMOVED:
                 iid = getattr(e, "instance_id", -1)
                 self.pads.pop(iid, None)
                 self.ctrls.pop(iid, None)
+                self.read_order()
         cur = set()
         keys = pygame.key.get_pressed()
         for act, ks in KEYMAP.items():
@@ -839,7 +852,8 @@ class Input:
 
     def _poll_players(self, events):
         """Separate input for the two co-op players (keyboard halves, pad 1 / pad 2)."""
-        order = sorted(list(self.ctrls) + list(self.pads))
+        have = list(self.ctrls) + list(self.pads)
+        order = [i for i in self.order if i in have] + sorted(i for i in have if i not in self.order)
 
         def who(iid):
             return min(1, order.index(iid)) if iid in order else 0

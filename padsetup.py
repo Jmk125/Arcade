@@ -50,8 +50,9 @@ def describe(source):
 class Picker:
     """Shows which controller is which: whatever is pressed lights up on that controller's line."""
 
-    def __init__(self, joys, now):
+    def __init__(self, joys, now, purpose="setup"):
         self.joys = joys
+        self.purpose = purpose                # "setup" its buttons, or choose who is "player1"
         self.result = None                    # ("setup", instance id) | ("back", None)
         self.deadline = now + PICK_FOR
         self.last = {}                        # instance id -> (what was last pressed, when)

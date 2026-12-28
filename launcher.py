@@ -554,18 +554,19 @@ class App:
             self.mode = "list"
             self.snd("start")
 
-        items = [("SET UP BUTTONS", self.open_picker)]
-        if padmap.load():
+        items = [("SET UP BUTTONS", self.open_picker),
+                 ("CHOOSE PLAYER 1", lambda: self.open_picker("player1"))]
+        if padmap.load() or padmap.chosen():
             items.append(("RESET TO NORMAL", reset))
         return items + [("BACK", back)]
 
-    def open_picker(self):
+    def open_picker(self, purpose="setup"):
         if not self.joys:
             self.notice = ("NO CONTROLLER FOUND", time.time() + 4)
             self.mode = "list"
             self.snd("back")
             return
-        self.setup_run = padsetup.Picker(self.joys, time.time())
+        self.setup_run = padsetup.Picker(self.joys, time.time(), purpose)
         self.mode = "pick"
         self.snd("start")
 
@@ -580,7 +581,14 @@ class App:
         if not run.result:
             return
         what, iid = run.result
-        if what == "setup":
+        if what == "setup" and run.purpose == "player1":
+            padmap.set_player1(padmap.device_key(self.joys[iid]))
+            number = padsetup.order(self.joys).index(iid) + 1
+            self.notice = ("CONTROLLER %d IS PLAYER 1" % number, now + 4)
+            self.axis_state, self.held_since = {}, None
+            self.setup_run, self.mode = None, "list"
+            self.snd("start")
+        elif what == "setup":
             self.open_setup(iid)
         else:
             self.axis_state, self.held_since = {}, None
@@ -624,9 +632,11 @@ class App:
         self.box(rect, th["sel_border"] if th["kind"] == "synth" else None, title="Controller setup" if win else None)
         ink = th["text"]
         strong = ink if win else th["accent"]
-        self.centered("WHICH CONTROLLER?", self.f_med, strong, 42 if win else 36)
+        player1 = run.purpose == "player1"
+        self.centered("WHO IS PLAYER 1?" if player1 else "WHICH CONTROLLER?", self.f_med, strong, 42 if win else 36)
         self.centered("PRESS SOMETHING AND ITS LINE LIGHTS UP", self.f_small, ink, 60)
         ids, saved = padsetup.order(self.joys), padmap.load()
+        leader = ids[padmap.first([self.joys[i] for i in ids])] if ids else None
         first = 0
         lit = [n for n, i in enumerate(ids) if i in run.last]
         if len(ids) > 4 and lit:                       # keep the one being pressed on screen
@@ -643,14 +653,16 @@ class App:
             col = th["text_sel"] if on else ink
             key = padmap.device_key(joy)
             state = "SET UP" if key in saved else "SAME AS ITS TWIN" if key.rsplit("#", 1)[0] + "#0" in saved else "NOT SET UP"
-            self.text("CONTROLLER %d" % (first + row + 1), self.f_med, col, (52, y + 2))
+            tag = "  (PLAYER 1)" if iid == leader else ""
+            self.text("CONTROLLER %d%s" % (first + row + 1, tag), self.f_med, col, (52, y + 2))
             self.text(self.fit(self.label(joy.get_name()), self.f_tiny, 190), self.f_tiny, col, (52, y + 17))
             right = label if on else state
             self.text(right, self.f_small, col, (W - 52 - self.f_small.size(right)[0], y + 8))
             done = run.progress(iid, now)
             if done:
                 pygame.draw.rect(self.screen, col, (r.x + 1, r.bottom - 3, int((r.w - 2) * done), 2))
-        self.centered("HOLD A BUTTON TO SET THAT ONE UP", self.f_small, strong, 205)
+        ask = "HOLD A BUTTON ON PLAYER 1'S CONTROLLER" if player1 else "HOLD A BUTTON TO SET THAT ONE UP"
+        self.centered(ask, self.f_small, strong, 205)
         self.centered("HOLD THE STICK TO GO BACK", self.f_small, ink, 220)
 
     def draw_setup(self):
@@ -683,7 +695,7 @@ class App:
             return
         self.centered("HERE IS WHAT YOU SET", self.f_med, strong, 42 if win else 36)
         for i, (name, ask, _) in enumerate(padmap.TARGETS):
-            x, y = (52, 250)[i // 6], 62 + (i % 6) * 19
+            x, y = (52, 250)[i // 7], 60 + (i % 7) * 17
             s = run.mapping.get(name)
             what = "-" if not s else "#%d" % (s[1] + 1) if s[0] == "b" else "STICK"
             self.text("%s: %s" % (ask, what), self.f_small, ink if s else th["dim"], (x, y))
@@ -863,7 +875,7 @@ class App:
         try:
             with open(LOG_DIR / f"{g.key}.log", "w") as log:
                 cmd = [sys.executable, g.entry]
-                if padmap.load():                     # start through padmap so the game sees the mapped buttons
+                if padmap.load() or padmap.chosen():  # through padmap: mapped buttons, and player 1 first
                     cmd = [sys.executable, str(ROOT / "padmap.py"), g.entry]
                 proc = subprocess.Popen(cmd, cwd=g.path, stdout=log, stderr=subprocess.STDOUT)
                 clock = pygame.time.Clock()
