@@ -4657,7 +4657,8 @@ class Game:
 
     def finish_pick(self, u):
         who = self.up_who
-        who.up[u["id"]] = who.n(u["id"]) + 1
+        if u["id"] != "revive":                  # not an upgrade: the pause screen lists everything in .up
+            who.up[u["id"]] = who.n(u["id"]) + 1
         if self.rlog:
             self.rlog.pick_end()
         if u["id"] == "revive":

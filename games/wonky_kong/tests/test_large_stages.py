@@ -160,6 +160,10 @@ class LargeStages(unittest.TestCase):
         g.draw_upgrade()
         g.finish_pick(card)
         self.assertEqual(g.run.profiles[1].lives, wk.REVIVE_LIVES)
+        g.paused = True
+        g.draw_play()
+        g.draw_pause()                               # lists upgrades; must cope after a revive
+        g.paused = False
         self.assertEqual(len(g.players), 2)
         g.start_upgrade()
         self.assertNotIn("revive", [u["id"] for u in g.choices])
