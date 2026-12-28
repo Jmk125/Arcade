@@ -33,6 +33,7 @@ sys.path.insert(0, str(ROOT))
 import updater
 import padmap
 import padsetup
+import modern
 GAMES_DIR = Path(os.environ.get("ARCADE_GAMES", ROOT / "games"))
 LOG_DIR = ROOT / "logs"
 STATS_FILE = ROOT / "stats.json"
@@ -47,7 +48,8 @@ BTN_SELECT = {0, 2, 7}
 BTN_MENU = {1, 3, 6}
 
 # ----------------------------------------------------------------------------- themes
-# kind: "synth" (neon grid), "win98" (bevelled windows + taskbar), "flat" (plain framed panels)
+# kind: "synth" (neon grid), "win98" (bevelled windows + taskbar), "flat" (plain framed panels),
+#       "modern" (smooth rounded cards, drawn at full resolution: see modern.py)
 THEMES = {
     "synth": dict(
         name="SYNTHWAVE", kind="synth", bg1=(6, 2, 24), bg2=(40, 8, 70), panel=(14, 8, 40, 215),
@@ -79,8 +81,20 @@ THEMES = {
         hint=(150, 138, 224), title=(190, 180, 250), accent=(150, 138, 224), sel_fill=(150, 138, 224),
         sel_border=(190, 180, 250), warn=(255, 255, 255), new=(255, 255, 255), body=(190, 180, 250),
         scan=35, shadow=False, upper=True, tint=((40, 28, 110), (200, 190, 255))),
+    "modern_dark": dict(
+        name="MODERN DARK", kind="modern", bg1=(13, 15, 21), bg2=(23, 27, 38), panel=(29, 33, 45),
+        border=(48, 54, 72), bw=1, text=(200, 206, 220), text_sel=(255, 255, 255), dim=(126, 135, 158),
+        hint=(126, 135, 158), title=(246, 248, 253), accent=(112, 150, 255), sel_fill=(79, 112, 235),
+        sel_border=(79, 112, 235), warn=(255, 112, 112), new=(74, 208, 162), body=(168, 176, 196),
+        scan=0, shadow=False, upper=False, tint=None, drop=70, shade=165),
+    "modern_light": dict(
+        name="MODERN LIGHT", kind="modern", bg1=(246, 247, 251), bg2=(229, 233, 242), panel=(255, 255, 255),
+        border=(218, 223, 234), bw=1, text=(52, 59, 76), text_sel=(255, 255, 255), dim=(122, 131, 152),
+        hint=(122, 131, 152), title=(20, 24, 36), accent=(48, 94, 226), sel_fill=(48, 94, 226),
+        sel_border=(48, 94, 226), warn=(204, 46, 58), new=(10, 134, 92), body=(82, 90, 110),
+        scan=0, shadow=False, upper=False, tint=None, drop=26, shade=110),
 }
-THEME_ORDER = ["synth", "win98", "terminal", "gameboy", "c64"]
+THEME_ORDER = ["synth", "win98", "terminal", "gameboy", "c64", "modern_dark", "modern_light"]
 
 COVER_W, COVER_H = 208, 96
 
@@ -297,19 +311,21 @@ class App:
         self.S = min(dw / W, dh / H)
 
     def hifont(self, key):
-        px = max(6, round(self.sizes[key] * self.S))
-        f = self.hi_fonts.get((key, px))
+        smooth = self.th["kind"] == "modern"
+        px = max(6, round((modern.SIZES if smooth else self.sizes)[key] * self.S))
+        f = self.hi_fonts.get((smooth, key, px))
         if f is None:
-            f = self.hi_fonts[(key, px)] = pygame.font.Font(self.font_path, px)
+            f = self.hi_fonts[(smooth, key, px)] = modern.font(key, px) if smooth else pygame.font.Font(self.font_path, px)
         return f
 
     def render_text(self, key, s, color):
-        ck = (key, self.S, s, color)
+        smooth = self.th["kind"] == "modern"
+        ck = (smooth, key, self.S, s, color)
         img = self.text_cache.get(ck)
         if img is None:
             if len(self.text_cache) > 600:
                 self.text_cache.clear()
-            img = self.text_cache[ck] = self.hifont(key).render(s, not self.font_path, color)
+            img = self.text_cache[ck] = self.hifont(key).render(s, smooth or not self.font_path, color)
         return img
 
     def present(self):
@@ -322,7 +338,11 @@ class App:
         d.fill((0, 0, 0))
         pygame.transform.scale(self.canvas, (sw, sh), d.subsurface((ox, oy, sw, sh)))
         off = max(1, int(S * 0.6))
-        for fnt, s, col, (x, y), shadow in self.texts:
+        for item in self.texts:
+            if item[0] is None:                      # a shape from modern.py
+                item[1](d, ox, oy, S)
+                continue
+            fnt, s, col, (x, y), shadow = item
             px, py = int(ox + x * S), int(oy + y * S)
             if shadow:
                 d.blit(self.render_text(fnt.key, s, (0, 0, 0)), (px + off, py + off))
@@ -626,7 +646,8 @@ class App:
         th, win, run, now = self.th, self.th["kind"] == "win98", self.setup_run, time.time()
         d = pygame.Surface((W, H), pygame.SRCALPHA)
         d.fill((0, 0, 0, 170))
-        self.screen.blit(d, (0, 0))
+        if th["kind"] != "modern":               # there the card sits straight on the background
+            self.screen.blit(d, (0, 0))
         self.texts = []
         rect = pygame.Rect(30, 24, W - 60, H - 48)
         self.box(rect, th["sel_border"] if th["kind"] == "synth" else None, title="Controller setup" if win else None)
@@ -647,9 +668,13 @@ class App:
             label, when = run.last.get(iid, ("", 0.0))
             on = now - when < 0.4
             r = pygame.Rect(44, y, W - 88, 30)
-            if on:
-                pygame.draw.rect(self.screen, th["sel_fill"], r)
-            pygame.draw.rect(self.screen, th["sel_border"] if on else th["dim"], r, 1)
+            if th["kind"] == "modern":
+                modern.rect(self, r.inflate(0, -2), th["sel_fill"] if on else th["panel"], 6,
+                            th["sel_border"] if on else th["border"])
+            else:
+                if on:
+                    pygame.draw.rect(self.screen, th["sel_fill"], r)
+                pygame.draw.rect(self.screen, th["sel_border"] if on else th["dim"], r, 1)
             col = th["text_sel"] if on else ink
             key = padmap.device_key(joy)
             state = "SET UP" if key in saved else "SAME AS ITS TWIN" if key.rsplit("#", 1)[0] + "#0" in saved else "NOT SET UP"
@@ -660,7 +685,10 @@ class App:
             self.text(right, self.f_small, col, (W - 52 - self.f_small.size(right)[0], y + 8))
             done = run.progress(iid, now)
             if done:
-                pygame.draw.rect(self.screen, col, (r.x + 1, r.bottom - 3, int((r.w - 2) * done), 2))
+                if th["kind"] == "modern":
+                    modern.rect(self, (r.x + 4, r.bottom - 4, int((r.w - 8) * done), 2), col, 1)
+                else:
+                    pygame.draw.rect(self.screen, col, (r.x + 1, r.bottom - 3, int((r.w - 2) * done), 2))
         ask = "HOLD A BUTTON ON PLAYER 1'S CONTROLLER" if player1 else "HOLD A BUTTON TO SET THAT ONE UP"
         self.centered(ask, self.f_small, strong, 205)
         self.centered("HOLD THE STICK TO GO BACK", self.f_small, ink, 220)
@@ -669,7 +697,8 @@ class App:
         th, win, run = self.th, self.th["kind"] == "win98", self.setup_run
         d = pygame.Surface((W, H), pygame.SRCALPHA)
         d.fill((0, 0, 0, 170))
-        self.screen.blit(d, (0, 0))
+        if th["kind"] != "modern":               # there the card sits straight on the background
+            self.screen.blit(d, (0, 0))
         self.texts = []
         rect = pygame.Rect(30, 24, W - 60, H - 48)
         self.box(rect, th["sel_border"] if th["kind"] == "synth" else None, title="Controller setup" if win else None)
@@ -819,26 +848,22 @@ class App:
         h = 38 + len(lines) * 15 + (len(labels) * 24 + 8 if labels else 4)
         top = H // 2 - h // 2 - 4
         rect = pygame.Rect(W // 2 - 190, top, 380, h)
-        d = pygame.Surface((W, H), pygame.SRCALPHA)
-        d.fill((0, 0, 0, 150))
-        self.screen.blit(d, (0, 0))
-        self.texts = [(fn, s_, tuple(int(c * 0.4) for c in col), p, sh) for fn, s_, col, p, sh in self.texts]
-        self.texts = [x for x in self.texts if not self._trect(x).colliderect(rect)]
+        self.behind_popup(rect, True)
         self.box(rect, th["sel_border"] if th["kind"] == "synth" else None, title="Update games" if win else "UPDATE GAMES")
         if win:
             self.bevel((rect.x + 6, rect.y + 22, rect.w - 12, rect.h - 28), False, (255, 255, 255))
         else:
-            self.centered("UPDATE GAMES", self.f_med, th["accent"], top + 8)
+            self.centered("Update games" if th["kind"] == "modern" else "UPDATE GAMES", self.f_med, th["accent"], top + 8)
         y = top + 32
         for text, key in lines:
-            self.centered(text if not win else text.capitalize(), f, th[key], y)
+            self.centered(text.capitalize() if win or th["kind"] == "modern" else text, f, th[key], y)
             y += 15
         y += 6
         for i, lab in enumerate(labels):
             r = (W // 2 - 88, y - 2, 176, 21)
             if i == min(self.upd_sel, len(labels) - 1):
                 self.sel_bar(r, t, arrow=False)
-            self.centered(lab if not win else lab.capitalize(), self.f_med, th["text_sel"] if i == min(self.upd_sel, len(labels) - 1) else th["text"], y + 2)
+            self.centered(lab.capitalize() if win or th["kind"] == "modern" else lab, self.f_med, th["text_sel"] if i == min(self.upd_sel, len(labels) - 1) else th["text"], y + 2)
             y += 24
 
     # ---- launching a game ------------------------------------------------
@@ -857,7 +882,10 @@ class App:
     def launch(self, g):
         self.snd("start")
         self.draw_frame(time.time())
-        self.centered("LOADING...", self.f_big, self.th["warn"] if self.th["kind"] != "win98" else (0, 0, 128), H // 2 - 10)
+        if self.th["kind"] == "modern":
+            self.behind_popup((150, 112, 180, 44), True)
+            self.box((150, 112, 180, 44))
+        self.centered("Loading..." if self.th["kind"] == "modern" else "LOADING...", self.f_big, self.th["warn"] if self.th["kind"] != "win98" else (0, 0, 128), H // 2 - 10)
         self.present()
         pygame.time.wait(350)
 
@@ -928,6 +956,22 @@ class App:
     def centered(self, s, font, color, y):
         return self.text(s, font, color, (W // 2, y), center=True)
 
+    def centered_at(self, s, font, color, x, y):
+        return self.text(s, font, color, (x, y), center=True)
+
+    def behind_popup(self, area, dim):
+        """Fade the screen behind a pop-up, and drop any text it would cover."""
+        if self.th["kind"] == "modern":              # its shapes cover what is under them by themselves
+            if dim:
+                modern.shade(self)
+            return
+        if dim:
+            d = pygame.Surface((W, H), pygame.SRCALPHA)
+            d.fill((0, 0, 0, 150))
+            self.screen.blit(d, (0, 0))
+            self.texts = [(f, s_, tuple(int(c * 0.4) for c in col), p, sh) for f, s_, col, p, sh in self.texts]
+        self.texts = [x for x in self.texts if not self._trect(x).colliderect(area)]
+
     def label(self, s):
         return s.upper() if self.th["upper"] else s
 
@@ -958,6 +1002,9 @@ class App:
 
     def box(self, rect, border=None, title=None):
         th, r = self.th, pygame.Rect(rect)
+        if th["kind"] == "modern":
+            modern.card(self, r)
+            return
         if th["kind"] == "win98":
             self.bevel(r, True, (192, 192, 192))
             if title is not None:
@@ -973,6 +1020,9 @@ class App:
 
     def sel_bar(self, rect, t, arrow=True):
         th, r = self.th, pygame.Rect(rect)
+        if th["kind"] == "modern":
+            modern.rect(self, r, th["sel_fill"], 6)
+            return
         pygame.draw.rect(self.screen, th["sel_fill"], r)
         if th["kind"] != "win98":
             pygame.draw.rect(self.screen, th["sel_border"], r, 1)
@@ -1074,6 +1124,9 @@ class App:
 
     def draw_title(self, t):
         th, k = self.th, self.th["kind"]
+        if k == "modern":
+            modern.draw_title(self)
+            return
         if k == "win98":
             self.bevel((12, 4, W - 24, 28), True, (192, 192, 192))
             self.titlebar((15, 7, W - 30, 18), "")
@@ -1117,6 +1170,9 @@ class App:
 
     def draw_list(self, t):
         th, win = self.th, self.th["kind"] == "win98"
+        if th["kind"] == "modern":
+            modern.draw_list(self)
+            return
         self.box((12, 40, 224, 194), title="Games")
         n = len(self.games)
         if win:
@@ -1162,6 +1218,9 @@ class App:
     def draw_details(self, t):
         th, k = self.th, self.th["kind"]
         win = k == "win98"
+        if k == "modern":
+            modern.draw_details(self, lambda g: self.stats.get(g.key, {}).get("plays", 0))
+            return
         self.box((244, 40, 224, 194), title="Properties")
         if not self.games:
             return
@@ -1194,6 +1253,9 @@ class App:
         if self.mode == "themes":
             hint = self.label("Up/Down preview  Enter save  Esc cancel")
         counter = f"{self.sel + 1}/{n}" if n else ""
+        if k == "modern":
+            modern.draw_footer(self, hint.replace("  ", "     "))
+            return
         if k == "win98":                                   # taskbar
             self.bevel((0, 250, W, 20), True, (192, 192, 192))
             self.bevel((3, 253, 56, 15), True)
@@ -1226,17 +1288,12 @@ class App:
         h = 46 + len(labels) * 24
         top = H // 2 - h // 2 - 6
         brect = pygame.Rect(W // 2 - 100, top, 200, h)
-        if dim:
-            d = pygame.Surface((W, H), pygame.SRCALPHA)
-            d.fill((0, 0, 0, 150))
-            self.screen.blit(d, (0, 0))
-            self.texts = [(f, s_, tuple(int(c * 0.4) for c in col), p, sh) for f, s_, col, p, sh in self.texts]
-        self.texts = [t for t in self.texts if not self._trect(t).colliderect(brect)]
+        self.behind_popup(brect, dim)
         self.box((W // 2 - 100, top, 200, h), th["sel_border"] if self.th["kind"] == "synth" else None, title=title)
         if win:
             self.bevel((W // 2 - 94, top + 22, 188, h - 28), False, (255, 255, 255))
         else:
-            self.centered(title, self.f_med, th["accent"], top + 10)
+            self.centered(title.capitalize() if th["kind"] == "modern" else title, self.f_med, th["accent"], top + 10)
         for i, label in enumerate(labels):
             y = top + 34 + i * 24 - (6 if win else 0)
             if win:
@@ -1244,6 +1301,8 @@ class App:
             rect = (W // 2 - 88, y - 2, 176, 21)
             if i == sel:
                 self.sel_bar(rect, t, arrow=False)
+            if th["kind"] == "modern":
+                label = label.capitalize()
             self.centered(self.label(label) if not win else label, self.f_med, th["text_sel"] if i == sel else th["text"], y + 2)
 
     def draw_frame(self, t):
