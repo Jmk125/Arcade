@@ -34,6 +34,7 @@ import updater
 import padmap
 import padsetup
 import modern
+import skins
 GAMES_DIR = Path(os.environ.get("ARCADE_GAMES", ROOT / "games"))
 LOG_DIR = ROOT / "logs"
 STATS_FILE = ROOT / "stats.json"
@@ -50,7 +51,9 @@ BTN_MENU = {1, 3, 6}
 # ----------------------------------------------------------------------------- themes
 # kind: "synth" (neon grid), "win98" (bevelled windows + taskbar), "flat" (plain framed panels),
 #       "modern" (smooth rounded cards, drawn at full resolution: see modern.py),
-#       "console" (a light grey 16-bit game console with purple buttons)
+#       "console" (a light grey 16-bit game console with purple buttons),
+#       "cart" (a grey and black 8-bit console with red buttons),
+#       "wood", "vector", "marquee", "black16" (see skins.py)
 THEMES = {
     "synth": dict(
         name="SYNTHWAVE", kind="synth", bg1=(6, 2, 24), bg2=(40, 8, 70), panel=(14, 8, 40, 215),
@@ -82,11 +85,41 @@ THEMES = {
         hint=(150, 138, 224), title=(190, 180, 250), accent=(150, 138, 224), sel_fill=(150, 138, 224),
         sel_border=(190, 180, 250), warn=(255, 255, 255), new=(255, 255, 255), body=(190, 180, 250),
         scan=35, shadow=False, upper=True, tint=((40, 28, 110), (200, 190, 255))),
+    "eightbit": dict(
+        name="8-BIT CLASSIC", kind="cart", bg1=(78, 76, 78), bg2=(78, 76, 78), panel=(14, 13, 15, 255),
+        border=(150, 148, 146), bw=2, text=(214, 212, 208), text_sel=(255, 255, 255), dim=(132, 130, 128),
+        hint=(206, 204, 200), title=(196, 30, 40), accent=(236, 66, 70), sel_fill=(188, 28, 40),
+        sel_border=(240, 90, 90), warn=(255, 120, 100), new=(255, 196, 80), body=(190, 188, 184),
+        scan=0, shadow=False, upper=True, tint=None),
     "super16": dict(
         name="SUPER 16-BIT", kind="console", bg1=(216, 214, 224), bg2=(184, 181, 196), panel=(238, 237, 243, 255),
         border=(122, 117, 138), bw=2, text=(66, 58, 96), text_sel=(255, 255, 255), dim=(114, 108, 138),
         hint=(70, 58, 112), title=(82, 58, 146), accent=(104, 78, 176), sel_fill=(104, 78, 176),
         sel_border=(68, 48, 124), warn=(172, 36, 84), new=(166, 52, 144), body=(72, 66, 94),
+        scan=0, shadow=False, upper=True, tint=None),
+    "black16": dict(
+        name="BLACK 16-BIT", kind="black16", bg1=(8, 8, 11), bg2=(8, 8, 11), panel=(20, 20, 26, 255),
+        border=(96, 98, 110), bw=1, text=(208, 210, 222), text_sel=(255, 255, 255), dim=(120, 122, 136),
+        hint=(176, 178, 190), title=(236, 238, 246), accent=(96, 150, 255), sel_fill=(36, 92, 214),
+        sel_border=(110, 160, 255), warn=(255, 92, 100), new=(255, 92, 100), body=(186, 188, 200),
+        scan=0, shadow=False, upper=True, tint=None),
+    "woodgrain": dict(
+        name="WOODGRAIN 1977", kind="wood", bg1=(112, 68, 36), bg2=(112, 68, 36), panel=(24, 18, 14, 255),
+        border=(196, 160, 96), bw=1, text=(240, 222, 184), text_sel=(24, 14, 8), dim=(150, 122, 90),
+        hint=(240, 214, 160), title=(246, 226, 180), accent=(244, 160, 48), sel_fill=(232, 112, 32),
+        sel_border=(246, 214, 80), warn=(255, 110, 80), new=(246, 214, 80), body=(214, 196, 160),
+        scan=0, shadow=False, upper=True, tint=None),
+    "vector": dict(
+        name="VECTOR", kind="vector", bg1=(0, 2, 6), bg2=(0, 2, 6), panel=(0, 6, 14, 255),
+        border=(170, 236, 255), bw=1, text=(140, 214, 246), text_sel=(255, 255, 255), dim=(70, 118, 150),
+        hint=(120, 190, 226), title=(232, 250, 255), accent=(170, 236, 255), sel_fill=(10, 46, 72),
+        sel_border=(255, 255, 255), warn=(255, 150, 120), new=(150, 255, 190), body=(176, 222, 240),
+        scan=0, shadow=False, upper=True, tint=None),
+    "marquee": dict(
+        name="ARCADE MARQUEE", kind="marquee", bg1=(46, 8, 22), bg2=(46, 8, 22), panel=(20, 14, 40, 255),
+        border=(250, 206, 90), bw=1, text=(236, 224, 250), text_sel=(40, 10, 20), dim=(140, 120, 170),
+        hint=(252, 222, 140), title=(196, 24, 48), accent=(250, 196, 60), sel_fill=(250, 196, 60),
+        sel_border=(255, 244, 190), warn=(255, 110, 120), new=(120, 232, 200), body=(212, 200, 232),
         scan=0, shadow=False, upper=True, tint=None),
     "modern_dark": dict(
         name="MODERN DARK", kind="modern", bg1=(13, 15, 21), bg2=(23, 27, 38), panel=(29, 33, 45),
@@ -101,7 +134,8 @@ THEMES = {
         sel_border=(48, 94, 226), warn=(204, 46, 58), new=(10, 134, 92), body=(82, 90, 110),
         scan=0, shadow=False, upper=False, tint=None, drop=26, shade=110),
 }
-THEME_ORDER = ["synth", "win98", "terminal", "gameboy", "c64", "super16", "modern_dark", "modern_light"]
+THEME_ORDER = ["synth", "win98", "terminal", "gameboy", "c64", "eightbit", "super16", "black16",
+               "woodgrain", "vector", "marquee", "modern_dark", "modern_light"]
 
 COVER_W, COVER_H = 208, 96
 
@@ -1012,6 +1046,15 @@ class App:
         if th["kind"] == "modern":
             modern.card(self, r)
             return
+        if th["kind"] in skins.KINDS:
+            skins.panel(self, th["kind"], r, border)
+            return
+        if th["kind"] == "cart":                     # a black recess in grey plastic
+            pygame.draw.rect(self.screen, (176, 174, 170), r.inflate(4, 4))
+            pygame.draw.rect(self.screen, (40, 38, 40), r.inflate(4, 4), 1)
+            pygame.draw.rect(self.screen, th["panel"][:3], r)
+            pygame.draw.rect(self.screen, border or (52, 50, 54), r, 1)
+            return
         if th["kind"] == "console":                  # a raised grey plastic panel
             pygame.draw.rect(self.screen, (150, 146, 164), r.move(0, 3), border_radius=9)
             pygame.draw.rect(self.screen, th["panel"][:3], r, border_radius=9)
@@ -1035,6 +1078,9 @@ class App:
         th, r = self.th, pygame.Rect(rect)
         if th["kind"] == "modern":
             modern.rect(self, r, th["sel_fill"], 6)
+            return
+        if th["kind"] in skins.KINDS:
+            skins.select(self, th["kind"], r, t, arrow)
             return
         if th["kind"] == "console":                  # a purple button, pressed into its socket
             pygame.draw.rect(self.screen, th["sel_border"], r, border_radius=8)
@@ -1123,7 +1169,9 @@ class App:
     def draw_background(self, t):
         th, k = self.th, self.th["kind"]
         self.screen.blit(self.bg, (0, 0))
-        if k == "synth":
+        if k in skins.KINDS:
+            skins.background(self, k, t)
+        elif k == "synth":
             for x, y, ph in self.stars:
                 b = 120 + int(120 * (0.5 + 0.5 * math.sin(t * 2 + ph)))
                 self.screen.set_at((x, y), (b, b, min(255, b + 40)))
@@ -1141,6 +1189,13 @@ class App:
             self.screen.blit(band, (0, int((t * 45) % (H + 36)) - 36))
         elif self.theme_key == "c64":
             pygame.draw.rect(self.screen, th["panel"][:3], (8, 4, W - 16, H - 8))
+        elif k == "cart":                                 # light grey lid, dark base, a red pinstripe on each
+            pygame.draw.rect(self.screen, (190, 188, 182), (0, 0, W, 34))
+            pygame.draw.rect(self.screen, (40, 38, 40), (0, 34, W, 2))
+            pygame.draw.rect(self.screen, (40, 38, 40), (0, 240, W, H - 240))
+            pygame.draw.line(self.screen, (188, 28, 40), (0, 239), (W, 239))
+            for x in range(6, W, 12):                             # ribs
+                pygame.draw.rect(self.screen, (58, 56, 58), (x, 263, 6, 7))
         elif k == "console":                              # moulded ribs along the bottom edge
             for y in (262, 265, 268):
                 pygame.draw.line(self.screen, (160, 157, 174), (0, y), (W, y))
@@ -1150,6 +1205,28 @@ class App:
         th, k = self.th, self.th["kind"]
         if k == "modern":
             modern.draw_title(self)
+            return
+        if k in skins.KINDS:
+            skins.title(self, k, t)
+            return
+        if k == "cart":
+            title = self.title_raw.upper()
+            self.text(title, self.f_big, (70, 20, 26), (18, 6))
+            self.text(title, self.f_big, th["title"], (17, 5))
+            x = 26 + int(self.f_big.size(title)[0])
+            for y in (12, 17, 22):                                   # vent slots, up to the controller
+                if x < 340:
+                    pygame.draw.rect(self.screen, (86, 84, 86), (x, y, 340 - x, 3))
+            for rect in ((358, 14, 24, 8), (366, 6, 8, 24)):         # direction pad
+                pygame.draw.rect(self.screen, (24, 22, 24), rect)
+            pygame.draw.circle(self.screen, (70, 68, 72), (370, 18), 2)
+            for bx in (392, 408):                                    # select and start
+                pygame.draw.rect(self.screen, (24, 22, 24), (bx, 20, 12, 5), border_radius=3)
+            for bx in (436, 456):                                    # two red buttons
+                pygame.draw.rect(self.screen, (222, 220, 214), (bx - 9, 9, 18, 18))
+                pygame.draw.circle(self.screen, (110, 14, 22), (bx, 19), 7)
+                pygame.draw.circle(self.screen, (204, 34, 44), (bx, 18), 7)
+                pygame.draw.circle(self.screen, (250, 150, 150), (bx - 2, 16), 1)
             return
         if k == "console":
             title = self.title_raw.upper()
@@ -1273,6 +1350,8 @@ class App:
         self.screen.blit(self.build_cover(g), (252, cy))
         if win:
             self.bevel((249, cy - 3, COVER_W + 6, COVER_H + 6), False)
+        elif k in skins.KINDS:
+            skins.frame(self, k, (252, cy, COVER_W, COVER_H))
         elif k == "console":                               # a dark bezel, like a little television
             pygame.draw.rect(self.screen, (84, 76, 110), (248, cy - 4, COVER_W + 8, COVER_H + 8), 4, border_radius=6)
         elif k == "synth":
@@ -1331,6 +1410,10 @@ class App:
 
     def draw_choice_box(self, title, labels, sel, t, dim=True):
         th, win = self.th, self.th["kind"] == "win98"
+        if len(labels) > 8:
+            first = max(0, min(sel - 4, len(labels) - 8))
+            title = "%s %d/%d" % (title, sel + 1, len(labels))
+            labels, sel = labels[first:first + 8], sel - first
         h = 46 + len(labels) * 24
         top = H // 2 - h // 2 - 6
         brect = pygame.Rect(W // 2 - 100, top, 200, h)
