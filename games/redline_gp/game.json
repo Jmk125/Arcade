@@ -1,0 +1,6 @@
+{
+  "title": "Redline GP",
+  "description": "Grand prix racing with a revenge story. 1-2 players.",
+  "cover": "cover.png",
+  "entry": "main.py"
+}
