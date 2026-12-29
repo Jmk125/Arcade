@@ -904,7 +904,8 @@ class App:
             r = (W // 2 - 88, y - 2, 176, 21)
             if i == min(self.upd_sel, len(labels) - 1):
                 self.sel_bar(r, t, arrow=False)
-            self.centered(lab.capitalize() if win or th["kind"] == "modern" else lab, self.f_med, th["text_sel"] if i == min(self.upd_sel, len(labels) - 1) else th["text"], y + 2)
+            self.centered(lab.capitalize() if win or th["kind"] == "modern" else lab, self.f_med, th["text_sel"] if i == min(self.upd_sel, len(labels) - 1) else th["text"],
+                          self.mid_y(self.f_med, self.bar_mid(y - 2, 21)))
             y += 24
 
     # ---- launching a game ------------------------------------------------
@@ -999,6 +1000,16 @@ class App:
 
     def centered_at(self, s, font, color, x, y):
         return self.text(s, font, color, (x, y), center=True)
+
+    def mid_y(self, font, mid):
+        """Where to put a line of text so its capital letters sit centred on canvas height `mid`.
+        Going by the font's own line height leaves them off centre, by a different amount in each font."""
+        ink = self.render_text(font.key, "EH", (255, 255, 255)).get_bounding_rect()
+        return mid - (ink.top + ink.bottom) / 2 / self.S
+
+    def bar_mid(self, y, h):
+        """The middle of the face of a highlight bar drawn at height y."""
+        return y + h / 2 - (1 if self.th["kind"] == "console" else 0)     # that one has a lip underneath
 
     def behind_popup(self, area, dim):
         """Fade the screen behind a pop-up, and drop any text it would cover."""
@@ -1322,7 +1333,7 @@ class App:
             else:
                 col = th["text"]
             tx = 22 if win else 36
-            ty = y + (bh - self.f_med.get_height()) // 2
+            ty = self.mid_y(self.f_med, self.bar_mid(y, bh))
             self.text(self.fit(self.label(g.title), self.f_med, bw - (tx - x0) - 4), self.f_med, col, (tx, ty))
         if win:                                            # scrollbar
             self.bevel((216, 58, 16, 172), True, (223, 223, 223))
@@ -1432,7 +1443,8 @@ class App:
                 self.sel_bar(rect, t, arrow=False)
             if th["kind"] == "modern":
                 label = label.capitalize()
-            self.centered(self.label(label) if not win else label, self.f_med, th["text_sel"] if i == sel else th["text"], y + 2)
+            self.centered(self.label(label) if not win else label, self.f_med, th["text_sel"] if i == sel else th["text"],
+                          self.mid_y(self.f_med, self.bar_mid(y - 2, 21)))
 
     def draw_frame(self, t):
         self.texts = []

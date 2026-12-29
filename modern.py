@@ -141,7 +141,7 @@ def draw_list(app):
             rect(app, (17, y, 180, 22), th["sel_fill"], 6)
         name = app.fit(app.games[i].title, app.f_med, 158)
         app.text(name, app.f_med, th["text_sel"] if chosen else th["text"],
-                 (27, y + 11 - app.f_med.get_height() / 2))
+                 (27, app.mid_y(app.f_med, y + 11)))
     if n > ROWS:                                                # thin scroll bar
         length = 190 * ROWS / n
         rect(app, (198, 43 + (190 - length) * app.top / (n - ROWS), 2, length), th["dim"], 1)
