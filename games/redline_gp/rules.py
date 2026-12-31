@@ -73,6 +73,7 @@ class Car:
         self.finished = None
         self.draft = self.rough = False
         self.bumped = 0.0
+        self.scuffed = self.failure = False
         self.laps, self.styles, self.broken = LAPS, (), False
         self.accel, self.brakes, self.turn, self.drift = (STOCK[k] for k in ("accel", "brakes", "turn", "drift"))
 
@@ -264,6 +265,14 @@ class Race:
                 car.lane = line
             if "hunt" in car.styles and 6 < ahead < 45 and across < 3 and car.finished is None:
                 target += 4.0
+        if car.code == "MOR" and "hunt" in car.styles and car.finished is None:
+            for leader in self.players:
+                if 14 < leader.dist - car.dist < 32 and not blocker:
+                    car.lane = max(-5, min(5, leader.x))
+        if car.code == "SAT" and "clean" in car.styles and not blocker and bend > .025:
+            car.lane = math.copysign(3.5, self.track.bend(car.dist + 40))
+        if car.failure:
+            car.lane, target = 8.0, 23.0
         want = max(-1.0, min(1.0, car.lane - car.x))
         car.steer = want
         car.x += want * 6.0 * dt
@@ -285,6 +294,7 @@ class Race:
         if better:
             car.best_lap = car.last_lap
         if car.laps_done >= self.laps:
+            car.flag_speed = car.v
             car.finished = now
             if car.player:
                 self.events.append(("flag", car))
@@ -316,6 +326,7 @@ class Race:
                     o.x -= push * (CAR_W - abs(side)) * 0.6
                     me.v *= 0.99
                 if me.bumped <= 0:
+                    me.scuffed = o.scuffed = True
                     me.bumped = 0.4
                     self.events.append(("bump", me))
 

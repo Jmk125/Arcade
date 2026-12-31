@@ -72,6 +72,8 @@ class Audio:
         self.sounds = {
             "light": s(self._note(69, 0.22, "square", 0.22, 1.0)),
             "go": s(self._note(81, 0.55, "square", 0.25, 1.5)),
+            "shutter": s(self._noise(.065,.45,2)),
+            "pass": s(self._engine(178) + self._engine(212)),
             "bump": s(self._noise(0.18, 0.6, 12)),
             "rough": s(self._noise(0.3, 0.3, 30)),
             "lap": s(self._run((79, 86), 0.08, wave="square", vol=0.18)),

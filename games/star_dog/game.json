@@ -1,0 +1,6 @@
+{
+  "title": "Star Dog",
+  "description": "Lucy takes on the Squirrel Armada. 3D space shooter.",
+  "cover": "cover.png",
+  "entry": "main.py"
+}

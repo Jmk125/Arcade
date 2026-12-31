@@ -7,6 +7,7 @@ import traceback
 import pygame
 
 import art
+import broadcast
 import race_art as style
 import story
 import pit_lane
@@ -184,7 +185,8 @@ class App:
         self.race = race
         self.painter = art.Painter(race)
         self.message, self.record = [["", 0.0], ["", 0.0]], False
-        self.go("play")
+        self.tv = broadcast.Director(self)
+        self.go("grid")
 
     def restart(self):
         if self.in_story:
@@ -317,7 +319,13 @@ class App:
             if c.any("brake"):
                 self.main_menu()
             elif c.any("gas") or c.any("start"):
+                self.launch(self.race)
+        elif self.mode == "grid":
+            self.tv.clock += dt
+            if self.tv.clock >= 2.8 or c.any("start") or c.any("gas") or c.any("brake"):
                 self.go("play")
+        elif self.mode == "finish":
+            self.tv.advance(self, dt)
         elif self.mode == "help":
             if c.any("gas") or c.any("start") or c.any("brake"):
                 self.go("title")
@@ -335,7 +343,9 @@ class App:
                 self.quit()
         elif self.mode == "over":
             self.wait += dt
-            self.race.step(dt)                          # the rest of the field carries on behind the results
+            if any(c.finished is None for c in self.race.cars):
+                self.race.step(dt)
+                self.race.events.clear()
             if self.wait > 1.2:
                 pick = self.menu(self.over_items())
                 if pick == "RACE AGAIN":
@@ -363,7 +373,8 @@ class App:
             self.go("pause")
             return
         second = c.driving(1, 2) if self.players == 2 else (0.0, False, False)
-        race.step(dt, *c.driving(0, self.players), second=second)
+        race.step(dt * (.55 if self.tv.slow else 1), *c.driving(0, self.players), second=second)
+        self.tv.tick(self, dt)
         for name, car in race.events:
             self.audio.play({"boom": "bump", "rain": "rough"}.get(name, name))
             if name == "boom":
@@ -388,7 +399,7 @@ class App:
             if progress["chapter"] == 0:                 # the sabotage: straight on to what follows
                 self.story_result()
             else:
-                self.go("over")
+                self.tv.finish(self)
         elif race.over:
             laps = [c.best_lap for c in race.players if c.best_lap is not None]
             if laps and (self.best["lap"] is None or min(laps) < self.best["lap"]):
@@ -397,7 +408,7 @@ class App:
             if self.best["place"] is None or place < self.best["place"]:
                 self.best["place"] = place
             self.save()
-            self.go("over")
+            self.tv.finish(self)
 
     # ---- drawing ------------------------------------------------------------------------------------
     def text(self, s, size, colour, pos, anchor="center"):
@@ -546,47 +557,11 @@ class App:
             note = "STORY COMPLETE" if done >= story.CHAMPION else "STORY: CHAPTER %d OF 8" % done
             self.text(note, 16, YELLOW, (W // 2, 236))
 
-    def results(self):
-        race = self.race
-        self.panel((60, 8, 360, 254), 225)
-
-        def nth(car):
-            place = race.place(car)
-            return "%d%s" % (place, {1: "ST", 2: "ND", 3: "RD"}.get(place, "TH"))
-
-        if self.in_story:
-            progress = self.best["story"]
-            head = ("YOU WIN THE DUEL!" if progress["stage"] == "duel" else "YOU'RE THROUGH!") if self.won else (
-                "%s WINS" % story.surname(progress["chapter"]) if progress["stage"] == "duel" else "NOT QUITE")
-            self.text(head, 48, YELLOW if self.won else WHITE, (W // 2, 30))
-        elif self.players == 1:
-            me = race.player
-            head = "YOU WIN!" if race.place(me) == 1 else "%s PLACE" % nth(me)
-            self.text(head, 48, YELLOW if race.place(me) <= 3 else WHITE, (W // 2, 30))
-        else:
-            one, two = race.players
-            winner = next((k + 1 for k, c in enumerate(race.players) if race.place(c) == 1), None)
-            head = "PLAYER %d WINS!" % winner if winner else "P1 %s   P2 %s" % (nth(one), nth(two))
-            self.text(head, 48, YELLOW if winner else WHITE, (W // 2, 30))
-        laps = [c.best_lap for c in race.players if c.best_lap is not None]
-        note = "BEST LAP %s%s" % (clock(min(laps) if laps else None), "  NEW RECORD!" if self.record else "")
-        if self.in_story and not self.won and self.best["story"]["stage"] == "heat":
-            note = "You needed a top three finish"
-        self.text(note, 20, YELLOW if self.record else GREY, (W // 2, 52))
-        order = race.order()
-        for k, car in enumerate(order):
-            x, y = 76 if k < 6 else 250, 72 + (k % 6) * 20
-            if car.player:
-                mark = RED if car is race.players[0] else (70, 130, 30)
-                pygame.draw.rect(self.screen, mark, (x - 4, y - 8, 162, 17), border_radius=3)
-            self.text("%2d" % (k + 1), 20, WHITE, (x, y), "midleft")
-            self.screen.fill(car.body, (x + 20, y - 5, 5, 10))
-            self.screen.fill(car.stripe, (x + 25, y - 5, 3, 10))
-            self.text(car.name, 20, WHITE, (x + 34, y), "midleft")
-        if self.wait > 1.2:
-            self.rows(self.over_items(), 214)
-
     def draw(self):
+        if self.mode in ("grid", "finish", "over"):
+            {"grid": broadcast.grid, "finish": broadcast.finish, "over": broadcast.results}[self.mode](self)
+            pygame.display.flip()
+            return
         if self.mode in ("scene","brief"):
             if self.mode=="scene":self.scene()
             else:self.brief()
@@ -619,10 +594,9 @@ class App:
                     self.text(what, 20, WHITE, (184, y), "midleft")
                 else:
                     self.text(what, 20, WHITE, (W // 2, y))
-        elif self.mode == "over":
-            self.results()
         else:
             self.split_hud() if split else self.hud()
+            broadcast.live(self)
             if self.mode == "pause":
                 self.panel((W // 2 - 110, 66, 220, 140), 225)
                 self.text("PAUSED", 34, YELLOW, (W // 2, 88))

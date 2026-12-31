@@ -163,9 +163,11 @@ class Painter:
         self.gloom = {}
         self.cars = {c.code: [make_car(c.body, c.stripe, lean) for lean in (-1, 0, 1)] for c in race.cars}
         self.swing = {}
+        self.markers = {}
         self.shake = 0.0
 
     def road(self, surface, race, me, grid_only=False):
+        self.markers[me] = None
         track = self.track
         w, h = surface.get_size()
         focal = w / 2.0
@@ -179,6 +181,9 @@ class Painter:
         camy = track.height(me.dist) + HIGH
         swing = self.swing.get(me.code, 0.0)
         self.sky.draw(surface, horizon, swing)
+        if not split and race.lights <= 0:
+            self._flyby(surface, race)
+
         grass, tarmac, haze = self.theme["grass"], self.theme["tarmac"], self.theme["haze"]
         surface.fill(grass[0], (0, horizon, w, h - horizon))
 
@@ -301,6 +306,13 @@ class Painter:
                         if px + pw / 2 < 0 or px - pw / 2 > w or pw > w * 2:
                             continue
                         surface.blit(_scaled(kind, image, pw, ph), (int(px - pw / 2), int(py - ph) + 1))
+                        if kind == "stand" and pw > 30:
+                            pulse = int(race.time*(15 if me.laps_done==race.laps-1 else 6))
+                            for j in range(4 if me.laps_done==race.laps-1 else 1):
+                                u = int(px + ((pulse*31+j*47)%90-45)*pw/100)
+                                v = int(py - (.12+.11*((pulse+j)%5))*ph)
+                                surface.fill(WHITE,(u-2,v,5,1))
+                                surface.fill(WHITE,(u,v-2,1,5))
                     surface.set_clip(None)
             for gap, car in sorted(by_slice.get(n, ()), key=lambda p: -p[0]):
                 t = max(0.0, min(1.0, (gap - z1) / SEG))
@@ -308,6 +320,11 @@ class Painter:
                 scale = focal / gap
                 lean = 0 if abs(car.steer) < 0.4 else (1 if car.steer > 0 else -1)
                 surface.set_clip((0, 0, w, clip))
+                if car is race.boss and 3 <= scale*2 <= 260:
+                    bx = w/2 + (cx + car.x - camx)*scale
+                    by = horizon + (camy - cy)*scale - scale*1.12
+                    if 0 < bx < w and by < clip:
+                        self.markers[me] = round(bx), round(by)
                 self._car(surface, car, lean, w / 2 + (cx + car.x - camx) * scale,
                           horizon + (camy - cy) * scale, scale)
                 surface.set_clip(None)
@@ -343,6 +360,12 @@ class Painter:
             for _ in range(6):
                 sx, sy = random.randrange(0, w), random.randrange(horizon, h - 20)
                 pygame.draw.line(surface, (236, 244, 252), (sx, sy), (sx + (sx - w / 2) * 0.12, sy + 8))
+        if me.bumped > 0 or (me.rough and me.v > 45):
+            for n in range(12):
+                age = (race.time*5+n*.37)%1
+                x = w//2 + (-1 if n%2 else 1)*scale*(.7+age*.4)
+                y = foot+age*24
+                pygame.draw.line(surface,style.GOLD,(x,y),(x+age*6,y+4))
         if me.broken:
             for k in range(9):
                 age = (race.time * 2.2 + k / 9.0) % 1.0
@@ -352,6 +375,10 @@ class Painter:
                                    (int(w / 2 + math.sin(k * 2.1 + race.time * 3) * 26 * age),
                                     int(foot - 26 - age * 70)), puff)
         if race.wet:
+            for j in range(32):
+                age = (me.dist*.05+j*.31)%1
+                x = w/2 + (-1 if j%2 else 1)*age*(120+j%6*30)
+                surface.fill((119,123,152),(x,horizon+age*(h-horizon),2+j%8,1))
             gloom = self.gloom.get((w, h))
             if gloom is None:
                 gloom = self.gloom[(w, h)] = pygame.Surface((w, h), pygame.SRCALPHA)
@@ -364,13 +391,42 @@ class Painter:
         if not race.lights > 0:
             self.swing[me.code] = swing + track.bend(me.dist) * me.v * 0.11
 
+    @staticmethod
+    def _flyby(s, r):
+        D, t = pygame.draw, r.time
+        if r.track.key in ('dust','pines') and 21<r.time%42<26:
+            for j in range(5):
+                x=int((r.time%42-21)*180)-80-j*72
+                s.fill(INK,(x,103,70,17))
+                s.fill(style.RED,(x,115,69,3))
+                for k in range(8):
+                    s.fill(style.GOLD,(x+4+k*8,106,5,5))
+        if 9<r.time%33<16:
+            x=int((r.time%33-9)*96)-80
+            y=81+int(6*math.sin(t*2))
+            D.ellipse(s,INK,(x,y,25,10))
+            s.fill(style.ICE,(x+16,y+2,6,4))
+            D.line(s,INK,(x+4,y+6),(x-14,y-2),3)
+            D.line(s,INK,(x+10,y),(x+10,y-5),2)
+            a=20*math.sin(t*49)
+            D.line(s,INK,(x+10-a,y-5),(x+10+a,y-5),2)
+            s.fill(style.RED,(x-15,y-4,3,3))
+
     def _car(self, surface, car, lean, px, py, scale):
         pw = int(2.0 * scale)
         if pw < 3 or pw > 260:
             return
         image = self.cars[car.code][lean + 1]
         ph = pw * 56 // 100
+        if car.failure:
+            for j in range(6):
+                pygame.draw.circle(surface,(98+j*12,94+j*12,112+j*12),
+                                   (px+math.sin(car.dist*.3+j)*scale*.3,py-ph-j*scale*.25),int(scale*.28))
         surface.blit(_scaled((car.code, tuple(car.body), tuple(car.stripe), lean), image, pw, ph), (int(px - pw / 2), int(py - ph) + 2))
+
+        if car.scuffed and pw>22:
+            pygame.draw.lines(surface,style.INK,False,[(px-pw*.3,py-ph*.81),(px-pw*.2,py-ph*.62),
+                              (px-pw*.24,py-ph*.65),(px-pw*.12,py-ph*.49)],max(1,pw//38))
 
     def _gantry(self, surface, race, px, py, scale, clip):
         half, high = (HALF + 1.6) * scale, 6.5 * scale
