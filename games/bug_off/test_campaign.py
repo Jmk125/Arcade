@@ -20,6 +20,39 @@ class Campaign(unittest.TestCase):
         self.p=visit(self.g,"OCEANIC")
         self.g.rocks.clear()
 
+    def test_hunt_retreats(self):
+        g=G.Game(2,seed=47)
+        g.plan=dict(planet="VERDANT",missions=["hunt"],god=False,secret=False)
+        g.next_planet()
+        g.phase="play"
+        g.secrets.target=g.secrets.key=None
+        o=g.objs[0]
+        p,bot=g.players
+        bot.cpu=True
+        p.pod=bot.pod=0
+        for _ in range(3):
+            p.x,p.y=o.targets()[0]
+            o.interact(p,True,True,2)
+        e=o.beast
+        for fraction in (.68,.34):
+            g.dmg_enemy(e,99999)
+            o.update(.05)
+            self.assertEqual(o.task,"track")
+            self.assertNotIn(e,g.enemies)
+            bot.x,bot.y=o.dens[-1]
+            self.assertTrue(all(math.dist(q,o.dens[-1])>500 for q in o.dens[:-1]))
+            o.update(.05)
+            self.assertEqual(o.task,"track")
+            for _ in range(len(o.trail)):
+                p.x,p.y=o.points()[0]
+                o.update(.05)
+                if o.task=="boss":break
+            self.assertIn(e,g.enemies)
+            self.assertAlmostEqual(e.hp,e.mhp*fraction)
+        g.dmg_enemy(e,99999)
+        o.update(.05)
+        self.assertTrue(o.done)
+
     def test_expeditions(self):
         pygame.font.init()
         r=render.Renderer("assets/font.ttf")

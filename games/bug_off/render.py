@@ -83,6 +83,7 @@ import campaign
 import expeditions
 import field_art
 import supply_art
+import sentry_art
 import frontier
 import biosphere
 import bio_art
@@ -818,12 +819,7 @@ class Renderer:
             for j in range(-12,15,5):
                 surf.fill(CYAN,(u-9,v+j,18,1))
         if timers["drone"] and not p.emp:
-            u,v = x+25*math.cos(g.t*2),y-28+7*math.sin(g.t*2)
-            if p.gear_cd["drone"]>.29 and p.drone_hit:
-                pygame.draw.line(surf,YELLOW,(u,v),(p.drone_hit[0]-cx,p.drone_hit[1]-cy),2)
-            surf.fill(DARK,(u-10,v-3,20,6))
-            surf.fill(PCOL[p.i],(u-5,v-5,10,10))
-            surf.fill(YELLOW,(u-2,v-2,4,4))
+            sentry_art.draw(surf,p,x,y,cx,cy,g.t,PCOL[p.i])
         if timers["cryo"] and p.gear_cd["cryo"]>1:
             radius = 15+(1.25-p.gear_cd["cryo"])*600
             for j in range(-6,7):

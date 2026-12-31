@@ -2204,6 +2204,20 @@ class Game:
         self.enemies.append(e)
         return e
 
+    def scenery_clear(self, x, y, half_size):
+        # The largest prop sprite is 2*r+12 including its shadow. Reserve
+        # the whole square plus four pixels between adjacent sprites.
+        # Even two largest props span only 104px center to center, so
+        # the neighboring 128px buckets cover every possible overlap.
+        cx, cy = int(x) >> 7, int(y) >> 7
+        for gx in range(cx-1, cx+2):
+            for gy in range(cy-1, cy+2):
+                for rx, ry, rr, _ in self.rocks.get((gx, gy), ()):
+                    gap = half_size + rr + 6 + 4
+                    if abs(x-rx) < gap and abs(y-ry) < gap:
+                        return False
+        return True
+
     def make_rocks(self):
         n = int(self.W * self.H / 80000)
         tries = 0
@@ -2213,7 +2227,7 @@ class Game:
             x = self.rng.uniform(40, self.W - 40)
             y = self.rng.uniform(40, self.H - 40)
             r = self.rng.choice([18, 22, 26, 30, 36, 44])
-            if self.theme["name"] in ("RAINMIRE","BONEYARD","PRISM") and self.in_rock(x,y,r+6):
+            if not self.scenery_clear(x,y,r+6):
                 continue
             if self.sky_gaps and frontier.void(self,x,y,r+18):continue
             if self.ponds and ecology.in_pond(self,x,y,r):
@@ -2527,6 +2541,11 @@ class Game:
             dmg *= .18
         elif e.kind=="prism" and e.state=="sweep":
             dmg *= .3
+        # Even a single heavy hit must leave the hunt beast alive to retreat.
+        if getattr(e, "retreat_hp", 0):
+            dmg = min(dmg, e.hp-e.retreat_hp)
+            if dmg <= 0:
+                return
         if 0 <= pi < len(self.players):
             self.record_stat(pi,"dealt",min(e.hp, dmg))
         e.hp -= dmg

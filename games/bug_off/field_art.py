@@ -1,6 +1,7 @@
 """Field machinery, live construction and saved planet landmarks."""
 from world_depth import place
 import math
+from functools import lru_cache
 from math import sin,cos
 import pygame as pg
 from campaign import MISSIONS
@@ -172,6 +173,65 @@ def machine(s,k,x,y,t,c,live=True):
             d.circle(s,c,(x,y),11)
 
 
+@lru_cache(maxsize=128)
+def footprint(direction, large, fresh):
+    """Three gouges and a split heel. The base print points north."""
+    img=pg.Surface((36,40),pg.SRCALPHA)
+    rim = (255,186,100) if fresh else (143,106,84)
+    clay = (163,71,44) if fresh else (81,56,54)
+    hot = (255,110,64) if fresh else (175,116,82)
+    pad=[(6,28),(11,21),(18,19),(25,21),(30,28),(25,35),(18,33),(11,35)]
+    d.polygon(img,INK,pad)
+    d.polygon(img,clay,[(9,28),(14,23),(22,23),(27,28),(25,32),(18,30),(12,32)])
+    d.lines(img,rim,False,pad[3:],2)
+    for i in (-1,0,1):
+        x,y=18+10*i,12+abs(i)*5
+        d.polygon(img,INK,[(x-4,y),(x+i*4,y-11),(x+4,y),(x+4,y+4),(x,y+7),(x-4,y+4)])
+        d.line(img,hot,(x,y+3),(x+i*2,y-6),3)
+        d.line(img,rim,(x,y+2),(x+i*2,y-6),1)
+        d.rect(img,rim,(x-2,y+4,4,2))
+    if not large:
+        img=pg.transform.scale(img,(20,22))
+    return pg.transform.rotate(img,-direction*360/32)
+
+
+def tracks(s,o,cx,cy,t):
+    if o.task=="boss":
+        return
+    seeking = o.task=="track"
+    path = o.trail if seeking else o.sites+[o.start]
+    width,height=s.get_size()
+    stride=0
+    for i,(a,b) in enumerate(zip(path,path[1:])):
+        dx,dy=b[0]-a[0],b[1]-a[1]
+        length=math.hypot(dx,dy) or 1
+        count=max(1,round(length/35))
+        angle=round(math.atan2(dx,-dy)*16/math.pi)%32
+        fresh = i>=o.marker-4 if seeking else i>=o.step
+        for j in range(count):
+            side=1 if stride%2 else -1
+            stride+=1
+            f=(j+.5)/count
+            u=a[0]-cx+f*dx-side*dy*8/length
+            v=a[1]-cy+f*dy+side*dx*8/length
+            if not (-24<u<width+24 and -24<v<height+24):
+                continue
+            if not seeking and min(f,1-f)*length<36:
+                continue
+            img=footprint(angle,False,fresh)
+            s.blit(img,img.get_rect(center=(round(u),round(v))))
+        if not seeking:
+            u,v=round(a[0]-cx),round(a[1]-cy)
+            if -50<u<width+50 and -50<v<height+50:
+                d.circle(s,INK,(u,v),27)
+                d.circle(s,(61,40,42),(u,v),24)
+                img=footprint(angle,True,fresh)
+                s.blit(img,img.get_rect(center=(u,v)))
+                if i==o.step:
+                    scan=round(20*sin(t*4))
+                    d.line(s,GOLD,(u-18,v+scan),(u+18,v+scan),2)
+
+
 def epic(r,s,o,cx,cy,t):
     if o.done:return
     k=o.kind
@@ -186,11 +246,7 @@ def epic(r,s,o,cx,cy,t):
         for h in (-14,14):
             d.line(s,INK,(o.start[0]-386-cx,y+h),(o.start[0]+386-cx,y+h),6)
     if k=="hunt":
-        for a,b in zip(o.sites,o.sites[1:]+[o.start]):
-            for n in range(1,10):
-                u,v=a[0]+(b[0]-a[0])*n/10-cx,a[1]+(b[1]-a[1])*n/10-cy
-                d.ellipse(s,INK,(u,v+(-1)**n*7,11,8))
-                for j in range(3):d.circle(s,c,(u+j*5,v+(-1)**n*7),2)
+        tracks(s,o,cx,cy,t)
     elif k!="bones" or o.step==5:
         landmark(r,s,k,x,y,t,c if k not in ("titan","blackout") or o.step>=3 else STEEL,k!="titan")
     if k in ("titan","orbital","portal","blackout","terra","bones","evac"):

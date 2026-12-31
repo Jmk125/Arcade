@@ -66,7 +66,7 @@ CHIEFS={
 "splitter":("SPLITTER","Splits twice into smaller fighting forms.","Clear every fragment for one victory."),
 "abyss":("THE ABYSSAL","Rises after the last tentacle falls.","Avoid expanding rings and fire at the eye."),
 "heart":("HIVE HEART","The planet exposes its heart after losing its organs.","Watch the gaps in the rings and keep firing."),
-"beast":("GREAT HUNT BEAST","An oversized brute retreats twice when wounded.","Track its signal after each retreat. Watch for reinforcements.")}
+"beast":("GREAT HUNT BEAST","An oversized brute retreats twice when wounded.","Follow fresh claw prints after each retreat. Watch for reinforcements.")}
 SECRET_CHIEFS={
     "warden":("GEODE WARDEN","Guards a buried crystal chamber. Its volleys widen below half health.",
               "Dodge between shots and leave marked circles before the floor ruptures.")}

@@ -1,7 +1,7 @@
 """Multi-stage expeditions. All interactions use the ordinary Action button."""
 import math
 from operations import Operation,near
-from campaign import MISSIONS
+from campaign import MISSIONS, route
 
 
 class Expedition(Operation):
@@ -23,6 +23,7 @@ class Expedition(Operation):
         elif kind in ("demo","train","satellite"):
             self.sites=[(x-225,y+132)] if kind=="demo" else [self.start]
         elif kind=="hunt":
+            self.dens=[self.start]
             self.sites=[(x-240,y+112),(x-86,y-165),(x+169,y-102)]
         elif kind in ("terra","evac","blackout"):
             self.sites=[g.free_point(x+dx,y+dy,45) for dx,dy in ((-370,260),(0,-365),(375,210))]
@@ -34,7 +35,7 @@ class Expedition(Operation):
 
     def instructions(self):
         if self.task!="survey":
-            return {"raid":"STOP ENGINE","shields":"SHOOT SHIELDS","drive":"CLEAR DEFENSES",
+            return {"track":"FOLLOW FRESH TRACKS","raid":"STOP ENGINE","shields":"SHOOT SHIELDS","drive":"CLEAR DEFENSES",
                     "salvage":"TAKE CARGO","defend":"HOLD THE ZONE","boss":"KILL BEAST","deliver":"INSTALL CHARGE",
                     "authorize":"CALL STRIKE","fuse":"GET CLEAR","impact":"GET CLEAR","retrieve":"SCAN CORE",
                     "return":"INSERT RELIC","escort":"LEAD TO SHUTTLE","seal":"SEAL PORTAL","rebuild":"RECONSTRUCT",
@@ -56,6 +57,7 @@ class Expedition(Operation):
 
     def points(self):
         if self.done:return []
+        if self.task=="track":return [self.trail[self.marker]]
         if self.task in ("shields","boss","drive"):
             return [(e.x,e.y) for e in self.parts if not e.dead]
         if self.task=="survey":return [self.sites[self.step]]
@@ -64,7 +66,7 @@ class Expedition(Operation):
         return [self.start]
 
     def targets(self):
-        if self.task in ("shields","drive","boss","defend","impact","fuse","escort","landing"):return []
+        if self.task in ("track","shields","drive","boss","defend","impact","fuse","escort","landing"):return []
         return self.points()
 
     def usable(self):return bool(self.targets())
@@ -89,7 +91,9 @@ class Expedition(Operation):
             self.finish()
         elif k=="hunt":
             self.parts=[self.g.add_enemy("brute",*self.start,None,5)]
-            self.parts[0].guide_key="beast"
+            self.beast=self.parts[0]
+            self.beast.guide_key="beast"
+            self.beast.retreat_hp=self.beast.mhp*.68
             self.goto("boss")
         elif k=="portal":
             self.goto("defend",16)
@@ -127,13 +131,70 @@ class Expedition(Operation):
             elif k in ("terra","blackout"):self.goto("defend",7)
             else:self.advance()
 
+    def flee(self):
+        g, e = self.g, self.beast
+        origin = (e.x,e.y)
+        # Spread the encounters across the map, away from previous dens,
+        # the original scan sites, and both players. Only use reachable paths.
+        avoid = self.dens + self.sites + [origin,g.ex,g.start]
+        avoid.extend((p.x,p.y) for p in g.alive_players())
+        candidates = [(g.rng.uniform(200,g.W-200),g.rng.uniform(200,g.H-200))
+                      for _ in range(80)]
+        def distance(pt):
+            return min(math.dist(pt,q) for q in avoid)
+        paths = []
+        for pt in sorted(candidates,key=distance,reverse=True):
+            if g.cut and (pt[0]-g.cut[0])*(origin[0]-g.cut[0]) < 0:
+                continue
+            path = route(g,origin,pt)
+            if not path:
+                continue
+            paths.append(path)
+            if distance(path[-1]) >= min(g.W,g.H)*.36 or len(paths)>=4:
+                break
+        if not paths:
+            # A knockback can leave the beast wedged between rocks.
+            path = route(g,self.start)
+            paths = [path or [g.free_point(*self.start,45)]]
+        path = max(paths,key=lambda line:distance(line[-1]))
+        self.dens.append(path[-1])
+        self.trail = [origin]+path
+        self.marker = min(4,len(path))
+        self.pulse += 1
+        self.parts = []
+        g.enemies.remove(e)
+        e.x,e.y = path[-1]
+        e.vx=e.vy=e.kx=e.ky=e.hurt=0
+        self.task = "track"
+        g.spawn_wave(*origin,4,130,210)
+        g.banner("BEAST FLED  /  FOLLOW FRESH TRACKS",2.5)
+        g.sfx("alert",.65)
+
+    def follow_tracks(self):
+        g = self.g
+        humans = [p for p in g.alive_players() if not p.cpu]
+        if any(near(p,self.dens[-1],215) for p in humans):
+            e = self.beast
+            e.retreat_hp = e.mhp*.34 if self.pulse==1 else 0
+            self.parts = [e]
+            g.enemies.append(e)
+            self.goto("boss")
+            return
+        # Advance the shared lead automatically, even if a player cuts a corner.
+        for i in range(len(self.trail)-1,self.marker-3,-1):
+            if any(near(p,self.trail[i],125) for p in humans):
+                self.marker = min(len(self.trail)-1,i+4)
+                break
+
     def update(self,dt):
         if self.done:return
         g,k=self.g,self.kind
         self.clock+=dt
         self.wave-=dt
         near_site=any(near(p,self.start,500) for p in g.alive_players())
-        if self.task=="raid":
+        if self.task=="track":
+            self.follow_tracks()
+        elif self.task=="raid":
             self.x=self.start[0]+235*math.sin(self.clock*.22)
         elif self.task in ("shields","drive","boss"):
             if all(e.dead for e in self.parts):
@@ -145,11 +206,8 @@ class Expedition(Operation):
                 return
             if self.task=="boss":
                 e=self.parts[0]
-                if self.pulse<2 and e.hp/e.mhp<(.68,.34)[self.pulse]:
-                    e.x,e.y=self.sites[self.pulse]
-                    self.pulse+=1
-                    g.spawn_wave(e.x,e.y,4,75,160)
-                    g.banner("BEAST FLED - FOLLOW THE SIGNAL")
+                if e.retreat_hp and e.hp<=e.retreat_hp+1e-6:
+                    self.flee()
         elif self.task=="escort":
             p=self.guiding
             if not p.alive:

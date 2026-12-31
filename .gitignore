@@ -27,3 +27,6 @@ asteroids_scores.db
 
 # --- retired games that stay on the dev PC only ---------------------------------------------------
 games/_*/
+
+# --- files attached in coding tools (may hold personal photos) ---
+.codex-attachments/

@@ -68,13 +68,14 @@ def block(g,p,old):
                 p.x=x+(116 if dx>=0 else -116)
 
 
-def route(g,start):
-    # Eight-way A* with a clearance margin for the rover, once per mission.
+def route(g,start,dest=None):
+    # Eight-way A* shared by the rover and the Great Hunt.
     step=48
     def cell(pt):return tuple(round(v/step) for v in pt)
     def pos(c):return c[0]*step,c[1]*step
     first=cell(start)
-    dest=max([(180,230),(g.W-180,230),(180,g.H-230),(g.W-180,g.H-230)],key=lambda p:math.dist(start,p))
+    if dest is None:
+        dest=max([(180,230),(g.W-180,230),(180,g.H-230),(g.W-180,g.H-230)],key=lambda p:math.dist(start,p))
     goal=cell(dest)
     opened=[(0,first)]
     prev={first:None}

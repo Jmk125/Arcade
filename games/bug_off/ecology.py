@@ -36,6 +36,9 @@ def plants(g):
                 continue
             if any(math.hypot(x-o.x,y-o.y)<98 for o in g.objs):
                 continue
+            # Neighboring plant cells already guarantee 140px separation.
+            if not g.scenery_clear(x,y,29):
+                continue
             sites.append([x,y,"idle",0])
     return sites
 
