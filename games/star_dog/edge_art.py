@@ -3,7 +3,7 @@ import math,random,fireball
 from functools import lru_cache
 import pygame as pg
 import view, yard_art, court_art as court, cloud_art, twilight, dream_mesh
-import edge, somnia, dreams, dream_art, sortie_art
+import edge, somnia, dreams, dream_art, sortie_art, red_collar
 from catharsis import pos,clamp
 
 D=pg.draw
@@ -47,11 +47,7 @@ def void(s,yaw,red=False):
 
 @lru_cache(None)
 def guard(k):
-    m=view.ship((45,36,57),GOLD)
-    for sign in (-1,1):
-        m+=view.box(sign*5,0,-2,1,1,7,GOLD)
-        m+=view.gem(sign*4,1,-4,1,2+k%2,2,cloud_art.PAINT[k])
-    return m
+    return red_collar.guard(k)
 
 
 @lru_cache(None)

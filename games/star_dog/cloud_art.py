@@ -2,6 +2,7 @@
 import math, random
 from functools import lru_cache
 import pygame as pg
+import red_collar
 import terrain
 import view
 from catharsis import RADIUS,pos,aim
@@ -17,6 +18,8 @@ PAINT=((187,27,52),(54,39,78),(255,116,26),(195,77,186),(64,86,132),(54,39,78))
 
 @lru_cache(None)
 def fighter(k):
+    if k<4:
+        return red_collar.fighter(k)
     m=view.ship(PAINT[k],RED if k!=2 else GOLD)
     for sign in (-1,1):
         x=sign*(4+k%3)
