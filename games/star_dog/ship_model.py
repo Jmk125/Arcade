@@ -104,7 +104,7 @@ def ship(body, trim):
                diamond(-3.5, 1.5, 1.45, 1.1)], [body, body, body])
 
     # one canopy: windscreen, roof and the big sloping rear window seen from behind
-    m += loft([pane(3.0, .06, .9, .94), pane(.9, .95, 1.15, 2.5), pane(-.9, .95, 1.25, 2.45),
+    m += loft([pane(3.0, .06, .9, .94), pane(.9, .95, 1.15, 2.1), pane(-.9, .95, 1.25, 2.05),
                pane(-3.55, 1.25, .75, 1.05)],
               [[GLASS_DEEP, GLASS_LIGHT, GLASS, NAVY], [GLASS_DEEP, GLASS_LIGHT, GLASS_DEEP, NAVY],
                [NAVY, GLASS, NAVY, NAVY]])
