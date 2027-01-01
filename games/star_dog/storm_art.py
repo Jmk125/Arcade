@@ -229,9 +229,6 @@ def interceptor():
 
 
 def hud(s,c,p,e,label,blip):
-    label(NAMES[e.section],228,10,GOLD)
-    s.fill(DECK,(297,7,106,5))
-    s.fill(RED,(297,7,int(106*e.remaining/e.total),5))
     targets=[u for u in e.parts if not u.dead and u.radius]
     for u in targets:
         blip(pos(u),RED,3)

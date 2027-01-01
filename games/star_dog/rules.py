@@ -15,7 +15,9 @@ import catharsis
 import cloudbreak
 import neon
 import boneyard, tempest, mirage, edge
-MISSIONS={10:boneyard,11:tempest,12:mirage,13:edge}
+import temple
+import biscuit
+MISSIONS={4:temple,5:biscuit,10:boneyard,11:tempest,12:mirage,13:edge}
 from pursuit import Pursuit
 
 LIMIT_X, LOW, HIGH = 60.0, 5.0, 56.0
@@ -156,11 +158,17 @@ class Pilot:
 
     def volley(self,events):
         self.cool=(0,.17,.17,.12,.09)[self.level]
+        if getattr(self,"sugar",0):
+            self.cool=.075
+            self.last_volley=(self.world.time,4)
+            events.append(("nova",None))
+            return self.muzzles()
         self.last_volley=(self.world.time,self.level)
         events.append((("","laser","twin","super","nova")[self.level],None))
         return self.muzzles()
 
     def muzzles(self):
+        if getattr(self,'sugar',0):return (-3,0,3)
         return (0,) if self.level==1 else (-2.6,2.6)
 
     def fire(self, events):
@@ -188,6 +196,7 @@ class Pilot:
                 shot.vx=(aim.x+canyon.center(aim.z)-shot.x)*shot.vz/(aim.z-sz)
         shot.level=self.level
         shot.power=2 if self.level>=3 else 1
+        if getattr(self,'sugar',0):shot.level,shot.power=4,3
         return shot
 
     def range_marks(self):
@@ -202,6 +211,7 @@ class Pilot:
         ray=self.laser_path(0,None)
         best, score = None, 1.0
         for t in self.world.things:
+            if hasattr(t,"passage") and t.passage!=self.passage:continue
             if getattr(t,'role',None)=='captive':continue
             if t.dead or not t.radius or t.kind not in ("target","drone", "mine", "chaser", "turret", "boss", "paw", "boulder"):
                 continue
@@ -301,8 +311,14 @@ class Pilot:
             if not self.lives:return
             dx=dx*(1-.35*self.ice)+tundra.wind(self.z)
             dy=dy*(1-.38*self.ice)-12*self.ice
-        self.vx += (dx-self.vx) * min(1.0, dt * 9)
-        self.vy += (dy-self.vy) * min(1.0, dt * 9)
+        response=9
+        if self.world.stage==5:
+            if self.world.mission.section==3:response=3.4
+            if self.world.mission.section==4 and not self.world.mission.holding:
+                dx-=self.x*.34
+                dy+=(30-self.y)*.32
+        self.vx += (dx-self.vx) * min(1.0, dt * response)
+        self.vy += (dy-self.vy) * min(1.0, dt * response)
         extra=crumb.expansion(self.z) if self.world.stage==2 else 0
         width=LIMIT_X+36*extra
         if self.world.stage==1:width+=24*tundra.cold(self.z)
@@ -311,6 +327,8 @@ class Pilot:
         self.safe = max(0.0, self.safe - dt)
 
         self.spin(dt,roll,events)
+        if self.world.stage==4 and not bank:
+            self.roll+=.47*temple.bank(self)
         self.cool -= dt
         if fire and self.cool <= 0:
             self.fire(events)
@@ -331,7 +349,9 @@ class Pilot:
                 self.world.score += 150
                 events.append(("ring", None))
         elif math.hypot(dx, dy) < t.radius + 3.5:
-            if t.kind == "ring":
+            if t.kind in ("biscuit","ultimate"):
+                self.world.mission.snack(self,t,events)
+            elif t.kind == "ring":
                 t.dead = True
                 self.health = min(FULL, self.health + 12)
                 self.world.score += 200
@@ -514,6 +534,8 @@ class World(Pilot):
     # ---- damage to them ---------------------------------------------------
     def strike(self, t, power, events, shooter=None):
         if self.retreat:return False
+        if self.stage==4 and hasattr(t,"passage") and not t.dead and hasattr(t,'relic'):
+            return self.mission.strike(t,power,events)
         if t.kind=="boulder" and not t.dead:
             caldera.shatter(self,t,power,events)
             return True
@@ -559,7 +581,10 @@ class World(Pilot):
         self.blasts.append([t.x, t.y, t.z, 0.0, 3.0 if t.kind == "boss" else 1.0])
         events.append(("boom", None))
         self.kills += 1
+        if getattr(t,"relic",None)=="crack":
+            self.mission.open_vault(t,events)
         sorties.destroyed(self,t,events)
+        if self.stage==5 and hasattr(t,'device'):self.mission.destroyed(t,events)
         if self.stage==13:
             self.mission.destroyed(t,events)
         self.score += {"drone": 100, "mine": 60, "turret": 200, "chaser": 300, "paw": 1000, "boss": 5000}[t.kind]
@@ -614,8 +639,13 @@ class World(Pilot):
             return events
         active = [(p,c) for p,c in zip(self.players,commands) if p.lives]
         want = sum(p.throttle(dt,**cmd) for p,cmd in active)/len(active)
+        if self.stage==4 and self.mission.escape and not self.encounter:
+            run=self.z-self.mission.escape
+            want+=68*temple.clamp(run/2600)*temple.clamp((self.mission.end+400-self.z)/500)
+        if self.stage==5 and self.mission.section==4:want+=65
         if self.rift:want=self.rift.speed(want)
         self.speed += (want-self.speed)*min(1,dt*5)
+        if self.stage in (4,5) and self.mission.holding:self.speed=0
         old_z=self.z
         self.z += self.speed*dt
         for p,cmd in active:
@@ -678,6 +708,10 @@ class World(Pilot):
     def throw(self, t, spread=0.0, speed=FOE_SHOT):
         """An acorn aimed at where the player is now."""
         target = self.rng.choice([p for p in self.players if p.lives]) if len(self.players)>1 else self
+        if hasattr(t,"passage"):
+            pilots=[p for p in self.players if p.lives and p.passage==t.passage]
+            if not pilots:return
+            target=self.rng.choice(pilots)
         dz = t.z - self.z
         arrive = max(0.3, dz / (speed + self.speed))
         vx = (target.x - t.x) / arrive + self.rng.uniform(-spread, spread)
@@ -685,15 +719,20 @@ class World(Pilot):
         vy = (target.y - origin_y) / arrive + self.rng.uniform(-spread, spread)
         self.foe_shots.append(Shot(t.x, origin_y, t.z - 4, vx, vy, -speed))
         self.foe_shots[-1].life = 6.0
+        if hasattr(t,"passage"):self.foe_shots[-1].passage=t.passage
 
     def move_things(self, dt, events):
         for t in list(self.things):
             t.t += dt
             t.flash = max(0.0, t.flash - dt)
             d = t.z - self.z
+            if getattr(t,"relic",None)=="fighter":
+                t.x=t.home_x+18*math.sin(t.t*2)
             if t.kind=="mine" and self.stage==7:
                 t.x+=math.cos(t.t*2)*dt*21
-            if hasattr(t,"style"):
+            if hasattr(t,"device"):
+                self.mission.move(t,dt,events)
+            elif hasattr(t,"style"):
                 sorties.move(self,t,dt,events)
             elif t.kind == "drone":
                 if getattr(t,"patrol",False):
@@ -771,6 +810,7 @@ class World(Pilot):
             if not (now <= 2.0 < was + 2.0):
                 continue
             for p in sorted(self.players,key=lambda p: math.hypot(p.x-t.x,p.y-t.y)):
+                if hasattr(t,"passage") and t.passage!=p.passage:continue
                 if p.lives and not t.dead:
                     p.touch(t,events)
             if self.state != "fly":
@@ -787,6 +827,7 @@ class World(Pilot):
             if self.stage==2 and crumb.blocked(self,s.x,s.y,s.z):wall=(s.x,s.y,s.z)
             if self.stage==3 and caldera.blocked(s.x,s.z):wall=(s.x,s.y,s.z)
             for t in self.things:
+                if hasattr(t,"passage") and t.passage!=getattr(s.owner,"passage",None):continue
                 if wall and t.z>=wall[2]:
                     continue
                 if t.dead or s.dead or not old - 4 <= t.z <= s.z + 4:
@@ -815,7 +856,7 @@ class World(Pilot):
                 s.dead=True
                 continue
             if s.z - self.z <= 2.0 < old + 2.0: 
-                target = next((p for p in self.players if p.lives and math.hypot(s.x-p.x,s.y-p.y)<getattr(s,'radius',5)),None)
+                target = next((p for p in self.players if p.lives and (not hasattr(s,"passage") or s.passage==p.passage) and math.hypot(s.x-p.x,s.y-p.y)<getattr(s,'radius',5)),None)
                 if not target:
                     continue
                 s.dead = True

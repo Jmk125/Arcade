@@ -13,6 +13,34 @@ def run(world, seconds, pilot=None, dt=1 / 60):
     return events
 
 
+def temple_pilot(p):
+    from temple import door,FORKS
+    w=p.world
+    m=w.mission
+    for f in FORKS:
+        if 0<f-p.z<300:
+            return direct(p,26,26)
+    if 0<m.gate-p.z<530:
+        return direct(p,*door(next(i for i in m.crystals if i not in m.broken)))
+    if p.passage is not None and p.z>m.gate+1700:
+        targets=[t for t in w.things if getattr(t,"passage",None)==p.passage and not t.dead]
+        for role in ("guardian","relay","core"):
+            for t in targets:
+                if getattr(t,"relic",None)==role:return direct(p,t.x,t.y)
+    hazards=[g for g in m.nearby(p) if 0<g[0]-p.z<210]
+    if hazards:
+        _,kind,x,y=min(hazards)
+        if kind=="gate":return direct(p,0,16)
+        if kind=="spikes":return direct(p,0,48)
+        if kind=="beam":return direct(p,0,46 if y<30 else 13)
+        return direct(p,-40 if x>0 else 40,30)
+    return ace(w)
+
+
+def direct(p,x,y):
+    return dict(steer=max(-1,min(1,(x-p.x)/13)),climb=max(-1,min(1,(y-p.y)/10)),fire=True)
+
+
 def ace(world):
     """A simple computer pilot: line up with the nearest squirrel and keep firing."""
     targets = [t for t in world.things if t.kind in ("chaser", "paw", "boss", "drone", "turret")
@@ -59,6 +87,14 @@ def weave(w):
     x,y=row[2:4]
     if row[1]=="sweep":x=53 if row[4]%2 else -53
     return dict(steer=max(-1,min(1,(x-w.x)/9)),climb=max(-1,min(1,(y-w.y)/8)))
+
+
+def glacier(p):
+    import tundra
+    gate=next((g for g in tundra.COURSE if g[0]>p.z),None)
+    x,y=gate[2:] if gate else (0,25)
+    return dict(steer=max(-1,min(1,(x-p.x)/9-tundra.wind(p.z)/62)),
+                climb=max(-1,min(1,(y-p.y)/8+p.ice*.27)),fire=True,roll=int(p.ice>.68))
 
 
 def magma(w,p,risky=True):
@@ -137,6 +173,35 @@ class WhiskersWorld(World):
 
 
 class Rules(unittest.TestCase):
+    def test_debug_sequence(self):
+        from flight_debug import code, CODE
+        prefix=()
+        for direction in ("up","right","up")+CODE:
+            prefix=code(prefix,{direction:True})
+            prefix=code(prefix,{direction:False})
+        self.assertEqual(prefix,CODE)
+        self.assertFalse(code(CODE[:4],{"fire":True}))
+
+    def test_debug_phase_spawns(self):
+        import flight_debug
+        for pilots in (("lucy",),("lucy","baxter")):
+            for stage,options in enumerate(flight_debug.ROUTES):
+                for name,kind,n in options:
+                    with self.subTest(pilots=pilots,stage=stage,name=name):
+                        w=World(stage=stage,pilots=pilots)
+                        flight_debug.position(w,kind,n)
+                        if kind=="ending":
+                            self.assertEqual(w.state,"won")
+                            continue
+                        w.step(1/60)
+                        self.assertEqual(w.state,"fly")
+                        if kind=="life":self.assertEqual(w.encounter.life,flight_debug.edge.Emperor.order[n])
+                        if kind=="section":self.assertEqual(w.mission.section,n)
+                        if kind=="door":self.assertTrue(all(p.passage==n for p in w.players))
+                        if kind=="shuffle":self.assertEqual(w.encounter.round,n)
+                        if kind=="aces":self.assertEqual(w.encounter.tier,n)
+                        if kind=="boss":self.assertEqual(w.boss_round,n)
+
     def test_mirage(self):
         import math
         from catharsis import aim, pos, clamp
@@ -395,6 +460,91 @@ class Rules(unittest.TestCase):
     def test_palace_guard(self):
         self.check_dogfight(7)
 
+    def storm(self,pilots=("lucy",)):
+        w=World(stage=8,pilots=pilots,seed=42)
+        w.spawn_boss([])
+        return w,w.encounter,w.encounter.storm
+
+    def test_thunderhead_charge_and_damage(self):
+        import thunderhead
+        w,e,storm=self.storm()
+        p=w.players[0]
+        p.safe=0
+        storm.land(thunderhead.Strike(p.x+20,p.z,p),[])
+        self.assertEqual(storm.charge_of(p),1)
+        self.assertEqual(p.health,FULL)
+        storm.land(thunderhead.Strike(p.x+90,p.z,p),[])
+        self.assertEqual(storm.charge_of(p),1)
+        storm.land(thunderhead.Strike(p.x,p.z,p),[])
+        self.assertLess(p.health,FULL)
+        self.assertEqual(storm.charge_of(p),1)
+        for _ in range(5):storm.land(thunderhead.Strike(p.x+20,p.z,p),[])
+        self.assertEqual(storm.charge_of(p),3)
+
+    def test_thunderhead_needs_a_charge(self):
+        from catharsis import pos
+        import math
+        w,e,storm=self.storm()
+        p,g=w.players[0],storm.gens[0]
+        p.x,p.y,p.z,p.heading,p.pitch=g.x,g.y,g.z-80,0,0
+        self.assertIsNone(storm.lock(p))
+        bolt=e.thing("bolt",g.x,g.y,g.z-4,life=1)
+        bolt.velocity=(0,0,560)
+        w.shots.append(bolt)
+        events=[]
+        storm.fizzle(1/60,events)
+        self.assertTrue(bolt.dead)
+        self.assertFalse(g.dead)
+        self.assertIn(("clink",None),events)
+        storm.charge[0]=3
+        self.assertIs(storm.lock(p),g)
+        storm.pilot(p,dict(fire=True),[])
+        self.assertTrue(g.dead)
+        self.assertEqual(storm.charge_of(p),0)
+        self.assertTrue(storm.jammed())
+
+    def test_thunderhead_clears_into_the_squadron(self):
+        import entrance,math,thunderhead
+        for pilots in (("lucy",),("lucy","baxter")):
+            w,e,storm=self.storm(pilots)
+            p=w.players[0]
+            # Shooting down the whole patrol must not bring the aces in early.
+            for t in list(e.parts):e.hit(t,100,[])
+            e.stalk(p,.016,[])
+            self.assertFalse(entrance.ready(w))
+            self.assertEqual(len(storm.gens),5)
+            self.assertEqual(e.radius,thunderhead.AREA)
+            for g in storm.gens:
+                self.assertIsNone(storm.clearing)
+                self.assertEqual(storm.dark,thunderhead.DARK)
+                storm.charge[0]=3
+                storm.discharge(p,g,[])
+            self.assertFalse(entrance.ready(w))
+            for _ in range(240):
+                if not e.storm:break
+                e.stalk(p,1/60,[])
+            self.assertIsNone(e.storm)
+            self.assertTrue(entrance.ready(w))
+            self.assertFalse(hasattr(e,"radius"))
+            self.assertLess(math.hypot(p.x,p.z),170)
+            self.assertEqual([t.k for t in e.parts if not t.dead],[0,1,2,3])
+            self.assertEqual(e.remaining,4)
+
+    def test_thunderhead_approach_plays_once(self):
+        import entrance
+        w,e,storm=self.storm()
+        self.assertIs(entrance.storm_ahead(w),storm)
+        storm.shown=True
+        self.assertIsNone(entrance.storm_ahead(w))
+        self.assertIsNone(entrance.storm_ahead(World(stage=8)))
+
+    def test_thunderhead_only_on_the_first_visit(self):
+        w=World(stage=8,seed=42)
+        w.boss_round=2
+        w.spawn_boss([])
+        self.assertIsNone(w.encounter.storm)
+        self.assertTrue(w.encounter.cloud)
+
     def test_cloudbreak(self):
         self.check_dogfight(8)
 
@@ -477,6 +627,7 @@ class Rules(unittest.TestCase):
         self.check_dogfight(9)
 
     def check_dogfight(self,stage):
+        import math
         from catharsis import aim, clamp, pos
         for pilots in (("lucy",),("lucy","baxter")):
             w=World(stage=stage,pilots=pilots,seed=42)
@@ -486,6 +637,18 @@ class Rules(unittest.TestCase):
                     return dict(boost=True,fire=True)
                 targets=[t for t in w.encounter.parts if not t.dead]
                 seen.update(getattr(t,'k',t.role) for t in targets)
+                storm=getattr(w.encounter,'storm',None)
+                if storm:
+                    # Charge from a warned strike, then line up a generator.
+                    if storm.clearing is not None:return {}
+                    if storm.charge_of(p)<3:
+                        marks=[s for s in storm.strikes if not s.done and s.owner is p]
+                        if not marks:return {}
+                        _,x,_=aim(p,(marks[0].x+17,p.y,marks[0].z))
+                        return dict(steer=clamp(x*4,-1,1))
+                    goal=min((g for g in storm.gens if not g.dead),key=lambda g:math.dist(pos(p),pos(g)))
+                    d,x,y=aim(p,pos(goal))
+                    return dict(steer=clamp(x*4,-1,1),climb=clamp(y*5,-1,1),brake=d<80 or abs(x)>1,fire=True)
                 if stage==9:return street_pilot(p)
                 if not targets:
                     return {}
@@ -519,6 +682,7 @@ class Rules(unittest.TestCase):
         w=World(stage=8,seed=42)
         w.spawn_boss([])
         e=w.encounter
+        e.storm=None
         self.assertFalse(entrance.ready(w))
         for patrol in e.parts:e.hit(patrol,100,[])
         e.stalk(w.players[0],.016,[])
@@ -537,6 +701,7 @@ class Rules(unittest.TestCase):
         w=World(stage=8,seed=42)
         w.spawn_boss([])
         e=w.encounter
+        e.storm=None
         for patrol in e.parts:e.hit(patrol,100,[])
         e.stalk(w.players[0],.016,[])
         aces=[t for t in e.parts if t.k<4]
@@ -570,6 +735,7 @@ class Rules(unittest.TestCase):
         w=World(stage=8)
         w.spawn_boss([])
         e=w.encounter
+        e.storm=None
         for t in e.parts:e.hit(t,100,[])
         e.stalk(w,1/60,[])
         baxter=next(a for a in e.allies if a.who=="baxter")
@@ -592,6 +758,7 @@ class Rules(unittest.TestCase):
         w=World(stage=8,pilots=("ollie","penguin"),seed=42)
         w.spawn_boss([])
         e=w.encounter
+        e.storm=None
         for t in e.parts:e.hit(t,100,[])
         e.stalk(w.players[0],.016,[])
         self.assertEqual([a.who for a in e.allies],["lucy","baxter"])
@@ -801,6 +968,7 @@ class Rules(unittest.TestCase):
         import main, crew
         from unittest.mock import Mock
         a=main.App.__new__(main.App)
+        a.debug=main.flight_debug.Selector()
         a.controls,a.partner,a.audio=Mock(),Mock(),Mock()
         a.t=0
         a.save_data={}
@@ -967,6 +1135,7 @@ class Rules(unittest.TestCase):
         import main, somnia
         from unittest.mock import Mock
         a=main.App.__new__(main.App)
+        a.debug=main.flight_debug.Selector()
         a.controls,a.partner,a.audio=Mock(),Mock(),Mock()
         a.t=0
         a.pilots=["lucy"]
@@ -1212,7 +1381,7 @@ class Rules(unittest.TestCase):
 
     def test_carrier_intercept(self):
         for intercept in (False,True):
-            w=self.second_wave(5)
+            w=self.second_wave(2)
             if intercept:
                 w.strike(next(t for t in w.things if t.style=="carrier"),6,[])
                 self.assertEqual(w.score,400)
@@ -1629,18 +1798,29 @@ class Rules(unittest.TestCase):
         world = World(stage=4)
         world.spawn_boss([])
         fight = world.encounter
-        for _ in range(3):
+        for stage in range(3):
+            self.assertEqual(len(fight.parts),3 if stage==0 else 5)
+            original=fight.secret
             self.assertFalse(world.strike(fight.secret,10,[]))
             for i in range(90):
                 fight.tick(.1,[])
             self.assertEqual(fight.phase,"choose")
+            self.assertEqual(original is fight.secret,stage!=2)
+            self.assertEqual(len(set(t.y for t in fight.parts)),1 if stage==0 else 2)
             wrong = next(t for t in fight.parts if t!=fight.secret)
             health = world.boss_health()
+            before=len(world.foe_shots)
             world.strike(wrong,12,[])
+            self.assertEqual(len(world.foe_shots)>before,stage>0)
             self.assertEqual(world.boss_health(),health)
             world.strike(fight.secret,12,[])
             self.assertEqual(fight.phase,"orb")
             world.strike(fight.secret,12,[])
+        self.assertEqual(fight.phase,"tennis")
+        self.assertGreater(world.boss_health(),0)
+        fight.tick(1,[])
+        world.strike(fight.secret,20,[])
+        self.assertEqual(world.boss_health(),0)
         self.assertEqual(world.state,"won")
 
     def test_vacuum_resupply_after_missed_window(self):
@@ -1868,6 +2048,42 @@ class Rules(unittest.TestCase):
         self.assertEqual(w.lives,3)
         self.assertGreaterEqual(w.score,350*sum(row[1]=="bore" for row in crumb.ROWS))
 
+    def test_tundra_freeze_and_roll(self):
+        import tundra
+        w=World(stage=1,pilots=("lucy","ollie"))
+        p,q=w.players
+        for pilot in (p,q):
+            pilot.z=tundra.START+1300
+            for _ in range(740):tundra.weather(pilot,1/60,0,[])
+            self.assertEqual(pilot.ice,1)
+            self.assertLess(pilot.health,FULL)
+        self.assertLess(p.throttle(.016),70)
+        p.fly(.016,[],roll=-1)
+        self.assertEqual(p.ice,0)
+        self.assertGreater(p.shatter,0)
+        self.assertEqual(q.ice,1)
+        q.z=tundra.END
+        q.fly(.016,[])
+        self.assertEqual(q.ice,0)
+        self.assertEqual(q.throttle(.016),90)
+
+    def test_tundra_course(self):
+        import tundra
+        for g in tundra.COURSE:
+            self.assertFalse(tundra.blocked(g,*g[2:],3))
+        for fps in (30,60):
+            w=World(stage=1)
+            w.z=tundra.START-350
+            w.pending=[q for q in w.pending if q[0]>w.z]
+            for _ in range(115*fps):
+                w.step(1/fps,**glacier(w))
+                if w.encounter:break
+            self.assertTrue(w.encounter)
+            self.assertEqual(w.lives,3)
+            self.assertGreater(w.kills,0)
+            self.assertEqual(w.ice,0)
+            self.assertAlmostEqual(w.speed,90,places=2)
+
     def test_caldera_fire_lane(self):
         import caldera as c
         for weapon in ("none","laser","bomb"):
@@ -1958,14 +2174,121 @@ class Rules(unittest.TestCase):
         self.assertTrue(w.retreat)
         self.assertAlmostEqual(w.boss_health(),2/3)
 
+    def test_temple_isolated_rooms(self):
+        import temple,ordnance
+        w=World(stage=4,pilots=("lucy","baxter"))
+        m=w.mission
+        m.enter(2)
+        a,b=w.players
+        for p,i in zip(w.players,m.crystals):p.x,p.y=temple.door(i)
+        w.z=m.gate-1
+        w.step(1/60)
+        w.z=m.gate+temple.HOLD-1
+        w.step(1/60)
+        self.assertTrue(m.holding)
+        self.assertTrue(m.separate())
+        at=w.z
+        a.x,a.y=-35,20
+        a.fire([])
+        for _ in range(20):w.step(1/60)
+        self.assertEqual(w.z,at)
+        relays=[t for t in w.things if t.relic=="relay" and t.x==-35]
+        self.assertEqual([t.hp for t in relays],[2,3])
+        bomb=ordnance.Bomb(b,None)
+        self.assertTrue(all(t.passage==b.passage for t in bomb.targets(w)))
+        a.safe=0
+        a.hurt(200,[])
+        self.assertEqual(a.passage,m.crystals[0])
+        self.assertTrue(m.holding)
+        a.lives=0
+        for t in w.things:
+            if t.passage==b.passage and t.relic in ("relay","core"):w.strike(t,99,[])
+        w.step(1/60)
+        self.assertFalse(m.holding)
+        self.assertEqual(m.broken,{b.passage})
+
+    def test_temple_passages(self):
+        import temple,boneyard
+        from rules import World
+        for i in range(len(temple.LAYOUTS)):
+            w=World(stage=4,pilots=("lucy","baxter"))
+            m=w.mission
+            m.seed=i
+            m.enter(2)
+            for pair in (sorted(set(range(6))-set(m.crystals))[:2],m.crystals[:2],m.crystals[2:]*2):
+                for pilot,room in zip(w.players,pair):pilot.x,pilot.y=temple.door(room)
+                w.z=m.gate-1
+                w.step(1/60)
+                w.z=m.gate+temple.HOLD-1
+                w.step(1/60)
+                cores=[t for t in w.things if getattr(t,"relic",None)=="core"]
+                self.assertEqual(len(cores),len(set(pair)&set(m.crystals)))
+                for t in cores:
+                    w.strike(t,99,[])
+                    self.assertFalse(t.dead)
+                    for q in w.things:
+                        if getattr(q,"relic",None)=="relay" and q.passage==t.passage:w.strike(q,3,[])
+                    w.strike(t,10,[])
+                if len(m.broken)==3:
+                    w.step(.9)
+                    self.assertTrue(m.escape)
+                    break
+                self.assertFalse(m.escape)
+                w.z=m.gate+temple.LAP-626
+                w.step(1/60)
+            self.assertEqual(m.broken,set(m.crystals))
+            for n in (1,2,3):
+                events=[]
+                m.save(n,events)
+                restored=World(stage=4,pilots=("lucy","baxter"))
+                boneyard.restore(restored,events[0][1])
+                self.assertEqual(restored.mission.seed,i)
+                self.assertEqual(restored.mission.tried,m.tried)
+                self.assertEqual(restored.mission.section,n)
+                self.assertEqual(bool(restored.encounter),n==3)
+
+    def test_station_gates(self):
+        import biscuit
+        for stop,kind in biscuit.STOPS:
+            w=World(stage=5)
+            m=w.mission
+            m.enter(sum(stop>=at for at in biscuit.START)-1)
+            w.z=stop
+            m.pass_gates(stop-1,[])
+            self.assertEqual(m.holding,kind)
+            targets=[q for q in w.things if getattr(q,"device",None)==kind]
+            for q in targets:
+                self.assertEqual(m.holding,kind)
+                w.strike(q,20,[])
+                m.tick(.01,[])
+            self.assertIsNone(m.holding)
+
+    def test_station_lab(self):
+        w=World(stage=5)
+        m=w.mission
+        m.enter(2)
+        w.z=10600
+        m.pass_gates(w.z-1,[])
+        key=next(t for t in w.things if getattr(t,"device",None)=="key")
+        w.strike(key,5,[])
+        self.assertTrue(m.lab)
+        w.z=11500
+        m.pass_gates(w.z-1,[])
+        m.snack(w,next(t for t in w.things if t.kind=="ultimate"),[])
+        self.assertEqual(w.sugar,16)
+        m.tick(17,[])
+        self.assertEqual(w.sugar,0)
+
     def test_new_dreams(self):
         import crumb
         for stage in range(1,6):
             for pilots in (("lucy",), ("penguin","ollie")):
                 w = World(stage=stage,pilots=pilots)
-                for _ in range(18000 if stage in (2,3) else 12000):
+                for _ in range(40000 if stage in (4,5) else 18000 if stage in (1,2,3) else 12000):
                     cmd=magma(w,w) if stage==3 and w.z>4700 else ace(w)
+                    if stage==1 and w.z>9250:cmd=glacier(w)
                     if stage==2 and 5100<w.z<crumb.END:cmd=weave(w)
+                    if stage==4:cmd=temple_pilot(w)
                     if w.encounter:
                         part=next((t for t in w.encounter.parts if t.radius and not t.dead),None)
                         cmd={}
@@ -1982,7 +2305,8 @@ class Rules(unittest.TestCase):
                                      climb=max(-1,min(1,(30-part.dx*math.sin(angle)-w.y)/10)),fire=True)
                         if stage==3 and w.encounter.phase=="charge":
                             cmd=dict(steer=-1 if w.encounter.aim[0]>=0 else 1)
-                    w.step(1/60,**cmd,second=cmd)
+                    other=glacier(w.players[-1]) if stage==1 and w.z>9250 and not w.encounter else cmd
+                    w.step(1/60,**cmd,second=other)
                     if w.state!="fly":
                         break
                 self.assertEqual(w.state,"won",(stage,pilots))

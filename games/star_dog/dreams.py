@@ -1,6 +1,6 @@
 '''Mission routes and multi-part encounters. All offsets are in flight coordinates.'''
 import math
-import caldera, crumb, undertow
+import caldera, crumb, undertow, biscuit
 
 STAGES = (
     ("PLANET BACKYARD","THE NUTCRACKER","Recover the missing tennis balls."),
@@ -24,7 +24,7 @@ BRIEFS = (
     (("penguin","Those aren't moons. Those are crumbs from the couch."),("lucy","That sound... THE VACUUM! Keep it away from Penguin!")),
     (("baxter","That hydrant's coming up behind us!"),("ollie","Who gave a fire hydrant engines?!")),
     (("lucy","I've played this game before. Watch where the ball goes."),("penguin","I'll keep my eyes on it. They're sewn on pretty tight.")),
-    (("baxter","Somebody turned your treat puzzle into a satellite!"),("lucy","I can open those yellow sliders in my sleep.")),
+    (("baxter","That's the orbital biscuit factory!"),("lucy","I'm just going in for ONE biscuit.")),
     (("baxter","Fresh tracks by the river. Something big went through here."),
      ("lucy","I can smell him. Down into the ravine!"),
      ("ollie","Follow the collars. Watch for rockfalls!")),
@@ -107,7 +107,7 @@ class Encounter:
         self.pull=False
         self.mult=2*len(w.players)
         self.phase="guards"
-        self.total=(48,1,56,36,42)[self.stage-1]*self.mult
+        self.total=(48,1,56,46,42)[self.stage-1]*self.mult
         if self.stage==2:
             self.phase="spit"
             self.total=1
@@ -121,8 +121,7 @@ class Encounter:
         elif self.stage==4:
             self.shuffle()
         elif self.stage==5:
-            for x,y in [(-36,-12),(-11,-12),(16,12)]:
-                self.part(x,y,6,"slider")
+            biscuit.install(self)
         else:
             for sign in (-1,1):
                 self.part(sign*25,-6,10,"guard")
@@ -137,53 +136,111 @@ class Encounter:
         return t
 
     def shuffle(self):
-        self.reveal=2.65 if not self.round else 1.65
+        self.reveal=(2.65,2.25,3.0)[self.round]
         self.phase="show"
         self.clock=0
         self.parts=[]
-        for x in (-32,0,32):
-            self.part(x,0,6,"cup").radius=0
+        self.jump=None
+        self.transferred=False
+        self.misses=0
+        self.fire=2.4
+        self.slots=((-32,0),(0,0),(32,0)) if not self.round else (
+            (-36,-11),(0,-11),(36,-11),(-19,16),(19,16))
+        for x,y in self.slots:
+            t=self.part(x,y,6,"cup")
+            t.radius=t.dz=0
         self.secret=self.w.rng.choice(self.parts)
         self.swaps=[]
-        # The first exchange always moves the ball.
         order=list(self.parts)
-        a=order.index(self.secret)
-        for i in range(3+self.round):
-            b=self.w.rng.choice([j for j in range(3) if j!=a])
-            self.swaps.append((order[a],order[b],(a-1)*32,(b-1)*32))
+        for i in range((3,5,6)[self.round]):
+            # Trade levels on every exchange. The ball moves first.
+            a=order.index(self.secret) if not i else self.w.rng.randrange(len(order))
+            b=self.w.rng.choice([j for j in range(len(order)) if j!=a and
+                                 (not self.round or (j<3)!=(a<3))])
+            self.swaps.append((order[a],order[b],self.slots[a],self.slots[b]))
             order[a],order[b]=order[b],order[a]
-            a=self.w.rng.randrange(3)
+        if self.round==2:
+            mid=list(self.parts)
+            for a,b,_,_ in self.swaps[:3]:
+                i,j=mid.index(a),mid.index(b)
+                mid[i],mid[j]=b,a
+            x=self.slots[mid.index(self.secret)][0]
+            self.destination=self.w.rng.choice([p for p,(u,_) in zip(mid,self.slots) if abs(x-u)>=35])
 
-    def animate_cups(self,dt):
+    def animate_cups(self,dt,events):
         self.clock+=dt
-        if self.clock<self.reveal:
-            return
+        if self.clock<self.reveal:return
         self.phase="shuffle"
-        pos=(self.clock-self.reveal)/(.82-.09*self.round)
-        for i,(a,b,x,y) in enumerate(self.swaps):
-            if i>pos:
-                break
+        elapsed=self.clock-self.reveal
+        speed=(.84,.87,.76)[self.round]
+        # Pause the swaps while the real orb leaps between the covers.
+        if self.round==2 and elapsed>=3*speed:
+            f=(elapsed-3*speed)/1.1
+            if f<1:
+                if not self.jump:events.append(("ring",None))
+                self.jump=(self.secret,self.destination,f)
+            elif not self.transferred:
+                self.transferred=True
+                self.secret=self.destination
+                self.jump=None
+            elapsed-=min(1.1,elapsed-3*speed)
+        pos=elapsed/speed
+        for i,(a,b,(x,y),(u,v)) in enumerate(self.swaps):
+            if i>pos:break
             f=min(1,pos-i)
-            a.dx,b.dx=x+(y-x)*f,y+(x-y)*f
-            a.dy=12*math.sin(f*math.pi)
-            b.dy=-a.dy
+            arc=math.sin(math.pi*f)
+            f=(1-math.cos(math.pi*f))*.5
+            a.dx,b.dx=x+(u-x)*f,u+(x-u)*f
+            a.dy,b.dy=y+(v-y)*f,v+(y-v)*f
+            if self.round:
+                a.dz,b.dz=-28*arc,28*arc
+            else:
+                a.dy+=13*arc
+                b.dy-=13*arc
         if pos>=len(self.swaps):
             self.phase="choose"
-            for t in self.parts:
-                t.radius=10
+            self.clock=0
+            for t in self.parts:t.radius=11
+
+    def retaliation(self,t,events):
+        self.misses+=1
+        # Aimed fan with clear gaps between lanes at the player's depth.
+        width=min(4,self.misses+self.round)
+        for j in range(-width,width+1):
+            self.w.throw(t,0,90+10*self.round)
+            s=self.w.foe_shots[-1]
+            s.skin=4
+            s.vx+=j*21
+            if self.round==2:s.vy+=(-1)**j*9
+        events.append(("rupture",None))
+
+    def loose_ball(self,dt):
+        self.clock+=dt
+        t=self.secret
+        f=self.clock
+        blend=min(1,f/.85)
+        t.dx=self.origin[0]*(1-blend)+blend*43*math.sin(f*1.65)
+        t.dy=self.origin[1]*(1-blend)+blend*17*math.sin(f*3.3)
+        t.dz=-26-23*math.sin(f*2.2)
+        t.radius=14 if f>.7 else 0
 
     def tick(self,dt,events):
         h,w=self.head,self.w
         h.z=w.z+max(152,260-h.t*60)
         if self.stage==2:return self.vacuum(dt,events)
         if self.stage==3:return self.hydrant(dt,events)
+        if self.stage==5:biscuit.mechanism(self,dt)
         if self.stage==1:
             h.x=math.sin(h.t*.64)*16
             h.y=30+math.sin(h.t*1.5)*3
         if self.phase in ("show","shuffle"):
-            self.animate_cups(dt)
+            self.animate_cups(dt,events)
+        elif self.phase=="tennis":
+            self.loose_ball(dt)
+        elif self.phase=="choose":
+            self.clock+=dt
         for p in self.parts:
-            p.x,p.y,p.z=h.x+p.dx,h.y+p.dy,h.z-3
+            p.x,p.y,p.z=h.x+p.dx,h.y+p.dy,h.z-3+getattr(p,'dz',0)
             if p.role=="treat":
                 p.slide=min(1,p.slide+dt*2.6)
                 if p.slide>=1:
@@ -200,7 +257,7 @@ class Encounter:
         spread+=extra*14
         for i in range(count):
             off=spread*(2*i/max(1,count-1)-1)
-            w.throw(h,4,85 if self.stage==1 else 105)
+            w.throw(self.secret if self.phase=='tennis' else h,4,85 if self.stage==1 else 105)
             shot=w.foe_shots[-1]
             shot.vx+=off
             shot.skin=self.stage
@@ -333,6 +390,7 @@ class Encounter:
     def hit(self,t,power,events,shooter=None):
         if not t.radius or t.dead:
             return False
+        if self.stage==5 and t in self.tools:return biscuit.tool_hit(self,t,power,events)
         if t.role=="junk":
             t.dead=True
             self.w.blasts.append([t.x,t.y,t.z,0,.8])
@@ -365,13 +423,22 @@ class Encounter:
             return True
         t.dead=True
         if t.role=="cup":
-            self.fire=0
+            if self.round:self.retaliation(t,events)
+            self.fire=1.6 if self.round else 0
             return True
         if t.role=="orb":
             self.round+=1
             if self.round<3:
                 self.shuffle()
                 return True
+            self.phase="tennis"
+            self.clock=0
+            self.origin=t.dx,t.dy
+            t.role,t.hp,t.radius,t.dead="tennis",10*self.mult,0,False
+            self.parts=[t]
+            self.fire=2.5
+            events.extend([("squeak",None),("route_radio",("lucy","Wait. Is that MY tennis ball?!"))])
+            return True
         if all(p.dead for p in self.parts):
             if self.phase=="valves":
                 self.phase="pivot"

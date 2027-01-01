@@ -383,9 +383,6 @@ def arena(s,c,p,e,add,line):
 
 
 def hud(s,c,p,e,label,blip):
-    label(NAMES[e.section],225,10,GOLD)
-    s.fill(DARK,(300,6,104,7))
-    s.fill(TEAL if e.section>=6 else RED,(301,7,int(102*e.remaining/e.total),5))
     label(e.mode,240,31,LIGHT)
     if e.clock<1.8:label("CHECKPOINT",240,c.h-11,GOLD)
     targets=[u for u in e.parts if not u.dead and u.radius]

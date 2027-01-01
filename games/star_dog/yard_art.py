@@ -361,9 +361,6 @@ def arena(s,c,p,e,add,line):
 
 
 def hud(s,c,p,e,label,blip):
-    label(NAMES[e.section],228,10,GOLD)
-    s.fill(DARK,(302,6,102,7))
-    s.fill(RED,(303,7,round(100*e.remaining/e.total),5))
     live=[u for u in e.parts if not u.dead and u.radius]
     if not live:
         return

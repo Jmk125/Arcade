@@ -4,6 +4,7 @@ from functools import lru_cache
 import pygame as pg
 import terrain
 import view
+import dreams
 import fireball,flight_art
 import laser_art
 import cloud_art,edge_art
@@ -353,11 +354,13 @@ def scene(app,s,c,p,e):
 
 def overlay(app,s,c,p,e,i,top):
     def label(txt,x,y,col=WHITE,size=16):
+        arrow=txt in (">>","<<") or txt.endswith(" M >") or txt.startswith("< ")
+        if arrow:y=max(y,58)                     # stay clear of the corner panels
+        elif y in (30,31,32,40,49):y+=28 if c.split else 10   # and of the level header
         if c.split:
-            if y==10:return
             if x==39:x,y=159,c.h-81
             if x<120 or x>=360:
-                if txt not in (">>","<<","REAR") and not txt.endswith(" >") and not txt.startswith("< "):return
+                if not arrow and txt!="REAR":return
             half=app.fonts[size].size(txt)[0]//2
             if half>116:
                 img=app.fonts[size].render(txt,True,col)
@@ -365,15 +368,8 @@ def overlay(app,s,c,p,e,i,top):
                 return
             x=max(124+half,min(356-half,x))
         app.text(txt,size,col,(x,y+top))
-    col=(ICE,GOLD)[i]
-    s.fill(INK,(0,0,480,19))
-    label("P%d  %s  x%d"%(i+1,p.who.upper(),p.lives),49,10,col)
-    for j,(f,tone) in enumerate(((p.health/100,art.MINT),(p.boost,art.RED if p.boost_locked else ICE))):
-        s.fill(STEEL,(96,4+j*7,55,4))
-        s.fill(tone,(96,4+j*7,round(55*f),4))
-    laser_art.gauge(s,155,5,p.level)
     if p.edge:
-        label("U-TURN" if p.manual_turn else "RETURN TO BATTLE",240,10,GOLD)
+        label("U-TURN" if p.manual_turn else "RETURN TO BATTLE",240,40,GOLD)
         width=round(100*(1-p.edge/TURN_TIME))
         s.fill(INK,(0,c.h-8,480,8))
         s.fill(ICE,(190,c.h-6,width,2))
@@ -388,12 +384,6 @@ def overlay(app,s,c,p,e,i,top):
                 u,v=round(marker[0]),round(marker[1])
                 D.rect(s,(90,255,150) if not i else GOLD,(u-r,v-r,2*r+1,2*r+1),1)
                 if locked:D.circle(s,art.RED,(u,v),1)
-    if e.stage==7 and e.life:
-        name={3:"GRAVITY",4:"SHADOWS",5:"MICE",6:"BEAMS",9:"LAST DUEL"}.get(e.life,NAMES[e.life-1]) if e.w.stage==13 else NAMES[e.life-1]
-        label("%d / 9  %s"%(10-e.remaining if e.w.stage==13 else e.life,name),237,10,GOLD)
-    label("L%d  B%d"%(p.level,p.bombs),449,10)
-    for j in range(9 if e.stage==7 and e.life else 0):
-        D.circle(s,GOLD if j<e.remaining else STEEL,(326+10*j,9),3)
     x,y=(159,c.h-81) if c.split else (39,c.h-41)
     D.circle(s,INK,(x,y),32)
     D.circle(s,STEEL,(x,y),32,1)
@@ -407,7 +397,6 @@ def overlay(app,s,c,p,e,i,top):
         if other!=p and other.lives:
             blip(pos(other),(GOLD,ICE)[i],3)
     if e.stage==13:
-        label("SHIELDS  %d / 3"%(3-e.remaining),240,10,GOLD)
         for t in e.parts:
             if t.dead:continue
             col=PINK if t.role=="generator" else GOLD
@@ -445,8 +434,6 @@ def overlay(app,s,c,p,e,i,top):
             app.radio_panel(who,line,e.clock-e.radio_start,76,top+c.h-(41 if compact else 66),compact)
         return
     if e.w.stage==13 and e.phase=="fight":
-        s.fill(STEEL,(188,18,104,3))
-        s.fill(GOLD,(188,18,round(104*e.health()/e.capacity),3))
         if e.rush:
             blip(e.rush[1],PINK,3)
         for part in e.parts:
@@ -492,10 +479,10 @@ def overlay(app,s,c,p,e,i,top):
     label(state,240,30,PINK if state in ("ROLL NOW","ON YOUR SIX") else GOLD)
     dist,off,_=aim(p,pos(e.head))
     if not c.split and e.phase=="fight" and abs(off)>2.26 and dist<120 and e.life not in (4,7):
-        s.set_clip((345,22,127,43))
+        s.set_clip((345,52,127,43))
         s.fill(INK)
         cam=view.Camera()
-        cam.y=-17
+        cam.y=-5
         cam.x=-65
         cam.z=-116
         scale=.83-min(120,dist)*.004
@@ -503,10 +490,10 @@ def overlay(app,s,c,p,e,i,top):
         if e.w.stage==13 and e.life==9:
             rear=edge_art.sabre()
             scale*=2
-            cam.y=-29
+            cam.y=-17
         view.draw_model(s,cam,rear,(math.pi-abs(off))*14*(1 if off<0 else -1),14-8*scale,0,scale=scale,yaw=math.pi if e.life==9 and e.w.stage==13 else 0)
         s.set_clip(None)
-        label("REAR",367,30,ICE)
+        label("REAR",367,60,ICE)
     if e.life==1 and e.clock<4:
         label("Y/LT/RT BRAKE   X BOOST   X+BRAKE U-TURN",240,c.h-34,ICE)
     if e.w.stage==13 and e.life==9:
@@ -538,23 +525,44 @@ def clamp_screen(x,a,b):
     return round(max(a,min(b,x)))
 
 
-def split_header(app,s,p,e,i):
-    s.fill(INK,(120,0,240,19))
-    tone=(ICE,GOLD)[i]
-    app.text("P%d %s"%(i+1,p.who.upper()),16,tone,(124,9),"midleft")
-    for j,(f,col) in enumerate(((p.health/100,art.MINT),(p.boost,art.RED if p.boost_locked else ICE))):
-        s.fill(STEEL,(206,4+7*j,55,4))
-        s.fill(col,(206,4+7*j,round(55*f),4))
-    laser_art.gauge(s,265,5,p.level)
-    app.text("x%d B%d"%(p.lives,p.bombs),16,WHITE,(355,9),"midright")
-    if p.edge:
-        app.text("U-TURN" if p.manual_turn else "RETURN TO BATTLE",16,GOLD,(240,32))
-    elif getattr(e,"squadron",False):
-        app.text(("%d ACES"%e.remaining if e.wave==2 else "%d PATROL"%(e.remaining-4)),16,GOLD,(240,29))
-    else:
-        s.fill(STEEL,(120,18,240,3))
-        health=e.health()/e.capacity if e.w.stage==13 and e.stage==7 and e.phase=="fight" else e.w.boss_health()
-        s.fill(PINK,(120,18,round(240*max(0,min(1,health))),3))
+def heading(e):
+    """The level's name, then either a progress bar (0-1) or a short count."""
+    w=e.w
+    if e.stage==13:return "SHIELDS  %d / 3"%(3-e.remaining),None,GOLD
+    if e.stage in (10,11,12):
+        art_module={10:yard_art,11:storm_art,12:mirage_art}[e.stage]
+        tone=mirage_art.TEAL if e.stage==12 and e.section>=6 else art.RED
+        return art_module.NAMES[e.section],e.remaining/e.total,tone
+    if e.stage==9:return "NIGHT OWL",w.boss_health(),PINK
+    if getattr(e,"squadron",False):
+        if getattr(e,"storm",None):return "THUNDERHEAD","GENERATORS %d/5"%e.storm.down(),GOLD
+        if e.wave==2:return "RED COLLAR","%d ACE%s"%(e.remaining,"" if e.remaining==1 else "S"),GOLD
+        return "SKY PATROL","%d PATROL"%(e.remaining-4),GOLD
+    if e.stage==7 and e.life:
+        name={3:"GRAVITY",4:"SHADOWS",5:"MICE",6:"BEAMS",9:"LAST DUEL"}.get(e.life,NAMES[e.life-1]) if w.stage==13 else NAMES[e.life-1]
+        return "%d / 9  %s"%(10-e.remaining if w.stage==13 else e.life,name),None,GOLD
+    return dreams.STAGES[w.stage][1],w.boss_health(),PINK
+
+
+def top_display(app,e):
+    """The same corner panels as ordinary flying, with the level's progress between them."""
+    app.pilot_panels()
+    s=app.screen
+    title,progress,tone=heading(e)
+    img=app.fonts[16].render(title,True,GOLD)
+    if img.get_width()>172:img=pg.transform.smoothscale(img,(172,img.get_height()))
+    s.blit(img,img.get_rect(center=(240,11)))
+    if isinstance(progress,str):
+        app.text(progress,16,WHITE,(240,24))
+    elif progress is not None:
+        pg.draw.rect(s,INK,(180,19,120,8))
+        s.fill(tone,(182,21,round(116*max(0,min(1,progress))),4))
+    if e.stage==7 and e.life:
+        for j in range(9):
+            D.circle(s,GOLD if j<e.remaining else STEEL,(200+10*j,23),3)
+        if e.w.stage==13 and e.phase=="fight":
+            s.fill(STEEL,(188,29,104,3))
+            s.fill(GOLD,(188,29,round(104*e.health()/e.capacity),3))
 
 
 def draw(app):
@@ -572,8 +580,8 @@ def draw(app):
             flight_art.airflow(s,[p])
             c.hud_tilt=p.horizon
             overlay(app,s,c,p,e,i,0)
-            split_header(app,s,p,e,i)
         app.vertical_views(paint)
+        top_display(app,e)
         # One shared radio transmission leaves both radars visible.
         radio=None
         if e.stage==9 and app.radio.now:
@@ -595,3 +603,4 @@ def draw(app):
         flight_art.airflow(s,[p])
         c.hud_tilt=p.horizon
         overlay(app,s,c,p,e,e.w.players.index(p),top)
+    top_display(app,e)

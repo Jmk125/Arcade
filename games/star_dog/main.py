@@ -12,6 +12,7 @@ import portraits
 import view
 import fireball
 import finale
+import flight_debug, biscuit_art
 import edge_art
 import entrance
 import flight_art
@@ -20,6 +21,7 @@ import laser_art
 import dreams
 import dream_art
 import dream_mesh, caldera, caldera_art, crumb, crumb_art, undertow_art
+import temple, temple_art
 import twilight, ravine_art, tundra, tundra_art
 import court_art
 import all_range
@@ -211,6 +213,8 @@ class App:
         self.audio = Audio()
         self.controls = Controls()
         self.partner = Controls()
+        self.debug=flight_debug.Selector()
+        self.code_prefix=()
         self.jump=0
         self.stage = 0
         self.pilots = ["lucy"]
@@ -244,6 +248,7 @@ class App:
 
     # ---- moving between screens --------------------------------------------
     def save(self):
+        if self.debug.campaign is not None:return
         try:
             with open(SAVE, "w") as f:
                 json.dump(self.save_data, f)
@@ -251,6 +256,7 @@ class App:
             pass
 
     def go(self, mode):
+        self.code_prefix=()
         self.mode, self.i = mode, 0
         if mode in ("title", "route"):
             self.audio.start_music()
@@ -420,6 +426,8 @@ class App:
                 self.finish()
             else:
                 self.audio.play(name)
+                if self.stage==4 and temple.ENTRY<self.world.z<self.world.mission.end:
+                    self.audio.echo(name)
 
     def finish(self):
         self.record = self.world.score > self.save_data["best"]
@@ -448,7 +456,14 @@ class App:
             if self.mode=="pause":
                 for key in ACTIONS:
                     c.pressed[key] |= self.partner.pressed[key]
-        if self.mode == "title":
+        if self.mode=="debug":
+            self.debug.update(self,c.pressed)
+        elif self.mode == "title":
+            self.code_prefix=flight_debug.code(self.code_prefix,c.pressed)
+            if self.code_prefix==flight_debug.CODE:
+                self.audio.play("ring")
+                self.debug.open(self)
+                return True
             pick = self.menu(self.TITLE)
             if pick=="LOCAL CO-OP":
                 self.choices,self.ready=[0,1],[False,False]
@@ -517,7 +532,7 @@ class App:
                 return True
             self.play(dt)
         elif self.mode == "pause":
-            pick = self.menu(self.PAUSE)
+            pick = self.menu(self.pause_options())
             if c.pressed["start"]:
                 pick = "RESUME"
             if pick == "STICK":
@@ -528,9 +543,12 @@ class App:
                 self.audio.pause_music(False)
                 if pick == "RESUME":
                     self.go("play")
+                elif pick=="PHASE SELECT":
+                    self.debug.open(self)
                 elif pick == "RETRY":
                     self.audio.stop_music()
-                    self.launch()
+                    if self.debug.campaign is not None:self.debug.launch(self)
+                    else:self.launch()
                 elif pick == "MAIN MENU":
                     self.main_menu()
                 else:
@@ -539,7 +557,11 @@ class App:
             self.world.step(dt)
             self.follow(dt)
             pick = self.menu(self.end_options())
-            if pick=="SYSTEM MAP":
+            if pick=="PHASE SELECT":
+                self.debug.open(self)
+            elif pick=="RETRY":
+                self.debug.launch(self)
+            elif pick=="SYSTEM MAP":
                 self.go("route")
                 self.i=somnia.next_planet(self) if self.world.state=="won" else self.stage
             elif pick in ("CONTINUE","START OVER"):
@@ -552,7 +574,12 @@ class App:
                 self.main_menu()
         return True
 
+    def pause_options(self):
+        if self.debug.campaign is not None:return self.PAUSE[:4]+["PHASE SELECT",self.PAUSE[-1]]
+        return self.PAUSE
+
     def end_options(self):
+        if self.debug.campaign is not None:return ["PHASE SELECT","RETRY"]
         if self.stage in MISSIONS and self.checkpoint_key() in self.save_data:
             return ["CONTINUE","SYSTEM MAP","START OVER"]
         return ["SYSTEM MAP"]+self.OVER
@@ -585,6 +612,12 @@ class App:
         if w.state=="fly":
             self.audio.flight_music(w)
         self.react(events)
+        storm = entrance.storm_ahead(w)
+        if storm:
+            storm.shown = True
+            self.radio.clear()
+            self.reveal = 0.
+            self.warning = 0.
         if not self.revealed and entrance.ready(w):
             self.revealed=True
             self.reveal=0.
@@ -600,8 +633,10 @@ class App:
         self.follow(dt)
         if w.rift and w.rift.phase=="escape":
             if w.end_wait>=4.3 or (w.end_wait>1 and c.pressed["start"]):
-                self.go("route")
-                self.i=somnia.next_planet(self)
+                if self.debug.campaign is not None:self.debug.open(self)
+                else:
+                    self.go("route")
+                    self.i=somnia.next_planet(self)
         elif self.stage==6 and w.state=="won":
             if w.end_wait>10 or (w.end_wait>1 and c.pressed["start"]):
                 self.go("over")
@@ -674,6 +709,8 @@ class App:
         if len(w.players)!=2 or not all(p.lives for p in w.players):return False
         if self.stage==6:return True
         if w.encounter:return False
+        if self.stage==5:return True
+        if self.stage==4:return 3900<w.z<w.mission.end+150
         if self.stage==1:return tundra.START-250<w.z<tundra.END+220
         if self.stage==2:return crumb.START-420<w.z<crumb.END or w.rift.phase=="drift"
         if self.stage==3:return caldera.START-420<w.z<caldera.END
@@ -694,6 +731,7 @@ class App:
     def world_view(self,pilot=None):
         w, cam, surf = self.world, self.cam, self.screen
         view.begin_scene(cam)
+        cam.whiteout=tundra.cold(w.z) if self.stage==1 else 0
         if self.stage==13:
             edge_art.route(self)
         elif self.stage==12:
@@ -711,6 +749,8 @@ class App:
             tundra_art.scene(surf,cam,w)
         elif self.stage==3 and caldera.START-1600<=w.z<caldera.END+55:
             caldera_art.scene(surf,cam,w)
+        elif self.stage==5 and 4020<w.z<25900 and not w.encounter:
+            surf.fill(INK)
         elif self.stage==2 and w.rift.in_undertow:
             pass  # The Undertow supplies its own sky and debris.
         elif self.stage:
@@ -721,8 +761,15 @@ class App:
         if self.stage==2:
             crumb_art.draw_field(surf,cam,w)
             undertow_art.scene(self)
-        sortie_art.broadside(self)
-        for t in w.things + w.foe_shots:                  # shadows first, to judge height
+        observer=pilot or next((p for p in w.players if p.lives),w)
+        if self.stage==4 and not w.encounter:
+            temple_art.scene(self,observer)
+        if self.stage==5:biscuit_art.scene(self,observer)
+        elif self.stage!=4 or w.z<3700:sortie_art.broadside(self)
+        def visible(obj):
+            return not hasattr(obj,"passage") or obj.passage==getattr(observer,'passage',None)
+        for t in w.things + w.foe_shots:
+            if not visible(t):continue
             p = cam.project(t.x, 0, t.z)
             if self.stage not in (2,5,10) and p and getattr(t, "kind", "shot") not in ("tree", "arch", "turret","target","tracer") and t.z - cam.z < 300:
                 size = max(2, int(p[2] * (5 if hasattr(t, "kind") else 2)))
@@ -741,8 +788,10 @@ class App:
             for gate in w.encounter.gates:
                 draw.append((gate[0],lambda g=gate:twilight.course(surf,cam,w.encounter,g)))
         for t in w.things:
-            draw.append((t.z, lambda t=t: self.draw_thing(t)))
+            if self.stage==5 and (hasattr(t,'device') or t.kind in ('biscuit','ultimate')):continue
+            if visible(t) and not hasattr(t,"relic"):draw.append((t.z, lambda t=t: self.draw_thing(t)))
         for s in w.foe_shots:
+            if not visible(s):continue
             if getattr(s,"kind",None)=="thrown":
                 view.draw_model(surf,cam,dream_mesh.rock(5),s.x,s.y,s.z,roll=w.time*4,scale=9)
                 continue
@@ -756,11 +805,13 @@ class App:
             draw.append((s.z, lambda s=s: view.draw_model(surf, cam, self.models["acorn"], s.x, s.y, s.z,
                                                           yaw=self.t * 7, roll=self.t * 9)))
         for s in w.shots:
+            if not visible(getattr(s,'owner',None)):continue
             view.effect(cam,s.z-cam.z,lambda s=s:self.draw_laser(s))
         for b in w.blasts:
+            if self.stage==4 and len(b)>6 and b[6]!=getattr(observer,'passage',None):continue
             fireball.draw(surf,cam,b)
         for p in w.players:
-            if p.bomb:
+            if p.bomb and visible(p.bomb):
                 laser_art.bomb(surf,cam,p.bomb)
         def wingman(who,x,y,z):
             view.draw_model(surf,cam,self.ships[who],x,y,z)
@@ -775,6 +826,8 @@ class App:
                     who, side, 22 + drop + math.sin(self.t * 2 + side), z)))
         if w.state != "over":
             for p in w.players:
+                if self.stage==5 and pilot and p.lane!=pilot.lane and 4630<w.z<6090:continue
+                if self.stage==4 and pilot and p is not pilot and w.mission.separate():continue
                 if p.lives and (pilot is None or p is pilot or abs(p.x-pilot.x)>14 or abs(p.y-pilot.y)>9):
                     draw.append((w.z,lambda p=p:self.draw_player(p)))
         for _, paint in sorted(draw, key=lambda d: -d[0]):
@@ -787,8 +840,11 @@ class App:
             storm_art.rain(surf,w.time)
         live=[pilot] if pilot else [p for p in w.players if p.lives]
         self.rail_tilt=sum(p.horizon for p in live)/max(1,len(live))
+        if self.stage==4 and live:self.rail_tilt=max(-5,min(5,self.rail_tilt+5*temple.bank(live[0])))
         view.tilt_scene(surf,self.rail_tilt)
         flight_art.airflow(surf,live)
+        if self.stage==4:temple_art.status(self,observer)
+        if self.stage==1 and live:tundra_art.glass(surf,live[0],pilot is not None)
 
     def draw_thing(self, t):
         surf, cam = self.screen, self.cam
@@ -911,11 +967,11 @@ class App:
                 pygame.draw.rect(surf,(90,255,150) if i==0 else YELLOW,rect,1)
                 if assisted:
                     pygame.draw.circle(surf,RED,(x,y),1)
-    def hud(self,split=False):
+    def pilot_panels(self):
+        """Each pilot's corner panel and the score."""
         w, surf = self.world, self.screen
         for i,p in enumerate(w.players):
             col=(CYAN,YELLOW)[i]
-            if not split:self.sights(i,p)
             x=6 if not i else W-151
             self.panel((x,4,145,45),219)
             self.text("P%d  %s"%(i+1,crew.CREW[p.who]["name"]),16,col,(x+6,14),"midleft")
@@ -932,6 +988,12 @@ class App:
             if p.timer>0 and p.lives:
                 self.text(p.toast,18,YELLOW,(x+72,60))
         self.text(f"{w.score:06d}",22,WHITE,(240,42) if len(w.players)>1 else (430,18))
+
+    def hud(self,split=False):
+        w, surf = self.world, self.screen
+        if not split:
+            for i,p in enumerate(w.players):self.sights(i,p)
+        self.pilot_panels()
         if w.boss and not w.boss.dead:
             self.text(dreams.STAGES[self.stage][1], 18, WHITE, (W // 2, 12))
             if self.stage==7:
@@ -944,8 +1006,8 @@ class App:
             if self.stage==6:ravine_art.hud(self)
             if self.stage==13:edge_art.hint(self)
             if self.stage==12:mirage_art.route_hud(self)
-            if self.stage!=13 and not (w.rift and w.rift.phase=="fight"):
-                self.text(MISSIONS[self.stage].NAMES[w.mission.section] if self.stage in (10,12) else dreams.STAGES[self.stage][0],16,WHITE,(240,26))
+            if self.stage!=13 and not (w.rift and w.rift.phase=="fight") and not (w.stage==1 and tundra.START<=w.z<tundra.END):
+                self.text(w.mission.name() if self.stage in (4,5) else MISSIONS[self.stage].NAMES[w.mission.section] if self.stage in (10,12) else dreams.STAGES[self.stage][0],16,WHITE,(240,26))
             if self.stage==10:
                 yard_art.route_hud(self)
             if self.stage==11:
@@ -953,10 +1015,11 @@ class App:
                     self.text("FLY UNDER THE BRIDGE",18,YELLOW,(240,60))
                 elif any(0<z-w.z<360 for z,x in w.mission.spouts):
                     self.text("WATERSPOUT",18,YELLOW,(240,60))
-            if not (w.rift and w.rift.in_undertow):
+            if not (w.rift and w.rift.in_undertow) and not (w.stage==1 and tundra.START<=w.z<tundra.END):
                 pygame.draw.rect(surf, (60, 60, 90), (W // 2 - 60, 12, 120, 4))
                 pygame.draw.rect(surf, YELLOW, (W // 2 - 60, 12, int(120 * min(1.0, w.z / w.boss_at)), 4))
 
+        if self.stage==5:biscuit_art.hud(self)
         if self.stage==1:tundra_art.hud(self,split)
         if self.stage==2:undertow_art.hud(self)
         e=w.encounter
@@ -965,6 +1028,10 @@ class App:
         elif e and w.state=="fly" and self.warning<=0 and not w.retreat:
             hint={"show":"WATCH THE BALL","shuffle":"FOLLOW THE COVER","choose":"BREAK THE COVER",
                   "orb":"SHOOT THE BALL","core":"CORE EXPOSED"}.get(e.phase,"")
+            if e.stage==4:
+                if e.phase=="show" and e.round==2:hint="ONLY THE REAL BALL PULSES GOLD"
+                if e.phase=="shuffle" and e.jump:hint="FOLLOW THE GOLD TRAIL"
+                if e.phase=="tennis":hint="CATCH THE TENNIS BALL"
             if e.stage==2:
                 hint="SUCTION   /   LAUNCH BOMB" if e.pull else "ARMORED   /   SHOOT JUNK FOR BOMBS"
             if e.stage==3:
@@ -983,7 +1050,7 @@ class App:
         if not self.radio.now:
             return
         who, text = self.radio.now
-        if self.world.encounter or (self.stage==1 and tundra.START-300<self.world.z<tundra.END+450) or (self.stage==2 and (crumb.START-420<self.world.z<crumb.END+250 or self.world.rift.phase=="drift")):
+        if self.world.encounter or (self.stage==2 and (crumb.START-420<self.world.z<crumb.END+250 or self.world.rift.phase=="drift")):
             self.panel((14,246,452,23),218)
             self.text(crew.CREW[who]["name"],16,CYAN,(23,257),"midleft")
             self.text(text,16,WHITE,(86,257),"midleft")
@@ -999,7 +1066,7 @@ class App:
         else:
             import cloud_art
             name,tone=cloud_art.NAMES[who],cloud_art.RED
-            face=cloud_art.badge(who,talking).subsurface((5,2,52,52))
+            face=cloud_art.badge(who,talking)
         size,width=(30,374) if compact else (52,310)
         self.panel((x,y,width,size+8),225)
         for n in range(26):
@@ -1044,7 +1111,9 @@ class App:
 
     def draw(self):
         surf = self.screen
-        if self.mode == "title":
+        if self.mode=="debug":
+            self.debug.draw(self)
+        elif self.mode == "title":
             self.draw_title()
         elif self.mode=="credits":
             edge_art.credits(self)
@@ -1170,7 +1239,7 @@ class App:
             if self.mode == "pause":
                 self.panel((0, 0, W, H), 140)
                 self.text("PAUSED", 40, YELLOW, (W // 2, 70))
-                self.options(self.PAUSE, 112)
+                self.options(self.pause_options(), 112)
             elif self.mode == "over":
                 self.draw_over()
         pygame.display.flip()

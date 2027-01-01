@@ -165,9 +165,6 @@ def arena(s,c,p,e,add,line):
 
 
 def hud(s,c,p,e,label,blip):
-    label("NIGHT OWL",210,10,GOLD)
-    s.fill((79,50,99),(265,6,129,7))
-    s.fill(PINK,(265,6,int(129*e.w.boss_health()),7))
     if e.w.retreat:return
     if not e.remaining:
         label("NEON HEIGHTS SECURE",240,40,GOLD,22)

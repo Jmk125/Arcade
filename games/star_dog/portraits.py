@@ -133,13 +133,13 @@ def _ollie_face(s,talk):
         oval((9,9,19),x,64,3,2)
 
 
-def flight_frame(who,s,talk):
+def flight_frame(who,s,talk,accent=None):
     """Pilot-specific headsets and live transmitter lamps at native resolution."""
     d=pygame.draw
     ink=(10,15,37)
     steel=(63,81,118)
     white=(255,252,224)
-    accent={"lucy":(255,86,146),"baxter":(255,187,59),
+    accent=accent or {"lucy":(255,86,146),"baxter":(255,187,59),
             "penguin":(61,244,204),"ollie":(196,136,255),"bogey":(92,228,255),"whiskers":(255,176,64)}[who]
     for side in (-1,1):
         def plate(col,pts):
@@ -184,7 +184,7 @@ def whiskers(talk):
     s.blit(frame,(0,0),(192,87,96,96))
     return s
 
-def tabby(talk):
+def tabby(talk,bare=False):
     """Whiskers after the armour splits. Native 96px radio frame."""
     s=pygame.Surface((96,96))
     d=pygame.draw
@@ -197,6 +197,7 @@ def tabby(talk):
     for y in range(0,96,5):s.fill((57,37,92),(0,y,96,2))
     blob(s,ink,13,74,70,44)
     blob(s,(94,60,146),19,76,58,40)
+    if bare:s=pygame.Surface((96,96),pygame.SRCALPHA)
     for k in (-1,1):
         def poly(col,points):
             d.polygon(s,col,[(48+k*x,y) for x,y in points])
@@ -229,7 +230,7 @@ def tabby(talk):
             d.line(s,cream,(48+k*14,62+j*3),(48+k*37,62+j*8),2)
     d.polygon(s,ink,[(41,56),(55,56),(48,64)])
     d.line(s,(249,127,117),(44,58),(51,58),3)
-    return flight_frame("whiskers",s,talk)
+    return s if bare else flight_frame("whiskers",s,talk)
 
 
 def bogey(talk):

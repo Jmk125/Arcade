@@ -1,6 +1,6 @@
 """Faceted glacier walls, moving powder fronts and wing icing."""
 from functools import lru_cache
-import math
+import math,random
 import pygame as pg
 import dream_art, dream_mesh, tundra, view
 from view import box, gem, flat, mix, draw_model as draw
@@ -61,6 +61,17 @@ def bridge(high):
     return m
 
 
+@lru_cache(64)
+def berg(r,h):
+    m=dream_mesh.lathe(0,0,0,[(-3,r),(h*.5,r*.88),(h*.82,r*.72),(h,r*.25)],DEEP,7,True)
+    m+=dream_mesh.lathe(0,0,0,[(h*.74,r*.79),(h*.9,r*.62),(h*1.02,r*.25)],SNOW,7,True)
+    for j in range(-2,3):
+        x=j*r*.33
+        m+=gem(x,h*.42,-r*(.78-abs(j)*.11),r*.22,h*(.44+.07*math.sin(j+r)),r*.26,
+               BLUE if j%2 else ICE)
+    return m
+
+
 def scene(s,c,w):
     if w.z<tundra.START+60 or w.z>tundra.END-400:
         dream_art.landscape(s,c,1,w.time)
@@ -68,6 +79,8 @@ def scene(s,c,w):
     for i in range(int(c.z//STEP)-1,int((c.z+view.FAR)//STEP)+1):
         if tundra.START-360<=i*STEP<tundra.END+360:
             draw(s,c,valley(i),0,0,i*STEP)
+    for z,x,r,h in tundra.BERGS:
+        if 5<z-c.z<view.FAR:draw(s,c,berg(r,h),x,0,z)
     for z,kind,x,y in tundra.COURSE:
         if not 7<z-c.z<view.FAR:continue
         if kind=="spires":
@@ -97,7 +110,11 @@ def frost(level):
             x,y,z=((7.3,2,-4.5),(6.6,.65,-4),(5,-.4,-3.5),(3.6,.5,-3),
                    (2.3,.7,-3),(1.4,1,-1.4),(.9,1.5,0),(1,.7,1.7),
                    (3,.3,-1),(5.7,-.45,-3.4))[i]
-            mesh+=gem(side*x,y,z,.94,1.26,.94,ICE if i%3==1 else SNOW)
+            mesh+=gem(side*x,y,z,1.24,1.5,1.42,ICE if i%3==1 else SNOW)
+            mesh+=gem(side*x,y-.92,z-.5,.43,1.25+i%3*.37,.59,ICE)
+            mesh+=gem(side*x,y+.3,z-1.07,.58,.73,.71,WHITE)
+        if level>=5:
+            mesh+=gem(side*2.4,.52,-4.15,1.44,1.23,.87,SNOW)
     return mesh
 
 
@@ -118,27 +135,95 @@ def ice(s,c,p):
 @lru_cache(20)
 def haze(alpha):
     s=pg.Surface((480,270))
-    s.fill((188,224,255))
+    s.fill((224,242,255))
     s.set_alpha(alpha)
     return s
+
+
+@lru_cache(2)
+def whiteout(width):
+    layer=pg.Surface((width,270),pg.SRCALPHA)
+    for j in range(90):
+        f=1.62-j*.014
+        rect=pg.Rect(0,0,round(width*f),round(270*f))
+        rect.center=(width//2,135)
+        pg.draw.ellipse(layer,(235,249,255,round(210*(1-j/89)**.94)),rect)
+    return layer
+
+
+@lru_cache(2)
+def crystals(width):
+    # Feathered frozen rim with deterministic branches, stable as it thickens.
+    rng=random.Random(916)
+    layer=pg.Surface((width,270),pg.SRCALPHA)
+    for j in range(130):
+        x,y=rng.uniform(0,width),rng.uniform(0,270)
+        edge=j%4
+        if edge<2:x=edge*width
+        else:y=(edge-2)*270
+        angle=(0,math.pi,math.pi/2,-math.pi/2)[edge]+rng.uniform(-.82,.82)
+        length=rng.uniform(16,74)*(.7 if width==240 else 1)
+        dx,dy=math.cos(angle)*length,math.sin(angle)*length
+        pg.draw.polygon(layer,(192,233,255,116),[(x-dy*.22,y+dx*.22),(x+dx,y+dy),(x+dy*.22,y-dx*.22)])
+        pg.draw.line(layer,(249,255,255,220),(x,y),(x+dx,y+dy))
+        for k in range(1,7):
+            u,v=x+dx*k/8,y+dy*k/8
+            for sign in (-1,1):
+                a=angle+.79*sign
+                d=length*(8-k)*.039
+                pg.draw.line(layer,(239,255,255,199),(u,v),(u+d*math.cos(a),v+d*math.sin(a)))
+    return layer
+
+
+def glass(s,p,split):
+    strength=tundra.cold(p.z)
+    if not strength:return
+    width=240 if split else 480
+    screen=s.subsurface(((480-width)//2,0,width,270))
+    ice=p.ice
+    storm=.93+.07*math.sin(p.z*.005)**2
+    layer=whiteout(width)
+    layer.set_alpha(round(255*strength*storm))
+    screen.blit(layer,(0,0))
+    if ice>.05:
+        # Refract the view at low resolution, leaving gauges and sights crisp.
+        blur=pg.transform.smoothscale(screen,(width//6,45))
+        blur=pg.transform.smoothscale(blur,(width,270))
+        blur.set_alpha(round(115*ice**2))
+        screen.blit(blur,(0,0))
+        rim=crystals(width)
+        rim.set_alpha(round(255*ice))
+        screen.blit(rim,(0,0))
+        layer.set_alpha(round(240*ice**1.4))
+        screen.blit(layer,(0,0))
+
+
+@lru_cache(1)
+def flakes():
+    rng=random.Random(812)
+    return [(rng.randrange(540),rng.randrange(298),rng.uniform(-6,6),1+j%7)
+            for j in range(775)]
 
 
 def snow(s,w):
     strength=tundra.cold(w.z)
     if not strength:return
     wind=tundra.wind(w.z)
-    s.blit(haze(5*round(strength*(6+abs(wind)/4))),(0,0))
-    for j in range(int(strength*172)):
-        k=1+j%5
-        u=(j*137+w.time*23*k+55*k*math.sin(w.z*.008-math.pi/2))%510-15
-        v=(j*73+w.time*(58+19*k))%275
-        pg.draw.line(s,SNOW,(u,v),(u+wind*k*.11,v+1+k))
+    gust=math.sin(w.z*.006+w.time*.38)**2
+    s.blit(haze(8*round(strength*(12+4*gust+abs(wind)*.12))),(0,0))
+    # Fine powder in the distance and heavier streaks crossing the cockpit.
+    drift=-math.cos(w.z*.008)
+    for x,y,flutter,k in flakes()[:int(strength*(620+155*gust))]:
+        u=(x+53*k*drift+w.time*flutter)%540-30
+        v=(y+w.time*(44+20*k))%298-14
+        pg.draw.line(s,WHITE if k>=5 else SNOW,(u,v),(u+wind*k*.14,v+1+k),2 if k==7 else 1)
 
 
 def hud(app,split):
     w,s=app.world,app.screen
     if not tundra.START<=w.z<tundra.END:return
     wind=tundra.wind(w.z)
+    app.panel((176,2,128,32),201)
     app.text("DEEP TUNDRA",16,WHITE,(240,10))
     app.text("WIND "+((">" if wind>0 else "<")*min(3,1+int(abs(wind)/8)) if abs(wind)>3 else "-"),
              16,GOLD,(240,27))

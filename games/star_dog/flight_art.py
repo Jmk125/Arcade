@@ -25,8 +25,8 @@ def pilot(dark, talk, custom=None):
         beard,cream,tan = (180,120,80),(237,184,124),(124,77,63)
         suit,accent = (36,64,107),GOLD
     else:
-        shade,mid,base,light,shine = [(124,71,50),(199,139,84),(237,186,114),(255,224,163),(255,248,208)]
-        beard,cream,tan = (249,216,164),(255,249,215),(207,151,101)
+        shade,mid,base,light,shine = [(184,148,104),(218,188,144),(238,230,212),(249,244,232),(255,254,247)]
+        beard,cream,tan = (244,237,220),(255,253,244),(206,188,160)
         suit,accent = (173,37,61),ICE
     if custom:
         suit,accent=(94,53,149),(208,148,255)

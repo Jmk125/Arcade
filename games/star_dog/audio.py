@@ -68,6 +68,7 @@ def battle_track(stage):
 
 
 def score_for(world):
+    if world.stage==4 and world.mission.escape and not world.encounter:return 'fracture'
     if world.stage==13:
         from edge import TRACKS
         return "awaken" if world.mission.section==9 and world.encounter.life==9 else TRACKS[world.mission.section]
@@ -126,6 +127,16 @@ class Audio:
         if self.ok and name in self.sounds:
             self.sounds[name].play()
 
+    def echo(self,name):
+        if self.ok and name in ("laser","twin","super","nova","boom","rupture"):
+            cache=self.__dict__.setdefault("echoes",{})
+            if name not in cache:
+                src=self.sounds[name].get_raw()
+                pad=bytes(int(pygame.mixer.get_init()[0]*.17)*2*pygame.mixer.get_init()[2])
+                cache[name]=pygame.mixer.Sound(buffer=pad+src)
+                cache[name].set_volume(.24)
+            cache[name].play()
+
     @lru_cache(maxsize=3)
     def load_track(self, name):
         try:
@@ -141,6 +152,9 @@ class Audio:
             self.load_track(FLIGHT[world.stage])
             self.load_track(battle_track(world.stage))
             if world.stage==2:self.load_track("undertow")
+        if world.stage==4 and world.mission.silence:
+            self.stop_music()
+            return
         self.start_music(score_for(world))
 
     def start_music(self, name="somnia"):

@@ -24,12 +24,12 @@ CALLS={
         ("Time to flush you out!",),
         ("Every valve wide open!",)],
     "SHUFFLER":[
-        ("Keep your eye on the ball.", "It's the only thing I ever do."),
-        ("Was it here? Or over there?",),
-        ("No sniffing! Eyes only!",)],
+        ("You shattered my temple!", "Now keep your eye on the ball!"),
+        ("Five cups. Try looking up!",),
+        ("One ball? I see five!",)],
     "TREAT TRAP":[
         ("One biscuit per good dog.", "Better open the whole box."),
-        ("Those sliders are paw-proof!",),
+        ("Maintenance! Bring me a new lid!",),
         ("Please stop eating the evidence.",)],
     "DREAM SHIFTER":[
         ("Bet those paws can't catch me.", "Watch my feet."),

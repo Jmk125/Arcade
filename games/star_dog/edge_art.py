@@ -1,5 +1,5 @@
 """Campaign finale art, using the same meshes and projection as normal flight."""
-import math,random,fireball
+import math,random,fireball,wake,lucy_dog
 from functools import lru_cache
 import pygame as pg
 import view, yard_art, court_art as court, cloud_art, twilight, dream_mesh
@@ -460,13 +460,18 @@ def cinema(app):
 def advance(app,dt,skip):
     old=app.ending_time
     t=app.ending_time=old+dt
-    for cue,sound in ((.5,"snore"),(2.1,"snore"),(7.8,"clink"),(9,"bark")):
+    for cue,sound in wake.CUES:
         if old<cue<=t:app.audio.play(sound)
-    if old<10<=t:app.audio.start_music("somnia")
-    if t>48 or (skip and t>1):app.go("over")
+    if old<wake.END<=t:app.audio.start_music("somnia")
+    if t>wake.END+38 or (skip and t>1):app.go("over")
 
 
-def room(s,t):
+def snooze(s,x,y,size):
+    k=size//2
+    D.lines(s,(255,242,213),False,[(x,y),(x+k,y),(x,y+k),(x+k,y+k)],2)
+
+
+def room(s,t,hide_lucy=False):
     s.fill((55,34,70))
     for y in range(143,270,12):
         s.fill((124,68,68),(0,y,480,11))
@@ -480,42 +485,36 @@ def room(s,t):
     for x in (283,419):s.fill((58,32,52),(x,168,12,47))
     D.rect(s,(98,48,45),(264,159,185,15),border_radius=6)
     D.line(s,(240,151,81),(267,159),(446,159),3)
-    c=view.Camera()
-    c.y,c.z=0,-100
-    draw(s,c,twilight.dog(),-32,7+.5*math.sin(t*4),0,yaw=-.17)
-    for j in range(3):
-        kick=math.sin(t*18+j)*max(0,1-t/4)
-        draw(s,c,view.gem(0,0,0,2,6,3,twilight.CREAM),-44+j*7,-1+kick,-6,roll=kick*.6)
-    if t>4:
-        D.circle(s,INK,(180,106),4)
-        D.circle(s,WHITE,(181,105),1)
+    if not hide_lucy:
+        c=view.Camera()
+        c.y,c.z=0,-100
+        # A dream kick before her eyes open, then easy breathing.
+        jolt=.7*math.sin(t*18)*max(0,1-t/1.5)
+        lucy_dog.draw(s,c,-32,7+.35*math.sin(t*2.6)+jolt,"asleep" if t<2 else "awake")
+        if t<2:
+            for i,size in enumerate((16,20,26)):
+                if (t*2.2)%4>i:snooze(s,205+i*13,66-i*15,size)
     # Plush co-pilot on the cushion.
-    D.ellipse(s,INK,(33,86,40,52))
-    D.ellipse(s,WHITE,(38,94,29,36))
-    for x in (46,58):D.circle(s,INK,(x,104),2)
-    D.polygon(s,GOLD,[(45,109),(59,109),(52,115)])
-    draw(s,c,court.cat("wink" if t>7 else "normal",False),47,-1,0,scale=.54,yaw=.47)
-    f=min(1,max(0,(t-6.4)*1.3))
-    draw(s,c,court.paw(),39-12*f,-5,-7,scale=.4)
-    roll=max(0,t-6.75)
-    x=round(331-min(125,roll*89))
-    y=145+round(min(77,255*max(0,roll-.62)**2))
-    D.circle(s,(191,236,64),(x,y),13)
-    D.arc(s,WHITE,(x-10,y-12,13,24),-1.5,1.5,2)
+    D.ellipse(s,INK,(23,86,40,52))
+    D.ellipse(s,WHITE,(28,94,29,36))
+    for x in (36,48):D.circle(s,INK,(x,104),2)
+    D.polygon(s,GOLD,[(35,109),(49,109),(42,115)])
+    D.circle(s,(191,236,64),(331,145),13)
+    D.arc(s,WHITE,(321,133,13,24),-1.5,1.5,2)
     if t<.6:s.fill((int(255*(1-t/.6)),)*3,special_flags=pg.BLEND_RGB_ADD)
 
 
 def credits(app):
     s,t=app.screen,app.ending_time
     secret=all(app.world.wingmen.values())
-    if t<9:
-        room(s,t)
+    if t<wake.END:
+        wake.draw(app,t,void,room)
         return
+    t=t-wake.END+10
     s.fill((0,0,0))
-    if t<10:return
     if t<15:
         app.text("STAR DOG",64,GOLD,(240,105))
-        app.text("Every good dog deserves a good dream.",22,WHITE,(240,158))
+        app.text("For Lucy, who always comes to save us.",22,WHITE,(240,158))
         return
     if t<39:
         j=int((t-15)*14/24)

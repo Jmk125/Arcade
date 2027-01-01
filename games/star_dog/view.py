@@ -372,6 +372,12 @@ def draw_model(surf, cam, model, x, y, z, yaw=0.0, roll=0.0, pitch=0.0, tint=Non
     cy, sy = math.cos(yaw), math.sin(yaw)
     cp, sp = math.cos(pitch), math.sin(pitch)
     haze = max(0.0,(d-250)/(ARENA_FAR-250)) if local else max(0.0,(d-170)/(FAR-170))
+    fog=HAZE
+    storm=getattr(cam,"whiteout",0)
+    if storm:
+        # Distant landmarks vanish in blowing snow before the near flight lane.
+        fog=mix(HAZE,(226,242,253),storm)
+        haze=max(haze,storm*min(.98,max(0,(d-65)/300)))
     polys = cam.faces if shared else []
     focal,half=(cam.focal,cam.h/2) if local else (FOCAL,H/2)
     backing=() if zbuffer.raster else getattr(model,"backing",())
@@ -395,7 +401,7 @@ def draw_model(surf, cam, model, x, y, z, yaw=0.0, roll=0.0, pitch=0.0, tint=Non
         shade = (min(255, int(colour[0] * lit)), min(255, int(colour[1] * lit)), min(255, int(colour[2] * lit)))
         if tint:
             shade = mix(shade, tint, 0.75)
-        colour=mix(shade,HAZE,haze)
+        colour=mix(shade,fog,haze)
         if index<len(backing):
             layer=[]
             submit(layer,points,colour,focal,half,False)

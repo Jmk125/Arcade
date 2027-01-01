@@ -4,23 +4,24 @@ from collections import deque
 
 RIVALS=("lucy","baxter","ollie","penguin")
 from catharsis import RADIUS, Court, pos, aim, along, clamp, wrap, in_sights
+import thunderhead
 
 SPEED=(52,43,82,32,38,49)
 
 
-def advance_ship(ship,speed,dt):
+def advance_ship(ship,speed,dt,radius=RADIUS):
     ship.x+=math.sin(ship.heading)*speed*dt
     ship.z+=math.cos(ship.heading)*speed*dt
     r=math.hypot(ship.x,ship.z)
-    if r>RADIUS:
-        ship.x*=RADIUS/r
-        ship.z*=RADIUS/r
+    if r>radius:
+        ship.x*=radius/r
+        ship.z*=radius/r
 
 
-def wide_turn(ship,slot,clock,turn,speed,rate,patrol=False,pursuing=False):
+def wide_turn(ship,slot,clock,turn,speed,rate,patrol=False,pursuing=False,radius=RADIUS):
     # Leave room for a banked turn, including Rocket's larger turn circle.
     r=math.hypot(ship.x,ship.z)
-    if r>RADIUS-speed/rate-6:
+    if r>radius-speed/rate-6:
         return wrap(math.atan2(-ship.x,-ship.z)-ship.heading)
     if pursuing:return turn
     # Separate the pairs on the first merge, then rotate their destinations.
@@ -30,7 +31,7 @@ def wide_turn(ship,slot,clock,turn,speed,rate,patrol=False,pursuing=False):
     if patrol or (clock>1.6+slot*.48 and phase%19<10+slot*.6):
         angle=slot*math.pi/2+.68+run*1.08
         if patrol:angle+=clock*.18
-        x,z=.88*RADIUS*math.sin(angle),.88*RADIUS*math.cos(angle)
+        x,z=.88*radius*math.sin(angle),.88*radius*math.cos(angle)
         if math.hypot(x-ship.x,z-ship.z)>36:
             return wrap(math.atan2(x-ship.x,z-ship.z)-ship.heading)
     return turn
@@ -44,6 +45,7 @@ STORM=(-130,120)
 
 # Reply to the actual transmission, even when an ace interrupts the rotation.
 REPLIES={
+    "brothers":(0,"Mom wants you back in one piece, Rocket."),
     "patrol":("lucy","You heard him, pack. Let's play!"),
     "storm":("ollie","Forget radar. Follow the trails!"),
     "clone":("baxter","Three targets. One big ego."),
@@ -122,6 +124,11 @@ class Battle(Court):
         self.next_focus=5
         for i in range(self.total-4):
             self.spawn(4,(i-1)*43,35+abs(i-1)*9,64+abs(i-1)*32)
+        # First visit: a generator storm hides the squadron. Later visits keep one jamming cloud.
+        first=w.stage==8 and w.boss_round==1
+        self.cloud=not first
+        self.storm=thunderhead.Storm(self) if first else None
+        if first:self.radius=thunderhead.AREA
 
     @property
     def transmission(self):
@@ -153,6 +160,10 @@ class Battle(Court):
         who,line=self.answer
         self.answer=None
         live=[q.who for q in self.w.players if q.lives]
+        if isinstance(who,int):
+            if any(t.k==who and not t.dead for t in self.parts):
+                self.transmission=(who,line,self.clock+2.8)
+            return
         if who not in live and not any(a.lives and a.who==who for a in self.allies) and not self.w.wingmen.get(who,False):
             if not live:return
             who=live[0]
@@ -163,13 +174,17 @@ class Battle(Court):
         if self.clock<self.silence:return
         alive=[t.k for t in self.parts if not t.dead and t.k<4]
         if not alive:return
-        if self.stage==8 and math.hypot(p.x-STORM[0],p.z-STORM[1])<59:
+        if self.stage==8 and self.cloud and math.hypot(p.x-STORM[0],p.z-STORM[1])<59:
             if self.say(alive[0],"Radar's out. Watch the clouds!","storm"):return
         if self.clock<self.next_chat:return
         lines=(("Break high! I'll take the lead.","Keep them off my tail!","Hold formation. No more games."),
                ("Did you just shoot a cloud?","Left? Right? Better guess fast.","I could do this all day."),
                ("Last one down buys biscuits!","Too slow! Eat my contrails!","Who needs brakes anyway?"),
                ("Do try to keep up, dear.","Such dreadful manners!","You'll scuff my paint."))
+        if self.banter==4 and 0 in alive and 2 in alive:
+            if self.say(2,"Hey, big brother! Watch this!","brothers"):
+                self.next_chat=self.clock+10
+                return
         for _ in range(12):
             i=self.banter%12
             self.banter+=1
@@ -273,7 +288,7 @@ class Battle(Court):
         return t
 
     def guide(self,p):
-        t=super().guide(p)
+        t=self.storm and self.storm.lock(p) or super().guide(p)
         return None if t and blocked(pos(p),pos(t),self.islands) else t
 
     def hit(self,t,power,events):
@@ -314,7 +329,13 @@ class Battle(Court):
             self.last_ace=t.k
             self.w.strike(self.head,1,events)
 
+    def fly(self,p,c,dt,events):
+        super().fly(p,c,dt,events)
+        if self.storm:self.storm.pilot(p,c,events)
+
     def scramble(self,p):
+        if self.storm:self.regroup()
+        self.storm=None
         self.wave=2
         self.clock=0
         self.silence=0
@@ -322,6 +343,16 @@ class Battle(Court):
         self.w.foe_shots.clear()
         self.deploy(p)
         self.formation(p)
+
+    def regroup(self):
+        """The duel is fought back in the middle, at its usual size."""
+        self.__dict__.pop("radius",None)
+        players=self.w.players
+        for i,q in enumerate(players):
+            q.x,q.y,q.z=(i*2-1)*22 if len(players)>1 else 0,32,-158
+            q.heading=math.atan2(-q.x,158)
+            q.pitch=q.roll=q.turn_rate=q.pitch_rate=q.edge=0
+            q.wake.clear()
 
     def formation(self,p):
         for i in range(4):
@@ -367,10 +398,12 @@ class Battle(Court):
 
     def stalk(self,p,dt,events):
         w=self.w
-        if self.remaining==4 and self.wave==1:
+        if self.remaining==4 and self.wave==1 and not self.storm:
             self.scramble(p)
             events.append(("bark",None))
         self.reply()
+        if self.storm:
+            self.storm.step(p,dt,events)
         if self.wave==2 and self.remaining:
             # Escort pairs approach from the edges. Only aces count toward victory.
             if self.stage==8 and ((self.escort_waves==0 and self.clock>=14) or
@@ -382,7 +415,7 @@ class Battle(Court):
                     escort.heading=a+math.pi
             self.chatter(p)
             self.fly_pack(dt)
-        elif self.clock>1:
+        elif self.clock>1 and not self.storm:
             self.say(0,"Patrol, intercept those fighters!","patrol")
         pilots=[q for q in w.players if q.lives]
         for q in pilots:
@@ -422,20 +455,20 @@ class Battle(Court):
                 elif d<48:turn=wrap(angle+2.25)
             else:turn=1.3
             turn=wide_turn(t,k if k<4 else t.spawn_id%4,self.clock,turn,speed,rate,
-                           pursuing=bool(t.pounce or t.on_tail))
+                           pursuing=bool(t.pounce or t.on_tail),radius=getattr(self,'radius',RADIUS))
             t.bank=clamp(turn,-1,1)
             t.heading+=t.bank*dt*rate
             t.roll=t.bank*.65
             if t.evade and self.tier==3:
                 t.roll+=t.break_side*math.tau*2*(1-t.evade/.88)
-            advance_ship(t,speed,dt)
+            advance_ship(t,speed,dt,getattr(self,'radius',RADIUS))
             t.y+=(clamp(q.y+height,16,89)-t.y)*dt
             for x,y,z in self.islands:
                 if math.hypot(x-t.x,z-t.z)<42:
                     t.y+=dt*4*(y+32-t.y)
             if k!=5 and not t.evade and t.cool<=0 and abs(angle)<.65 and d<245 and not blocked(pos(t),pos(q),self.islands):
                 t.cool=(1.25,2,1.65,3,2.5)[k]/(1+.18*(w.boss_round-1))
-                if k==4 and self.wave==2:t.cool=4.5
+                if k==4 and (self.wave==2 or self.storm):t.cool=4.5
                 if t.on_tail and k!=3:
                     if t.burst<2:
                         t.cool=.18

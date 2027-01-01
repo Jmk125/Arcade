@@ -162,13 +162,7 @@ def hull(stage):
 
 @lru_cache(32)
 def part(role,n):
-    if role=="cup":
-        m=lathe(0,0,0,[(-11,12),(8,9),(11,7)],BERRY,10,True)
-        m+=lathe(0,-10,0,[(-2,13),(1,13)],BRASS,10,True)
-        m+=lathe(0,9,0,[(-1,9),(1,9)],GOLD,10,True)
-        for x in (-5,0,5):
-            m+=gem(x,0,-9,1.5,6,1.5,GOLD,4)
-        return m
+    if role=="cup":return stone_cup()
     if role=="slider":
         return lathe(0,0,0,[(-6,2),(-5,4),(-3,5.5),(0,6)],(255,233,116),10)
     if role=="treat":
@@ -282,7 +276,92 @@ def water(s,c,e):
     draw_model(s,c,ring(GOLD if charge else ICE,13,1),x,y,e.w.z+1,roll=h.t*3)
 
 
+@lru_cache(None)
+def tennis():
+    # Bend the white seam around a felt sphere, using shared strip vertices.
+    mesh=[]
+    def vertex(i,j):
+        a=i*math.tau/32
+        b=j*math.pi/24
+        b+=.60*math.cos(2*a)*math.cos(b)
+        return 14*math.sin(a)*math.cos(b),14*math.sin(b),14*math.cos(a)*math.cos(b)
+    for i in range(32):
+        for j in range(-12,12):
+            col=WHITE if j in (-1,0) else (179,235,22)
+            quad=[vertex(i,j),vertex(i+1,j),vertex(i+1,j+1),vertex(i,j+1)]
+            mesh+=flat(quad,col)
+    return mesh
+
+
+@lru_cache(None)
+def court():
+    m=plate(0,-28,9,114,7,25,(152,89,68))
+    for x in (-52,52):
+        m+=lathe(x,0,22,[(-27,5),(17,4),(20,7)],(136,86,69),8,True)
+        m+=gem(x,27,22,5,8,5,ICE)
+    for x in range(-48,49,12):m+=gem(x,-28,6,3,3,3,GOLD,4)
+    return m
+
+
+@lru_cache(None)
+def stone_cup():
+    m=lathe(0,0,0,[(-11,12),(8,9),(11,7)],(133,95,95),12,True)
+    for y,r in ((-10,12),(8,9)):
+        m+=lathe(0,y,0,[(-1.5,r),(0,r+1),(1,r)],GOLD,12,True)
+    for i in range(10):
+        a=i*math.pi/5
+        m+=gem(10*math.sin(a),-1,10*math.cos(a),1.55,6,1.55,(210,160,114),4)
+    m+=gem(0,0,-11,3,4,2,ICE,4)
+    return m
+
+
+@lru_cache(None)
+def spark():
+    return gem(0,0,0,1,1,1,(255,217,56),5)
+
+
+def shuffle_art(s,cam,e):
+    h=e.head
+    if e.phase=="tennis":
+        t=e.secret
+        draw_model(s,cam,tennis(),t.x,t.y,t.z,roll=e.clock*2,yaw=e.clock*3,
+                   scale=min(1,.48+e.clock),tint=WHITE if t.flash>.06 else None)
+        return
+    draw_model(s,cam,court() if e.round else hull(4),h.x,h.y,h.z)
+    pulse=(1+math.cos(e.clock*6))*.5
+    for t in e.parts:
+        if t.dead:continue
+        showing=e.phase=="show"
+        if t.role=="orb" or showing and (t is e.secret or e.round==2):
+            draw_model(s,cam,part("orb",4),t.x,t.y,t.z,yaw=h.t*3,
+                       tint=WHITE if t.flash else None)
+        if t.role=="orb":continue
+        lift=22*min(1,(e.reveal-e.clock)*3) if showing else 0
+        draw_model(s,cam,stone_cup(),t.x,t.y+lift,t.z,
+                   yaw=t.dz*.032,tint=WHITE if t.flash>.05 else None)
+        if e.round==2 and t is e.secret and not e.jump and (showing or e.phase=="choose"):
+            if pulse>.48:
+                for i in range(12):
+                    a=math.pi*i/6+h.t
+                    r=(7 if showing else 12)+4*pulse
+                    draw_model(s,cam,spark(),t.x+r*math.sin(a),t.y+r*math.cos(a),
+                               t.z-15,scale=2*pulse,tint=GOLD)
+    if e.jump:
+        a,b,f=e.jump
+        for j in range(22):
+            u=max(0,f-.043*j)
+            arc=math.sin(u*math.pi)
+            x=a.x+(b.x-a.x)*u
+            y=a.y+(b.y-a.y)*u+12*arc
+            draw_model(s,cam,spark(),x,y,h.z-19-21*arc,
+                       scale=6 if not j else 3-j*.115,tint=WHITE if not j else GOLD)
+
+
 def boss(s,cam,e):
+    if e.stage==4:return shuffle_art(s,cam,e)
+    if e.stage==5:
+        import biscuit_art
+        return biscuit_art.trap(s,cam,e)
     h,n=e.head,e.stage
     # Pivot around the front plane. Only the chassis banks, leaving the
     # shooting points at their exact simulation coordinates.
@@ -304,19 +383,10 @@ def boss(s,cam,e):
         if t.role=="junk":
             if not t.dead:draw_model(s,cam,junk(t.variant),t.x,t.y,t.z,roll=t.t*4,yaw=.5*math.sin(t.t*4))
             continue
-        if n==5:
-            draw_model(s,cam,part("slider",n),t.x,t.y-11*t.slide,t.z,
-                       tint=WHITE if t.flash and not t.slide else None)
-        if t.dead or t.role=="slider" or (t.role=="treat" and t.slide<.25):
-            continue
-        lift=0
-        if t.role=="cup" and e.phase=="show":
-            lift=22*min(1,(e.reveal-e.clock)*3)
-            if t is e.secret:
-                draw_model(s,cam,part("orb",n),t.x,t.y,t.z,yaw=h.t)
+        if t.dead:continue
         roll=h.t*2 if n==3 and t.role=="guard" else 0
         yaw=h.t*2 if t.role=="orb" else 0
-        draw_model(s,cam,part(t.role,n),t.x,t.y+lift,t.z,yaw=yaw,roll=roll,
+        draw_model(s,cam,part(t.role,n),t.x,t.y,t.z,yaw=yaw,roll=roll,
                    tint=WHITE if t.flash>0 else None)
         if t.radius and t.role!="cup":
             for i in range(4):

@@ -12,6 +12,7 @@ def point(t):
 class Bomb:
     def __init__(self,p,arena):
         self.arena=arena
+        self.passage=getattr(p,'passage',None)
         self.age=0
         self.ray=None
         if arena:
@@ -27,7 +28,7 @@ class Bomb:
 
     def targets(self,w):
         candidates=self.arena.parts if self.arena else w.things
-        return [t for t in candidates if not t.dead and not getattr(t,'rift',False) and t.radius>0 and
+        return [t for t in candidates if getattr(t,'passage',self.passage)==self.passage and not t.dead and not getattr(t,'rift',False) and t.radius>0 and
                 (self.arena or t.kind in TARGETS)]
 
     def blocked(self,a,b):
@@ -87,7 +88,7 @@ class Bomb:
         w.blasts.append([*self.xyz,0,3.6,"bomb"])
         events.append(("bomb_blast",None))
         events.append(("bark",None))
-        w.foe_shots=[s for s in w.foe_shots if math.dist(self.xyz,point(s))>REACH]
+        w.foe_shots=[s for s in w.foe_shots if getattr(s,'passage',self.passage)!=self.passage or math.dist(self.xyz,point(s))>REACH]
         for t in self.targets(w):
             if w.state!="fly" or w.retreat:break
             if math.dist(self.xyz,point(t))>REACH or self.blocked(self.xyz,point(t)):continue

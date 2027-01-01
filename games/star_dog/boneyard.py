@@ -23,6 +23,9 @@ def restore(w,data):
         p.level,p.bombs=data["gear"][p.who]
     if "seed" in data:
         w.mission.seed=data["seed"]
+    if w.stage==4:
+        w.mission.broken.update(data.get("broken",()))
+        if "broken" in data:w.mission.tried.update(data.get("tried",()))
     if w.stage==13:
         w.wingmen.update(data["pack"])
         w.mission.elapsed=data["elapsed"]

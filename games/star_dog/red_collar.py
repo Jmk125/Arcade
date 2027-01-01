@@ -103,15 +103,15 @@ def fighter(k):
     if k == 0:
         return dagger(BLACK, CRIMSON)
     if k == 1:
-        return dagger(PLUM, RED)
+        return hornet(PLUM, BLACK, PLUM, RED, BLACK)
     if k == 2:
-        return hornet(ORANGE, BLACK, ORANGE, BLACK, ORANGE)
+        return dagger(BLACK, ORANGE)
     return hornet(PINK, PLUM, WHITE, WHITE, RED)
 
 
 def guard(k):
     """The final stage's dark-and-gold paint, keeping a flash of each ace's colour."""
     mark = (CRIMSON, PINK if k == 3 else (150, 80, 220), ORANGE, PINK)[k]
-    if k < 2:
+    if k in (0, 2):
         return dagger(GUARD, GOLD, mark)
     return hornet(GOLD, GUARD, GOLD, mark, GOLD, mark)

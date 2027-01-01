@@ -54,6 +54,7 @@ def subject(app,t):
         from edge_art import sabre
         return sabre(),4.4,math.pi
     if n==0:return app.models["boss"],2.2,0
+    if n==4:return dream_mesh.tennis(),1.95,t*3
     if n<=5:return dream_mesh.hull(n),1,0
     if n==6:return twilight.animal(2,int(t*16)%20,True,False),2.1,2.6
     if n in (7,8):return cloud_art.fighter(app.world.encounter.last_ace),4.1,math.pi
@@ -151,8 +152,7 @@ def draw(app):
         view.draw_model(s,c,model,dx*.4,dy*.4,0,yaw=yaw+.38-.55*t,
                         pitch=.1*math.sin(4*t),roll=.18*math.sin(t*4)*t,
                         scale=scale,tint=WHITE if -.12<age else None)
-        if n==4:
-            view.draw_model(s,c,dream_mesh.part("orb",4),0,0,-10,scale=1.7,yaw=t*5)
+
     cascade(s,t,240+dx,131+dy,n in (6,7,10,12,13))
     if age>.54:
         c.y=0
