@@ -62,6 +62,9 @@ class PadTests(unittest.TestCase):
         run = padsetup.Setup({0: self.stick}, self.now, 0)
         for axis, value in ((1, -1.0), (1, 1.0), (0, -1.0), (0, 1.0)):
             self.press(run, axis=axis, value=value)
+        self.now += 100
+        run.tick(self.now)                    # no D-pad: one wait passes over all four
+        self.assertEqual(padmap.TARGETS[run.step][0], "a")
         for button in (9, 4):                 # A and B are wired somewhere odd
             self.press(run, button)
         self.press(run, 9)                    # no X button: press a used one to skip it
@@ -152,6 +155,40 @@ class PadTests(unittest.TestCase):
         pad = padmap.view(self.stick)
         self.stick.buttons[6] = self.stick.buttons[7] = 1
         self.assertEqual([i for i in range(pad.get_numbuttons()) if pad.get_button(i)], [8, 10])
+
+    def test_dpad_is_separate_from_the_stick(self):
+        self.stick.get_numhats = lambda: 1
+        hat = [(0, 0)]
+        self.stick.get_hat = lambda i: hat[0]
+        run = padsetup.Setup({0: self.stick}, 0, 0)
+        for axis, value in ((1, -1.0), (1, 1.0), (0, -1.0), (0, 1.0)):
+            self.press(run, axis=axis, value=value)
+        for value in ((0, 1), (0, -1), (-1, 0), (1, 0)):
+            self.now += 1
+            hat[0] = value
+            run.event(self.event(pygame.JOYHATMOTION, hat=0, value=value), self.now)
+            hat[0] = (0, 0)
+            run.tick(self.now)
+        self.assertEqual(padmap.TARGETS[run.step][0], "a")
+        self.assertEqual(run.mapping["dup"], ["h", 0, 0, 1])
+        run._save()
+        pad = padmap.view(self.stick)
+        hat[0] = (-1, 1)                       # a diagonal on the D-pad
+        self.assertEqual((pad.get_hat(0), pad.get_axis(0), pad.get_axis(1)), ((-1, 1), 0.0, 0.0))
+        out = padmap.translate(self.event(pygame.JOYHATMOTION, hat=0, value=(-1, 1)))
+        self.assertEqual([(e.type, e.value) for e in out], [(pygame.JOYHATMOTION, (-1, 1))])
+        hat[0] = (0, 0)
+        out = padmap.translate(self.event(pygame.JOYHATMOTION, hat=0, value=(0, 0)))
+        self.assertEqual([e.value for e in out], [(0, 0)])
+        self.stick.axes[0] = 1.0               # the stick still moves only the axes
+        self.assertEqual((pad.get_hat(0), pad.get_axis(0)), ((0, 0), 1.0))
+
+    def test_going_back_over_a_skipped_dpad(self):
+        run = padsetup.Setup({0: self.stick}, 0, 0)
+        run.step = [t[0] for t in padmap.TARGETS].index("dup")
+        run.skip(1)
+        run.back(2)
+        self.assertEqual(padmap.TARGETS[run.step][0], "dup")
 
     def test_holding_the_stick_goes_back(self):
         pick = padsetup.Picker({0: self.stick}, 0)

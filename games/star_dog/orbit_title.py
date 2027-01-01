@@ -66,7 +66,6 @@ def draw(app):
     s.blit(flight_art.logo(),(6,9))
     app.text("S O M N I A   /   S Y S T E M",16,ICE,(28,77),"midleft")
     for i,item in enumerate(app.TITLE):
-        if item=="STICK":item="STICK UP = "+("DIVE" if app.save_data["flip"] else "CLIMB")
         if item=="AIM":item="AIM ASSIST "+("ON" if app.save_data.get("aim_assist") else "OFF")
         y=102+i*23
         active=i==app.i

@@ -8,6 +8,8 @@ SKIP_AFTER = 15.0        # seconds with nothing pressed before a question is ski
 REVIEW_FOR = 60.0        # the last screen cancels itself after this long
 HOLD = 2.0               # holding a button this long picks a controller; holding the stick goes back
 PICK_FOR = 40.0          # the picking screen closes itself after this long with nothing pressed
+STICK = ("up", "down", "left", "right")
+DPAD = ("dup", "ddown", "dleft", "dright")
 
 
 def order(joys):
@@ -143,13 +145,22 @@ class Setup:
     def back(self, now):
         if self.step:
             self._next(now, -1)
-            self.mapping.pop(padmap.TARGETS[self.step][0], None)
+            name = padmap.TARGETS[self.step][0]
+            if name in DPAD and "dup" not in self.mapping:     # the D-pad was passed over as a whole
+                self.step = [t[0] for t in padmap.TARGETS].index("dup")
+                name = "dup"
+            self.mapping.pop(name, None)
             self.message = ""
 
     def skip(self, now):
         if not self.reviewing:
-            self.message = "SKIPPED " + padmap.TARGETS[self.step][1]
-            self._next(now)
+            name, ask, _ = padmap.TARGETS[self.step]
+            if name == "dup":                                  # no UP means no D-pad at all
+                self.message = "SKIPPED THE D-PAD"
+                self._next(now, len(DPAD))
+            else:
+                self.message = "SKIPPED " + ask
+                self._next(now)
 
     def _save(self):
         joy = self.joys.get(self.iid)
@@ -193,7 +204,7 @@ class Setup:
         used = next((t for t, s in self.mapping.items() if s == source), None)
         if used:
             names = {name: ask for name, ask, _ in padmap.TARGETS}
-            if padmap.TARGETS[self.step][0] in ("up", "down", "left", "right"):   # a stick is never skipped by accident
+            if padmap.TARGETS[self.step][0] in STICK + DPAD[1:]:   # a direction is never skipped by accident
                 self.message = "THAT SENDS THE SAME AS %s (%s)" % (names[used], describe(source))
             else:                                  # pressing something already used means "I don't have that one"
                 self.skip(now)

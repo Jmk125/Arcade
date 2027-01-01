@@ -948,6 +948,59 @@ class Rules(unittest.TestCase):
             controls.poll()
             self.assertTrue(controls.held["brake"])
 
+    def test_buttons_are_set_per_player(self):
+        from unittest.mock import Mock, patch
+        import controls_menu as menu, main, pygame
+        data={"flip":True}
+        self.assertTrue(menu.flipped(data,1))
+        menu.flip(data,1)
+        self.assertEqual((menu.flipped(data,0),menu.flipped(data,1)),(True,False))
+        menu.assign(data,1,"fire","b")
+        self.assertEqual((menu.bindings(data,1)["fire"],menu.bindings(data,1)["bomb"]),("b","a"))
+        self.assertEqual(menu.bindings(data,0),menu.DEFAULTS)
+        with patch.object(main.Controls,"scan"), patch.object(pygame.key,"get_pressed",return_value=dict.fromkeys(
+                [k for m in (main.P1_KEYS,main.P2_KEYS) for keys in m.values() for k in keys],False)):
+            pad=main.Controls()
+            stick=Mock()
+            stick.get_numbuttons.return_value=11
+            stick.get_numaxes.return_value=stick.get_numhats.return_value=0
+            stick.get_button.side_effect=lambda n:n==1
+            pad.pads=[(None,None),(stick,None)]
+            pad.pads[0]=pad.pads[1]
+            pad.block=False
+            pad.binds=menu.bindings(data,1)
+            pad.poll(1)
+            self.assertTrue(pad.held["fire"])
+            self.assertFalse(pad.held["bomb"])
+
+    def test_controls_screen_asks_for_a_button(self):
+        from unittest.mock import Mock
+        import controls_menu as menu, main
+        held=[0]
+        stick=Mock()
+        stick.get_numbuttons.return_value=11
+        stick.get_button.side_effect=lambda n:n in held
+        app=Mock()
+        app.save_data={}
+        for seat,pad in enumerate((app.controls,app.partner)):
+            pad.pads_for.return_value=[(stick,None)] if seat==0 else []
+            pad.held=dict.fromkeys(main.ACTIONS,False)
+            pad.pressed=dict(pad.held)
+        screen=menu.Screen("title")
+        app.controls.pressed["fire"]=True
+        screen.update(app,.02)
+        app.controls.pressed["fire"]=False
+        screen.update(app,.02)              # the choosing press is still down
+        self.assertNotIn("buttons",app.save_data)
+        held.clear();screen.update(app,.02)
+        held.append(2);screen.update(app,.02)
+        binds=menu.bindings(app.save_data,0)
+        self.assertEqual((binds["fire"],binds["boost"]),("x","a"))
+        self.assertIsNone(screen.waiting[0])
+        app.controls.pressed["bomb"]=True
+        screen.update(app,.02)
+        app.go.assert_called_once_with("title")
+
     def test_bank_after_roll(self):
         for stage in (7,8):
             w=World(stage=stage,pilots=("lucy","ollie"))

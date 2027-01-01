@@ -5,7 +5,8 @@ A home-built cabinet reports its buttons in whatever order they happen to be wir
 CONTROLLER setup records which wire is which (controls.json), and this module makes a mapped controller
 look like an ordinary gamepad:
 
-    buttons 0=A 1=B 2=X 3=Y 4=LB 5=RB 6=SELECT 7=START 8=EXTRA 1 10=EXTRA 2, stick on axes 0 and 1
+    buttons 0=A 1=B 2=X 3=Y 4=LB 5=RB 6=SELECT 7=START 8=EXTRA 1 10=EXTRA 2, stick on axes 0 and 1,
+    D-pad (if there is one) on hat 0
 
 It also records which controller is player 1. Games number players in the order pygame lists controllers, so
 the patch below puts player 1's controller first. Unless one has been chosen, that is the set-up (arcade) one.
@@ -29,6 +30,10 @@ TARGETS = [
     ("down", "STICK DOWN", "move down"),
     ("left", "STICK LEFT", "move left"),
     ("right", "STICK RIGHT", "move right"),
+    ("dup", "D-PAD UP", "no D-pad? push the stick to skip all four"),
+    ("ddown", "D-PAD DOWN", "down on the D-pad"),
+    ("dleft", "D-PAD LEFT", "left on the D-pad"),
+    ("dright", "D-PAD RIGHT", "right on the D-pad"),
     ("a", "BUTTON A", "the main button: OK, jump, fire"),
     ("b", "BUTTON B", "the second button: back, cancel"),
     ("x", "BUTTON X", "third action button"),
@@ -167,6 +172,7 @@ class Device:
         self.raw_b, self.raw_a, self.raw_h = {}, {}, {}      # physical state, as told by events
         self.sent_b = [False] * len(BUTTONS)
         self.sent_a = [0.0, 0.0]
+        self.sent_h = (0, 0)
 
     def __getattr__(self, name):
         return getattr(self.joy, name)
@@ -197,7 +203,12 @@ class Device:
         return float(self._down(high)) - float(self._down(low))
 
     def get_hat(self, i):
-        return (0, 0)          # the stick is reported on the axes only, so one push is never counted twice
+        # The D-pad only.  The stick is reported on the axes, so one push is never counted twice.
+        return self._dpad(self._down) if i == 0 else (0, 0)
+
+    @staticmethod
+    def _dpad(down):
+        return (int(down("dright")) - int(down("dleft")), int(down("dup")) - int(down("ddown")))
 
     def events(self, ev):
         """Turn one physical event into the standard-gamepad events it amounts to."""
@@ -225,6 +236,10 @@ class Device:
             if value != self.sent_a[axis]:
                 self.sent_a[axis] = value
                 out.append(pygame.event.Event(pygame.JOYAXISMOTION, axis=axis, value=value, **who))
+        pad = self._dpad(down)
+        if pad != self.sent_h:
+            self.sent_h = pad
+            out.append(pygame.event.Event(pygame.JOYHATMOTION, hat=0, value=pad, **who))
         return out
 
 

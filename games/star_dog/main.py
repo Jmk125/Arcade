@@ -7,6 +7,7 @@ import traceback
 
 import pygame
 
+import controls_menu
 import crew
 import portraits
 import view
@@ -43,12 +44,6 @@ KEYS = {"left": (pygame.K_LEFT, pygame.K_a), "right": (pygame.K_RIGHT, pygame.K_
         "fire": (pygame.K_SPACE, pygame.K_RETURN), "bomb": (pygame.K_b,), "boost": (pygame.K_LSHIFT,),
         "brake": (pygame.K_LCTRL,), "rollL": (pygame.K_q,), "rollR": (pygame.K_e,),
         "start": (pygame.K_ESCAPE, pygame.K_p)}
-# joystick numbering as the launcher's button setup hands it out: 0=A 1=B 2=X 3=Y 4=LB 5=RB 7=Start
-RAW = {"fire": 0, "bomb": 1, "boost": 2, "brake": 3, "rollL": 4, "rollR": 5, "start": 7}
-NAMED = {"fire": "A", "bomb": "B", "boost": "X", "brake": "Y", "rollL": "LEFTSHOULDER",
-         "rollR": "RIGHTSHOULDER", "start": "START"}
-
-
 P1_KEYS=dict(KEYS,left=(pygame.K_a,),right=(pygame.K_d,),up=(pygame.K_w,),down=(pygame.K_s,),
              fire=(pygame.K_SPACE,),start=(pygame.K_p,))
 P2_KEYS=dict(left=(pygame.K_LEFT,),right=(pygame.K_RIGHT,),up=(pygame.K_UP,),down=(pygame.K_DOWN,),
@@ -86,7 +81,11 @@ class Controls:
         self.x = self.y = 0.0
         self.block = True
         self.pads = []
+        self.binds = controls_menu.DEFAULTS
         self.scan()
+
+    def pads_for(self, seat=None):
+        return self.pads if seat is None else self.pads[seat:seat+1]
 
     def scan(self):
         self.bumpers = Bumpers()
@@ -108,30 +107,23 @@ class Controls:
         now = {a: any(keys[k] for k in mapping[a]) for a in ACTIONS}
         dx, dy = now["right"] - now["left"], now["down"] - now["up"]
         lx = ly = 0.0
-        for stick, named in (self.pads if seat is None else self.pads[seat:seat+1]):
+        for stick, named in self.pads_for(seat):
             x = y = 0.0
             try:
                 if named:
                     x = named.get_axis(pygame.CONTROLLER_AXIS_LEFTX) / 32767
                     y = named.get_axis(pygame.CONTROLLER_AXIS_LEFTY) / 32767
-                    # SDL maps each analog trigger to 0..32767. Ignore resting noise.
-                    now["brake"] |= any(named.get_axis(axis) >= 8192 for axis in
-                                        (pygame.CONTROLLER_AXIS_TRIGGERLEFT,
-                                         pygame.CONTROLLER_AXIS_TRIGGERRIGHT))
                     def direction(name):
                         return int(named.get_button(getattr(pygame,"CONTROLLER_BUTTON_DPAD_"+name)))
                     dx = direction("RIGHT") - direction("LEFT") or dx
                     dy = direction("DOWN") - direction("UP") or dy
-                    for a, name in NAMED.items():
-                        now[a] |= bool(named.get_button(getattr(pygame, "CONTROLLER_BUTTON_" + name)))
                 else:
                     if stick.get_numaxes() >= 2:
                         x, y = stick.get_axis(0), stick.get_axis(1)
                     if stick.get_numhats():
                         hx, hy = stick.get_hat(0)
                         x, y = hx or x, -hy or y
-                    for a, b in RAW.items():
-                        now[a] |= b < stick.get_numbuttons() and bool(stick.get_button(b))
+                controls_menu.apply(self.binds, controls_menu.down(stick, named), now)
             except pygame.error:
                 continue
             now["left"] |= dx < 0 or x < -0.5
@@ -182,15 +174,15 @@ class Radio:
 
 
 class App:
-    TITLE = ["SOLO FLIGHT", "LOCAL CO-OP", "HOW TO PLAY", "STICK", "AIM", "EXIT"]
-    PAUSE = ["RESUME", "STICK", "AIM", "RETRY", "MAIN MENU", "EXIT TO ARCADE"]
+    TITLE = ["SOLO FLIGHT", "LOCAL CO-OP", "HOW TO PLAY", "CONTROLS", "AIM", "EXIT"]
+    PAUSE = ["RESUME", "CONTROLS", "AIM", "RETRY", "MAIN MENU", "EXIT TO ARCADE"]
     SAVE_OPTIONS = {
         "campaign": ["CONTINUE", "NEW GAME", "BACK"],
         "reset": ["CANCEL", "RESET CAMPAIGN"],
         "checkpoint": ["CONTINUE", "FROM START", "SYSTEM MAP"],
     }
     OVER = ["FLY AGAIN", "MAIN MENU"]
-    HELP = [("STICK", "fly (up and down can be flipped in the menu)"), ("A", "fire (hold it down)"),
+    HELP = [("STICK", "fly (buttons and up/down: CONTROLS)"), ("A", "fire (hold it down)"),
             ("B", "launch bomb / press again to detonate"), ("X", "boost"), ("Y / LT / RT", "brake"),
             ("X + BRAKE", "vertical U-turn in free flight"),
             ("LB / RB x2", "double tap to roll and deflect shots"),
@@ -450,13 +442,19 @@ class App:
         self.t += dt
         c = self.controls
         paired = (self.mode=="select" and len(self.choices)==2) or (len(self.pilots)==2 and self.mode in ("play","pause"))
+        paired = paired or self.mode=="controls"
+        # Each player's own buttons apply in flight. Menus always use the standard ones.
+        for seat,pad in enumerate((c,self.partner)):
+            pad.binds=controls_menu.bindings(self.save_data,seat) if self.mode=="play" else controls_menu.DEFAULTS
         c.poll(0 if paired else None)
         if paired:
             self.partner.poll(1)
             if self.mode=="pause":
                 for key in ACTIONS:
                     c.pressed[key] |= self.partner.pressed[key]
-        if self.mode=="debug":
+        if self.mode=="controls":
+            self.setup.update(self,dt)
+        elif self.mode=="debug":
             self.debug.update(self,c.pressed)
         elif self.mode == "title":
             self.code_prefix=flight_debug.code(self.code_prefix,c.pressed)
@@ -473,8 +471,8 @@ class App:
                 self.go("select")
             elif pick == "HOW TO PLAY":
                 self.go("help")
-            elif pick == "STICK":
-                self.flip_stick()
+            elif pick == "CONTROLS":
+                self.open_controls()
             elif pick == "AIM":
                 self.toggle_aim()
             elif pick == "EXIT":
@@ -535,8 +533,8 @@ class App:
             pick = self.menu(self.pause_options())
             if c.pressed["start"]:
                 pick = "RESUME"
-            if pick == "STICK":
-                self.flip_stick()
+            if pick == "CONTROLS":
+                self.open_controls()
             elif pick == "AIM":
                 self.toggle_aim()
             elif pick:
@@ -589,9 +587,9 @@ class App:
         self.world.aim_assist=self.save_data["aim_assist"]=enabled
         self.save()
 
-    def flip_stick(self):
-        self.save_data["flip"] = not self.save_data["flip"]
-        self.save()
+    def open_controls(self):
+        self.setup=controls_menu.Screen(self.mode)
+        self.go("controls")
 
     def play(self, dt):
         c, w = self.controls, self.world
@@ -599,14 +597,14 @@ class App:
         if self.reveal is not None:
             entrance.advance(self,dt)
             return
-        def command(pad):
+        def command(pad,seat):
             bank, roll = pad.bumpers.read(pad.held, pad.pressed, now)
-            return dict(steer=pad.x,climb=pad.y if self.save_data["flip"] else -pad.y,
+            return dict(steer=pad.x,climb=pad.y if controls_menu.flipped(self.save_data,seat) else -pad.y,
                         bank=bank,roll=roll,fire=pad.held["fire"],
                         bomb=pad.pressed["bomb"],boost=pad.held["boost"],brake=pad.held["brake"])
         if self.stage==13 and w.mission.scene>.45 and c.pressed["fire"]:
             w.mission.scene=100
-        events=w.step(dt, **command(c),second=command(self.partner) if len(w.players)==2 else None)
+        events=w.step(dt, **command(c,0),second=command(self.partner,1) if len(w.players)==2 else None)
         if w.stage==7 and w.encounter and w.encounter.phase=="intro" and c.pressed["fire"] and w.encounter.clock>.4:
             w.encounter.clock=8.3
         if w.state=="fly":
@@ -1098,8 +1096,6 @@ class App:
 
     def options(self, items, top):
         for n, item in enumerate(items):
-            if item == "STICK":
-                item = "STICK UP = " + ("DIVE" if self.save_data["flip"] else "CLIMB")
             if item=="AIM":
                 item="AIM ASSIST "+("ON" if self.save_data.get("aim_assist") else "OFF")
             picked = n == self.i
@@ -1116,7 +1112,9 @@ class App:
 
     def draw(self):
         surf = self.screen
-        if self.mode=="debug":
+        if self.mode=="controls":
+            self.setup.draw(self)
+        elif self.mode=="debug":
             self.debug.draw(self)
         elif self.mode == "title":
             self.draw_title()

@@ -764,10 +764,13 @@ class App:
             self.centered("KEYBOARD: S SKIP, BACKSPACE REDO, ESC CANCEL", self.f_tiny, th["dim"], 224)
             return
         self.centered("HERE IS WHAT YOU SET", self.f_med, strong, 42 if win else 36)
-        for i, (name, ask, _) in enumerate(padmap.TARGETS):
-            x, y = (52, 250)[i // 7], 60 + (i % 7) * 17
+        shown = [t for t in padmap.TARGETS if t[0] not in padsetup.DPAD[1:]]
+        for i, (name, ask, _) in enumerate(shown):
+            x, y = (52, 250)[i // 8], 60 + (i % 8) * 15
             s = run.mapping.get(name)
             what = "-" if not s else "#%d" % (s[1] + 1) if s[0] == "b" else "STICK"
+            if name == "dup":
+                ask, what = "D-PAD", "SET" if all(d in run.mapping for d in padsetup.DPAD) else "PARTLY" if s else "-"
             self.text("%s: %s" % (ask, what), self.f_small, ink if s else th["dim"], (x, y))
         keep = [n for n in ("a", "start") if n in run.mapping]
         yes = " OR ".join({"a": "A", "start": "START"}[n] for n in keep)
