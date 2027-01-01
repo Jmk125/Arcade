@@ -696,12 +696,17 @@ class App:
             self.viewport=screen.copy()
         try:
             for i,p in enumerate(self.world.players):
+                # Only the middle is shown, plus the corners a banking view swings in.
+                roll=math.radians(min(30,abs(p.horizon)+6))
+                half=math.ceil(120*math.cos(roll)+135*math.sin(roll))+4
+                view.WINDOW=(240-half,240+half)
                 self.screen=self.viewport
                 self.screen.fill(INK)
                 paint(i,p)
                 screen.blit(self.screen,(i*240,0),(120,0,240,H))
         finally:
             self.screen,self.cam=screen,cam
+            view.WINDOW=(0,W)
         screen.fill(INK,(239,0,2,H))
 
     def split_route(self):

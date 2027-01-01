@@ -55,13 +55,14 @@ def paint(surf, faces):
     if not w or not h:
         return
     depth = (ct.c_float * (w*h))()
-    batch = array("f")
+    batch = []
 
     def flush():
         if batch:
+            data = array("f", batch)
             # Release the surface lock before deferred sprites and blits.
             pixels = ct.c_char.from_buffer(surf.get_buffer())
-            raster(ct.addressof(pixels), surf.get_pitch()//4, w,h,depth,*batch.buffer_info())
+            raster(ct.addressof(pixels), surf.get_pitch()//4, w,h,depth,*data.buffer_info())
             del batch[:]
 
     for _,screen,color in faces:
@@ -69,7 +70,7 @@ def paint(surf, faces):
             flush()
             color()
         else:
-            batch.extend((len(screen), *color[:3]))
+            batch += (len(screen), color[0], color[1], color[2])
             for vertex in screen:
-                batch.extend(vertex)
+                batch += vertex
     flush()

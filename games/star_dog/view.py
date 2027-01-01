@@ -1,5 +1,4 @@
 """Flat-shaded 3D drawn with plain polygons."""
-from itertools import chain
 from functools import lru_cache
 import math
 import random
@@ -16,6 +15,8 @@ NEAR = 8.0
 FAR = 560
 ARENA_FAR = 1010
 HAZE = (112, 96, 156)
+# Screen columns that reach the display.  Split screen shows only the middle of each view.
+WINDOW = (0, W)
 LIGHT = (-0.45, 0.72, -0.53)
 
 
@@ -340,7 +341,8 @@ def submit(faces,points,col,focal,half,shared):
             k=focal/d
             screen.append((240+u*k,half-v*k,1/d))
             depth+=d
-        if (all(x<0 for x,y,_ in screen) or all(x>=480 for x,y,_ in screen)
+        left,right=WINDOW
+        if (all(x<left for x,y,_ in screen) or all(x>=right for x,y,_ in screen)
                 or all(y<0 for x,y,_ in screen) or all(y>=half*2 for x,y,_ in screen)):
             continue
         faces.append((depth/len(screen),screen,col))
@@ -353,24 +355,45 @@ def radius(model):
     cached=_bounds.get(key)
     if cached and cached[0] is model:return cached[1]
     r=math.sqrt(max((x*x+y*y+z*z for pts,_,_ in model for x,y,z in pts),default=0))
-    if len(_bounds)>=256:_bounds.clear()
+    if len(_bounds)>=4096:_bounds.clear()
     _bounds[key]=(model,r)
     return r
 
 
+_shapes={}
+def shape(faces):
+    """Faces with their model-space normals, worked out once per model."""
+    cached=_shapes.get(id(faces))
+    if cached and cached[0] is faces and cached[1]==len(faces):return cached[2]
+    out=[(pts,colour,double,*normal(pts),*pts[0]) for pts,colour,double in faces]
+    if len(_shapes)>=4096:_shapes.clear()
+    _shapes[id(faces)]=(faces,len(faces),out)
+    return out
+
+
 def draw_model(surf, cam, model, x, y, z, yaw=0.0, roll=0.0, pitch=0.0, tint=None, scale=1.0):
     local=getattr(cam,"local",None)
-    d = local(x,y,z)[2] if local else z-cam.z
     shared=getattr(cam,"faces",None) is not None
-    near=-100 if shared else NEAR
+    reach=radius(model)*abs(scale)
     if local:
-        near=4-radius(model)*abs(scale)
-    if d < near or d > (ARENA_FAR if local else FAR):
-        return
-    if not local and cam.bend:x+=cam.bend(z)
-    cr, sr = math.cos(roll), math.sin(roll)
-    cy, sy = math.cos(yaw), math.sin(yaw)
-    cp, sp = math.cos(pitch), math.sin(pitch)
+        origin=local(x,y,z)
+        d=origin[2]
+        if d<4-reach or d>ARENA_FAR:return
+        focal,half=cam.focal,cam.h/2
+    else:
+        d=z-cam.z
+        if d<(-100 if shared else NEAR) or d>FAR:return
+        if cam.bend:x+=cam.bend(z)
+        origin=(x-cam.x,y-cam.y,d)
+        focal,half=FOCAL,H/2
+    o0,o1,o2=origin
+    # Skip the whole model when its bounding ball misses what will be shown.
+    left,right=WINDOW
+    far=o2+reach
+    if far<=4:return
+    for lean,across in (((right-239)/focal,o0),((241-left)/focal,-o0),
+                        ((half+1)/focal,o1),((half+1)/focal,-o1)):
+        if across-lean*o2>reach*math.sqrt(1+lean*lean):return
     haze = max(0.0,(d-250)/(ARENA_FAR-250)) if local else max(0.0,(d-170)/(FAR-170))
     fog=HAZE
     storm=getattr(cam,"whiteout",0)
@@ -379,35 +402,71 @@ def draw_model(surf, cam, model, x, y, z, yaw=0.0, roll=0.0, pitch=0.0, tint=Non
         fog=mix(HAZE,(226,242,253),storm)
         haze=max(haze,storm*min(.98,max(0,(d-65)/300)))
     polys = cam.faces if shared else []
-    focal,half=(cam.focal,cam.h/2) if local else (FOCAL,H/2)
-    backing=() if zbuffer.raster else getattr(model,"backing",())
-    for index,(pts, colour, double) in enumerate(chain(backing,model)):
-        world = []
-        for px, py, pz in pts:
-            px, py, pz = px * scale, py * scale, pz * scale
-            px, py = px * cr + py * sr, py * cr - px * sr
-            py, pz = py * cp + pz * sp, pz * cp - py * sp
-            px, pz = px * cy + pz * sy, pz * cy - px * sy
-            world.append((px + x, py + y, pz + z))
-        n = normal(world)
-        facing = n[0] * (world[0][0] - cam.x) + n[1] * (world[0][1] - cam.y) + n[2] * (world[0][2] - cam.z)
-        if facing >= 0:
-            if not double:
+    # Where the model's own three axes point in the world.
+    cr, sr = math.cos(roll), math.sin(roll)
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    cp, sp = math.cos(pitch), math.sin(pitch)
+    ax,ay,az = cr*cy+sr*sp*sy, -sr*cp, sr*sp*cy-cr*sy
+    bx,by,bz = sr*cy-cr*sp*sy, cr*cp, -cr*sp*cy-sr*sy
+    cx,ccy,cz = cp*sy, sp, cp*cy
+    # The eye and the light, seen from inside the model.
+    u,v,w = cam.x-x, cam.y-y, cam.z-z
+    ex,ey,ez = ax*u+ay*v+az*w, bx*u+by*v+bz*w, cx*u+ccy*v+cz*w
+    lx,ly,lz = LIGHT
+    lx,ly,lz = ax*lx+ay*ly+az*lz, bx*lx+by*ly+bz*lz, cx*lx+ccy*ly+cz*lz
+    # One matrix takes a model point straight to camera space.
+    axes=((ax*scale,ay*scale,az*scale),(bx*scale,by*scale,bz*scale),(cx*scale,ccy*scale,cz*scale))
+    if local:
+        axes=[[q-o for q,o in zip(local(x+i,y+j,z+k),origin)] for i,j,k in axes]
+    (m0,m1,m2),(m3,m4,m5),(m6,m7,m8)=axes
+    native=zbuffer.raster
+    backing=() if native else getattr(model,"backing",())
+    for behind,faces in ((True,backing),(False,model)):
+        if not faces:continue
+        for pts,colour,double,nx,ny,nz,vx,vy,vz in shape(faces):
+            if nx*(vx*scale-ex)+ny*(vy*scale-ey)+nz*(vz*scale-ez)>=0:
+                if not double:continue
+                nx,ny,nz=-nx,-ny,-nz
+            lit=nx*lx+ny*ly+nz*lz
+            lit=.55+.55*lit if lit>0 else .55
+            red,green,blue=int(colour[0]*lit),int(colour[1]*lit),int(colour[2]*lit)
+            shade=(red if red<256 else 255,green if green<256 else 255,blue if blue<256 else 255)
+            if tint:shade=mix(shade,tint,.75)
+            if haze>0:shade=mix(shade,fog,haze)
+            points=[(o0+m0*px+m3*py+m6*pz, o1+m1*px+m4*py+m7*pz, o2+m2*px+m5*py+m8*pz)
+                    for px,py,pz in pts]
+            if behind:
+                layer=[]
+                submit(layer,points,shade,focal,half,False)
+                polys.extend((math.inf,screen,col) for _,screen,col in layer)
                 continue
-            n = (-n[0], -n[1], -n[2])
-        points=([local(*v) for v in world] if local else
-                [(wx-cam.x,wy-cam.y,wz-cam.z) for wx,wy,wz in world])
-        lit = 0.55 + 0.55 * max(0.0, n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2])
-        shade = (min(255, int(colour[0] * lit)), min(255, int(colour[1] * lit)), min(255, int(colour[2] * lit)))
-        if tint:
-            shade = mix(shade, tint, 0.75)
-        colour=mix(shade,fog,haze)
-        if index<len(backing):
-            layer=[]
-            submit(layer,points,colour,focal,half,False)
-            polys.extend((math.inf,screen,col) for _,screen,col in layer)
-        else:
-            submit(polys,points,colour,focal,half,shared)
+            if shared and not native:
+                submit(polys,points,shade,focal,half,True)
+                continue
+            # Nothing to split or clip: project the face here.
+            screen=[]
+            depth=0
+            low=high=None
+            for px,py,pz in points:
+                if pz<4:break
+                k=focal/pz
+                sx=240+px*k
+                screen.append((sx,half-py*k,1/pz))
+                depth+=pz
+                if low is None:low=high=sx
+                elif sx<low:low=sx
+                elif sx>high:high=sx
+            else:
+                if high<left or low>=right:continue
+                for _,sv,_ in screen:
+                    if sv>=0:break
+                else:continue
+                for _,sv,_ in screen:
+                    if sv<half*2:break
+                else:continue
+                polys.append((depth/len(screen),screen,shade))
+                continue
+            submit(polys,points,shade,focal,half,shared)
     if not shared:
         paint_faces(surf,polys)
 

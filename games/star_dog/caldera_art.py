@@ -14,6 +14,10 @@ CRUST=(156,31,39)
 BASALT=(58,35,58)
 STEP=20
 
+# Bubbles, sparks and glows repeat, so build each shape once.  Only for drawing: never add to these.
+pebble=lru_cache(2048)(gem)
+block=lru_cache(64)(box)
+
 
 @lru_cache(400)
 def section(z):
@@ -54,13 +58,13 @@ def boulder(s,c,w,t):
     # Gold-hot fissures mark the brittle face of the rock.
     for j in range(3):
         a=j*math.tau/3+w.time*(.7 if t.large else 3)
-        draw(s,c,gem(0,0,0,size*.06,size*.22,1,HOT if t.hp==1 else FIRE),
+        draw(s,c,pebble(0,0,0,size*.06,size*.22,1,HOT if t.hp==1 else FIRE),
              x+.25*size*math.sin(a),y+.25*size*math.cos(a),z-size*.85,roll=a)
     for j in range(7):
         h=85-(w.time*56+j*13+t.seed*7)%85
         u=x+size*.68*math.cos(t.seed+j*4)
         draw(s,c,dream_mesh.rock(j),u,h,z+3,roll=w.time*4,scale=2+j%2)
-        draw(s,c,gem(0,0,0,.7,2,.7,HOT),u,h+3,z+2)
+        draw(s,c,pebble(0,0,0,.7,2,.7,HOT),u,h+3,z+2)
 
 
 def hazard(s,c,w,gate):
@@ -71,7 +75,7 @@ def hazard(s,c,w,gate):
     if (z//10)%3:a,b=b,a
     y=42 if kind=="high" else 17
     draw(s,c,dream_mesh.rock(2),a,y,z,scale=12)
-    draw(s,c,gem(0,0,0,8,8,8,FIRE),a,y,z-1)
+    draw(s,c,pebble(0,0,0,8,8,8,FIRE),a,y,z-1)
     # Incoming sparks and the pressure flare precede the full jet.
     ratio=max(0,min(1,(340-d)/150))
     for j in range(12):
@@ -80,10 +84,10 @@ def hazard(s,c,w,gate):
         def point(u):return (a+(b-a)*u,y+5*math.sin(u*math.pi)-5*u,z+math.sin(u*10+w.time*7))
         if ratio:
             start=point(f)
-            r=7+math.sin(j+w.time*12)*1.5
-            draw(s,c,gem(0,0,0,6,r,r,HOT if j%3==0 else FIRE),*start)
+            r=round(14+math.sin(j+w.time*12)*3)/2
+            draw(s,c,pebble(0,0,0,6,r,r,HOT if j%3==0 else FIRE),*start)
         x,h,_=point((w.time*1.5+j*.21)%1)
-        draw(s,c,gem(0,0,0,1,2,1,HOT),x,h+9*math.sin(w.time*8+j),z-7)
+        draw(s,c,pebble(0,0,0,1,2,1,HOT),x,h+9*math.sin(w.time*8+j),z-7)
 
 
 @lru_cache(1)
@@ -131,17 +135,17 @@ def scene(s,c,w):
             for j in range(4):
                 x=a+(b-a)*(.5+.41*math.sin(j*4+z))
                 u=(j*9-w.time*12)%STEP
-                draw(s,c,gem(0,0,0,2,.6,4+2*math.cos(j+z),HOT),x,.8,z+u)
+                draw(s,c,pebble(0,0,0,2,.6,4+2*math.cos(j+z),HOT),x,.8,z+u)
             if z%40==0:
                 x=a+(b-a)*(.5+.36*math.cos(z))
-                draw(s,c,gem(0,0,0,3,1,4,BASALT),x,1,z)
-                draw(s,c,gem(0,0,0,.65,1.4,.7,HOT),x+4,(w.time*12+z)%47,z)
+                draw(s,c,pebble(0,0,0,3,1,4,BASALT),x,1,z)
+                draw(s,c,pebble(0,0,0,.65,1.4,.7,HOT),x+4,(w.time*12+z)%47,z)
             if f and z==f[0]:
                 col=GOLD if side==f[1] else ICE
                 for j in (-1,1):
-                    draw(s,c,box(0,0,0,1,53,2,col),route.lane(z,side)+j*((b-a)/2-2),30,z-3)
+                    draw(s,c,block(0,0,0,1,53,2,col),route.lane(z,side)+j*((b-a)/2-2),30,z-3)
                 for j in (0,1):
-                    draw(s,c,gem(0,0,0,3,4,2,col),route.lane(z,side),57+j*7,z-4)
+                    draw(s,c,pebble(0,0,0,3,4,2,col),route.lane(z,side),57+j*7,z-4)
     for gate in route.GATES:
         if -10<gate[0]-w.z<FAR:hazard(s,c,w,gate)
 
