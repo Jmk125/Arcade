@@ -132,7 +132,9 @@ def battery(armed):
 
 def arena(s,c,p,e,add,line):
     backdrop(s,p.heading,round(c.h/2+c.focal*math.tan(p.pitch)))
+    from express_art import wreck
     terrain.draw(s,c,e.stage)
+    wreck(add,line,s,c,e)
     for x,h,z,r in TOWERS:
         dx,dz=x-c.x,z-c.z
         dist=math.hypot(dx,dz)
@@ -144,7 +146,9 @@ def arena(s,c,p,e,add,line):
         if abs(p.pitch)<.35 and abs(dx*c.cs-dz*c.sn)>max(0,ahead)*2.2+4*r:continue
         # Only the two street-facing sides can expose their window panels.
         faces=tuple(0 if abs(v)<r else -1 if v>0 else 1 for v in (dz,dx))
-        add(tower(h,r,(x//216+2*(z//216))%4,dist>310,faces),x,0,z)
+        dark=e.district==2 or (abs(x)<200 and abs(z)<200)
+        model=tower(h,r,(x//216+2*(z//216))%4,dist>310,faces)
+        add(model,x,0,z,tint=(29,22,58) if dark else None)
     for t in e.parts:
         if t is e.owl or t.dead:continue
         gun=t.role=="battery"
@@ -157,7 +161,7 @@ def arena(s,c,p,e,add,line):
         last=pos(e.owl)
         for stamp,point in e.trail:
             age=(e.clock-stamp)*5.5/TRAIL_SECONDS
-            colour=view.mix(PINK,INK,(age-2.6)/3.3)
+            colour=view.mix((238,245,255),INK,(age-2.6)/3.3)
             line(s,c,last,point,ICE if age<.2 else colour,3 if age<1 else 2 if age<4 else 1)
             last=point
         if e.warning:

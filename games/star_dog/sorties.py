@@ -9,7 +9,7 @@ PATTERNS = (
 
 
 def schedule(w, thing, events):
-    if w.stage==5:return
+    if w.stage==5 or (w.stage==9 and w.z>3990):return
     if w.stage==4 and w.z>3500:return
     if w.stage==1:
         import tundra

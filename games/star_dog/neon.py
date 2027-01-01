@@ -26,6 +26,8 @@ def patrol(index,t):
     j=int(step)%len(points)
     a,b=points[j],points[(j+1)%len(points)]
     f=step%1
+    # The first owl rests at the rooftop corners before its next dash.
+    if index==0:f=max(0,(f-.34)/.66)
     f=f*f*(3-2*f)
     x,z=(BLOCK*(v+(u-v)*f) for v,u in zip(a,b))
     y=(45+12*math.sin(t*.8),49+29*math.cos(t*.56),53+36*math.sin(t*.94))[index]
@@ -85,6 +87,8 @@ class NightOwl(Court):
         self.head.x,self.head.y,self.head.z=pos(self.owl)
         self.owl.radius=0
 
+        self.ambush=None
+        self.next_ambush=5
         self.next_patrol=.6
         self.wave=0
         self.mounts=[]
@@ -246,6 +250,22 @@ class NightOwl(Court):
         while self.clock-self.trail[-1][0]>TRAIL_SECONDS:
             self.trail.pop()
         owl.x,owl.y,owl.z,self.yaw=patrol(self.district,self.offset+self.clock)
+        if self.district==1 and self.found:
+            # Intercept from the rear when the avenue behind the pilot is clear.
+            target=(p.x-105*math.sin(p.heading),p.y+7,p.z-105*math.cos(p.heading))
+            # Blend back to patrol along the same clear line, without teleporting.
+            route=pos(owl)
+            if self.ambush is None and self.clock>=self.next_ambush and math.dist(route,target)<230 and not blocked(route,target):
+                self.ambush=(self.clock,target,route)
+            if self.ambush:
+                at,goal,origin=self.ambush
+                elapsed=self.clock-at
+                blend=math.sin(math.pi*min(1,elapsed/6))**2
+                owl.x,owl.y,owl.z=(u+(v-u)*blend for u,v in zip(origin,goal))
+                self.offset-=dt
+                if elapsed>=6:
+                    self.ambush=None
+                    self.next_ambush=self.clock+8
         self.head.x,self.head.y,self.head.z=pos(owl)
         if not self.found:
             self.fire=2
@@ -253,7 +273,7 @@ class NightOwl(Court):
                 self.found=True
                 owl.radius=15
                 events.append(("sonar",None))
-                events.append(("route_radio",("lucy","Got him! Stay on that pink trail!")))
+                events.append(("route_radio",("lucy","Got him! Stay on that white trail!")))
         self.defenses(dt,events)
         if not self.found or math.dist(pos(p),pos(owl))>465 or blocked(pos(p),pos(owl)):
             self.fire=max(1,self.fire)

@@ -46,7 +46,7 @@ def routes():
         [("RAVINE MIDPOINT","rail",ravine.LENGTH//2)]+[("CHASE / "+name,"chase",i) for i,name in enumerate(FORMS)],
         [("PALACE APPROACH","rail",2550),("RED COLLAR GUARD","boss",1)],
         [("THUNDERHEAD STORM","boss",1),("RED COLLAR / FIRST","aces",1),("RED COLLAR / REMATCH","aces",2)],
-        [("CITY APPROACH","rail",2100)]+[("OWL / "+d,"boss",i+1) for i,d in enumerate(("NORTHEAST","NORTHWEST","SOUTH"))],
+        [("CITY APPROACH","rail",2100),("MIDNIGHT EXPRESS","section",1),("DRONE HANGAR","section",2)]+[("OWL / "+d,"boss",i+1) for i,d in enumerate(("NORTHEAST","NORTHWEST","SOUTH"))],
     ]
     for module in (boneyard,tempest,mirage,edge):
         rows.append([(name,"section",i) for i,name in enumerate(module.NAMES) if i])

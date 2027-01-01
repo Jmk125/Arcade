@@ -29,6 +29,8 @@ def hud(app):
         if not p.lives:continue
         label="OVERLOAD  %ds"%int(p.sugar+1) if p.sugar else "TREATS  %d/3"%p.snacks
         app.text(label,16,GOLD,(408 if j else 75,73 if p.timer else 57))
+    if any(getattr(q,"shield",False) and 60<q.z-w.z<325 for q in w.things) and not m.holding:
+        app.text("OVERLOAD  /  SHOOT RED SHIELD" if any(p.sugar for p in w.players) else "3 TREATS  /  BREAK RED SHIELDS",16,GOLD,(240,77))
     if m.holding:
         left=sum(1 for t in w.things if getattr(t,"device",None)==m.holding and not t.dead)
         app.text(TARGETS[m.holding]+"  "+str(left),18,GOLD,(240,65))
@@ -124,14 +126,15 @@ def scene(app,p):
                 rect(x,63,q-134,11,2,AQUA)
                 fan(-d*76,0,q-86,13,t)
                 # Commercial holo-billboard.
-                u=point(-d*100,85,q)
+                # Mount on the camera-facing side, clear of the solar-panel bank.
+                u=point(-d*88,68,q-52)
                 if u[2]>48:
                     def ad(u=u,j=j):
                         k=300/u[2]
                         x,y=240+u[0]*k,135-u[1]*k
                         image=advert(j%2)
-                        size=int(85*k),int(25*k)
-                        s.blit(pg.transform.scale(image,size),(x-size[0]//2,y-size[1]//2))
+                        size=int(97*k),int(28*k)
+                        s.blit(pg.transform.smoothscale(image,size),(x-size[0]//2,y-size[1]//2))
                     view.effect(c,u[2],ad)
     def deck(x,y,at):
         # Warehouse rotates around the rail. Loose objects stay in inertial space.
@@ -259,6 +262,26 @@ def scene(app,p):
                 box(x,y,at-25,16,8,2,STEEL)
                 rect(x,y+2,at-28,12,3,AQUA)
                 rect(x,y-6,at-28,14,1,HOT)
+        elif k in ("warden","sentry"):
+            heavy=k=="warden"
+            col=AQUA if q.stun else HOT
+            for side in (-1,1):
+                box(x+side*9,y,at,2.5,5,4,EDGE)
+                rect(x+side*9,y-1,at-5,1,3,col)
+                line(x+side*5,y+4,x+side*11,y+8,at-3,1,GOLD)
+            circle(x,y,at-5,9 if heavy else 7,STEEL,8,t*.5)
+            circle(x,y,at-6,6,INK,8)
+            rect(x,y,at-7,5,1.8,col)
+            circle(x,y,at-8,2.7,MILK if q.flash else GOLD)
+            if heavy:
+                ring(x,y,at-9,14,1.6,MILK if q.flash else col,8,t)
+                for j in range(4):
+                    a=t+j*pi/2
+                    circle(x+14*cos(a),y+14*sin(a),at-10,1.8,GOLD,4)
+                rect(x,y-17,at-7,9,1.3,INK)
+                rect(x-9+9*q.hp/q.cap,y-17,at-8,9*q.hp/q.cap,.85,col)
+            if q.stun:
+                for j in (-1,1):line(x+j*6,y+10,x+j*3,y+15,at-9,1,MINT)
         elif k in ("fighter","guard","repair"):
             col=MINT if k=="repair" else HOT
             for d in (-1,1):
@@ -278,7 +301,7 @@ def advert(index):
     s.fill(INK)
     col=(GOLD,AQUA)[index]
     pg.draw.rect(s,col,s.get_rect(),2)
-    word=Face(18).render(("BARK BITES","FETCH FUEL")[index],False,col)
+    word=Face(22).render(("BARK BITES","FETCH FUEL")[index],False,col)
     s.blit(word,word.get_rect(center=(55,16)))
     return s
 

@@ -23,7 +23,8 @@ PA=((160,"Attention. Unauthorized canine detected."),
     (24700,"Warning. Do not package the dog."))
 RADIO=((2660,"ollie","Three generators. Watch the repair drones!"),
        (4400,"lucy","Left or right? Both smell amazing!"),
-       (9700,"penguin","Three biscuits will overcharge your guns!"),
+       (8770,"penguin","Three biscuits! Overload cracks red shields!"),
+       (12150,"baxter","Hit a red shield to stun the whole patrol!"),
        (15750,"penguin","You just disabled artificial gravity!"),
        (16150,"baxter","Lucy, what are you doing?!"),
        (16550,"lucy","There are treats EVERYWHERE!"),
@@ -87,6 +88,18 @@ class Mission:
             self.queue.append((z,k,x,y,hp,r))
         for j in range(8):
             add(650+300*j,"fighter",(-1)**j*(24+6*(j%3)),16+27*(j%2))
+        # Keep the first three treats in each group on a flyable line.
+        for at,x in ((1420,-16),(2700,16),(7440,9),(10240,12),(13500,-12)):
+            for j in range(3):add(at+j*65,"biscuit",x,28,1,9)
+        # Patrols intercept pilots immediately downstream of treat runs.
+        for at,side in ((1670,1),(2950,-1),(4540,1),(7730,-1),(9520,1),
+                        (10580,-1),(12260,1),(13780,-1),(15240,1),
+                        (16820,-1),(17800,1),(19500,-1),(22200,1),(24000,-1)):
+            add(at,"warden",side*16,30,14,11)
+            for j in (-1,1):
+                add(at+105+j*34,"sentry",-side*23,30+j*13,3,8)
+        for at in (400,890,1950,2290,6180,8550,9120,10030,11110,11460,12820,14220):
+            add(at,"sentry",(-1)**(at//10)*24,32,3,8)
         for x,y in ((-39,19),(0,46),(39,19)):add(3650,"generator",x,y,7,12)
         add(3670,"repair",25,48,3)
         add(8250,"lock",0,28,5,11)
@@ -102,7 +115,9 @@ class Mission:
             w.pending.append((z-420,"poop",dict(x=(-1)**j*23,y=30)))
         for z in (2240,6020,12450,18700,25980):add(z,"bone",22,29)
         for z in (4250,9210,11950,14850,16400,17300,18200,19100,20000,21800,23800,24900):
-            for j in range(3):add(z+j*77,"biscuit",18*math.sin(z+j*.45),27+8*math.cos(z+j*.4),1,8)
+            for j in range(3):
+                # A pilot holding the line through a triplet earns an overload.
+                add(z+j*77,"biscuit",18*math.sin(z+j*.20),27+8*math.cos(z+j*.2),1,8)
         self.queue.sort()
 
     def enter(self,n):
@@ -151,14 +166,38 @@ class Mission:
         events.append(("pickup",None))
         if p.snacks>=3 or t.kind=="ultimate":
             p.snacks=0
-            p.sugar=16 if t.kind=="ultimate" else 8
+            p.sugar=max(p.sugar,16 if t.kind=="ultimate" else 8)
             p.toast,p.timer="TREAT OVERLOAD",1.5
             events.append(("bark",None))
+
+    def discharge(self,t,events):
+        # Only an overloaded bolt can short the network. Missed treats never lock a gate.
+        t.shield=False
+        for other in self.w.things:
+            if getattr(other,"device",None) in ("sentry","warden","guard","fighter") and abs(other.z-t.z)<350:
+                other.stun=2.5
+                other.fire=1
+        events.append(("rupture",None))
+        self.w.blasts.append([t.x,t.y,t.z,0,1.5])
 
     def move(self,t,dt,events):
         w=self.w
         d=t.z-w.z
         k=t.device
+        if k in ("warden","sentry"):
+            heavy=k=="warden"
+            t.stun=max(0,t.stun-dt)
+            if t.stun:return
+            t.x=t.home+(9 if heavy else 17)*math.sin(t.t*1.8+t.base)
+            t.y=t.base+6*math.sin(t.t*2)
+            if 145<d<240 and t.t<4.2:
+                t.z+=w.speed*dt*.64
+            t.fire-=dt
+            if t.fire<=0 and 72<d<306:
+                w.throw(t,4)
+                w.foe_shots[-1].skin=5
+                t.fire=1.45 if heavy else 2.1
+            return
         if k=="repair":
             t.x=t.home+13*math.sin(t.t*1.5)
             t.fire-=dt
@@ -173,6 +212,9 @@ class Mission:
             t.x=t.home+13*math.sin(t.t)
             t.y=t.base+8*math.cos(t.t*1.3)
         if k in ("fighter","generator","turbine","guard"):
+            if t.stun:
+                t.stun=max(0,t.stun-dt)
+                return
             if k=="fighter":t.x=t.home+17*math.sin(t.t*1.5)
             if k=="guard":t.x=18*math.sin(t.t*2)
             t.fire-=dt
@@ -202,11 +244,12 @@ class Mission:
         for at,k,x,y,hp,r in self.queue[:]:
             if at>z+465:continue
             self.queue.remove((at,k,x,y,hp,r))
+            if self.lab and LAB<at<LAB+1100 and k=="sentry":continue
             if k in ("biscuit","ultimate","bone","poop"):
                 obj=self.thing(k,x,y,at,radius=r)
             else:
                 obj=self.thing("turret",x,y,at,device=k,hp=hp,cap=hp,radius=r,home=x,base=y,
-                               fire=1+abs(x)*.02,link=None)
+                               fire=1+abs(x)*.02,link=None,stun=0,shield=k=="warden")
             w.things.append(obj)
         for stop,k in STOPS:
             if old<stop<=z and any(getattr(t,"device",None)==k and not t.dead for t in w.things):

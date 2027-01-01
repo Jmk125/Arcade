@@ -489,7 +489,8 @@ def traffic(s,cam,t):
         if not 45<z-cam.z<FAR:continue
         sign=(-1)**j
         x=sign*rng.uniform(114,143)
-        y=rng.uniform(-9,88)
+        # Keep the approach's advertising gantries clear of passing traffic.
+        y=rng.uniform(-18,22) if z<3700 else rng.uniform(-9,88)
         bank=rng.uniform(-.6,.6)
         if rng.random()<.5:
             draw_model(s,cam,satellite(),x,y,z,yaw=.4*sign,roll=bank+t*.12,scale=1.35)

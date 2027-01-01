@@ -16,8 +16,8 @@ import cloudbreak
 import neon
 import boneyard, tempest, mirage, edge
 import temple
-import biscuit
-MISSIONS={4:temple,5:biscuit,10:boneyard,11:tempest,12:mirage,13:edge}
+import biscuit, express
+MISSIONS={4:temple,5:biscuit,9:express,10:boneyard,11:tempest,12:mirage,13:edge}
 from pursuit import Pursuit
 
 LIMIT_X, LOW, HIGH = 60.0, 5.0, 56.0
@@ -196,7 +196,7 @@ class Pilot:
                 shot.vx=(aim.x+canyon.center(aim.z)-shot.x)*shot.vz/(aim.z-sz)
         shot.level=self.level
         shot.power=2 if self.level>=3 else 1
-        if getattr(self,'sugar',0):shot.level,shot.power=4,3
+        if getattr(self,'sugar',0):shot.level,shot.power,shot.overloaded=4,3,True
         return shot
 
     def range_marks(self):
@@ -533,6 +533,7 @@ class World(Pilot):
 
     # ---- damage to them ---------------------------------------------------
     def strike(self, t, power, events, shooter=None):
+        if self.stage==9 and hasattr(t,"device") and not t.radius:return False
         if self.retreat:return False
         if self.stage==4 and hasattr(t,"passage") and not t.dead and hasattr(t,'relic'):
             return self.mission.strike(t,power,events)
@@ -584,7 +585,7 @@ class World(Pilot):
         if getattr(t,"relic",None)=="crack":
             self.mission.open_vault(t,events)
         sorties.destroyed(self,t,events)
-        if self.stage==5 and hasattr(t,'device'):self.mission.destroyed(t,events)
+        if self.stage in (5,9) and hasattr(t,'device'):self.mission.destroyed(t,events)
         if self.stage==13:
             self.mission.destroyed(t,events)
         self.score += {"drone": 100, "mine": 60, "turret": 200, "chaser": 300, "paw": 1000, "boss": 5000}[t.kind]
@@ -643,6 +644,7 @@ class World(Pilot):
             run=self.z-self.mission.escape
             want+=68*temple.clamp(run/2600)*temple.clamp((self.mission.end+400-self.z)/500)
         if self.stage==5 and self.mission.section==4:want+=65
+        if self.stage==9 and self.mission.car==5:want+=min(65,self.mission.clock*4)
         if self.rift:want=self.rift.speed(want)
         self.speed += (want-self.speed)*min(1,dt*5)
         if self.stage in (4,5) and self.mission.holding:self.speed=0
@@ -837,7 +839,14 @@ class World(Pilot):
                 if t.kind == "tree":
                     s.dead = abs(px - t.x) < 4 and py < t.tall
                 elif t.radius and math.hypot(px - t.x, py - t.y) < t.radius:
-                    s.dead = self.strike(t, s.power, events, getattr(s,"owner",None))
+                    power=s.power
+                    if self.stage==5 and getattr(t,"shield",False):
+                        if getattr(s,"overloaded",False):
+                            self.mission.discharge(t,events)
+                            power=t.hp
+                        else:
+                            power=1
+                    s.dead = self.strike(t, power, events, getattr(s,"owner",None))
             if wall and not s.dead:
                 s.dead=True
                 self.blasts.append([*wall,0,.32])

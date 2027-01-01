@@ -13,7 +13,7 @@ import portraits
 import view
 import fireball
 import finale
-import flight_debug, biscuit_art
+import flight_debug, biscuit_art, express_art
 import edge_art
 import entrance
 import flight_art
@@ -616,7 +616,7 @@ class App:
             self.radio.clear()
             self.reveal = 0.
             self.warning = 0.
-        if not self.revealed and entrance.ready(w):
+        if not self.revealed and entrance.ready(w) and not (self.stage==9 and w.mission.parts):
             self.revealed=True
             self.reveal=0.
             self.warning=0.
@@ -668,6 +668,14 @@ class App:
             cam.y=sum(p.y for p in live)/len(live)+7+jolt*.5
             cam.z=w.z-max(55,abs(live[0].x-live[-1].x)*.82+13,abs(live[0].y-live[-1].y)*1.65+30)
 
+        if self.stage==9 and w.mission.section and not w.encounter:
+            m=w.mission
+            if m.car==0 and m.clock<6:
+                f=1-m.clock/6
+                f=f*f*(3-2*f)
+                cam.z+=f*695
+                cam.x+=(65-cam.x)*f
+                cam.y+=18*f
         if w.rift and w.rift.phase in ("fight","escape"):
             cam.y+=7*(min(1,w.rift.clock*2) if w.rift.phase=="fight" else max(0,1-w.rift.clock))
         if w.encounter and len(w.players)==1:
@@ -767,7 +775,8 @@ class App:
         observer=pilot or next((p for p in w.players if p.lives),w)
         if self.stage==4 and not w.encounter:
             temple_art.scene(self,observer)
-        if self.stage==5:biscuit_art.scene(self,observer)
+        if self.stage==9:express_art.scene(self)
+        elif self.stage==5:biscuit_art.scene(self,observer)
         elif self.stage!=4 or w.z<3700:sortie_art.broadside(self)
         def visible(obj):
             return not hasattr(obj,"passage") or obj.passage==getattr(observer,'passage',None)
@@ -791,6 +800,7 @@ class App:
             for gate in w.encounter.gates:
                 draw.append((gate[0],lambda g=gate:twilight.course(surf,cam,w.encounter,g)))
         for t in w.things:
+            if self.stage==9 and hasattr(t,'device'):continue
             if self.stage==5 and (hasattr(t,'device') or t.kind in ('biscuit','ultimate')):continue
             if visible(t) and not hasattr(t,"relic"):draw.append((t.z, lambda t=t: self.draw_thing(t)))
         for s in w.foe_shots:
@@ -940,8 +950,10 @@ class App:
         flight_art.jets(surf,cam,w.x,w.y,w.z,w.roll,w.vx/62*.18,w.vy/46*.22,self.t,w.speed>110)
         if len(self.world.players)==2 and not self.split_route():
             i=self.world.players.index(w)
-            x,y,k=cam.project(w.x,w.y,w.z)
-            self.text("P%d"%(i+1),16,(CYAN,YELLOW)[i],(x+(i*2-1)*5*k,y-4*k))
+            label=cam.project(w.x,w.y,w.z)
+            if label:
+                x,y,k=label
+                self.text("P%d"%(i+1),16,(CYAN,YELLOW)[i],(x+(i*2-1)*5*k,y-4*k))
         q=cam.project(w.x,w.y,w.z)
         if q:
             view.effect(cam,w.z-cam.z-9,lambda:flight_art.maneuver(surf,w,*q))
@@ -994,7 +1006,7 @@ class App:
 
     def hud(self,split=False):
         w, surf = self.world, self.screen
-        if not split:
+        if not split and not (self.stage==9 and w.mission.section and not w.mission.car and w.mission.clock<6):
             for i,p in enumerate(w.players):self.sights(i,p)
         self.pilot_panels()
         if w.boss and not w.boss.dead:
@@ -1010,7 +1022,7 @@ class App:
             if self.stage==13:edge_art.hint(self)
             if self.stage==12:mirage_art.route_hud(self)
             if self.stage!=13 and not (w.rift and w.rift.phase=="fight") and not (w.stage==1 and tundra.START<=w.z<tundra.END):
-                self.text(w.mission.name() if self.stage in (4,5) else MISSIONS[self.stage].NAMES[w.mission.section] if self.stage in (10,12) else dreams.STAGES[self.stage][0],16,WHITE,(240,26))
+                self.text(w.mission.name() if self.stage in (4,5) else MISSIONS[self.stage].NAMES[w.mission.section] if self.stage in (10,12) else ("MIDNIGHT EXPRESS" if self.stage==9 and w.mission.section else dreams.STAGES[self.stage][0]),16,WHITE,(240,26))
             if self.stage==10:
                 yard_art.route_hud(self)
             if self.stage==11:
@@ -1020,8 +1032,9 @@ class App:
                     self.text("WATERSPOUT",18,YELLOW,(240,60))
             if not (w.rift and w.rift.in_undertow) and not (w.stage==1 and tundra.START<=w.z<tundra.END):
                 pygame.draw.rect(surf, (60, 60, 90), (W // 2 - 60, 12, 120, 4))
-                pygame.draw.rect(surf, YELLOW, (W // 2 - 60, 12, int(120 * min(1.0, w.z / w.boss_at)), 4))
+                pygame.draw.rect(surf, YELLOW, (W // 2 - 60, 12, int(120 * (express_art.progress(w) if self.stage==9 else min(1.0,w.z/w.boss_at))), 4))
 
+        if self.stage==9:express_art.hud(self)
         if self.stage==5:biscuit_art.hud(self)
         if self.stage==1:tundra_art.hud(self,split)
         if self.stage==2:undertow_art.hud(self)
@@ -1228,6 +1241,8 @@ class App:
             elif self.stage==11 and self.world.mission.scene:
                 storm_art.cinema(self)
                 entrance.story(self)
+            elif self.stage==9 and self.world.mission.crash and not self.world.encounter:
+                express_art.breach(self)
             elif self.stage==10 and self.world.mission.scene:
                 yard_art.cinema(self)
                 entrance.story(self)

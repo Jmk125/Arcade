@@ -620,6 +620,36 @@ class Rules(unittest.TestCase):
             self.assertTrue(e.found)
             self.assertEqual(e.owl.radius,15)
 
+    def test_express_checkpoints(self):
+        import boneyard
+        for n in (1,2,3):
+            w=World(stage=9,pilots=("lucy","baxter"))
+            w.mission.enter(n)
+            saved=boneyard.capture(w)
+            resumed=World(stage=9,pilots=("lucy","baxter"))
+            boneyard.restore(resumed,saved)
+            self.assertEqual(resumed.mission.section,n)
+            self.assertEqual(bool(resumed.encounter),n==3)
+            if n<3:
+                self.assertEqual(resumed.mission.car,3*(n-1))
+                self.assertEqual(len(resumed.mission.parts),2)
+                self.assertFalse(resumed.strike(resumed.mission.parts[0],999,[]))
+
+    def test_express_tunnel_persists(self):
+        w=World(stage=9)
+        m=w.mission
+        m.enter(1)
+        m.start(2,[])
+        entry,end=m.tunnels[0]
+        self.assertGreater(entry-w.z,560)
+        w.z=entry+100
+        m.start(3,[])
+        m.tick(.01,[])
+        self.assertEqual(m.tunnels,[(entry,end)])
+        w.z=end+200
+        m.tick(.01,[])
+        self.assertFalse(m.tunnels)
+
     def test_neon_heights(self):
         from neon import blocked
         self.assertTrue(blocked((108,103,0),(108,103,216)))
@@ -634,6 +664,11 @@ class Rules(unittest.TestCase):
             seen=set()
             def fly(p):
                 if not w.encounter:
+                    if stage==9 and w.mission.parts:
+                        targets=[q for q in w.mission.parts if not q.dead]
+                        if targets:
+                            q=next((t for t in targets if t.radius),targets[0])
+                            return direct(p,q.x,q.y)
                     return dict(boost=True,fire=True)
                 targets=[t for t in w.encounter.parts if not t.dead]
                 seen.update(getattr(t,'k',t.role) for t in targets)
@@ -2357,6 +2392,28 @@ class Rules(unittest.TestCase):
                 w.strike(q,20,[])
                 m.tick(.01,[])
             self.assertIsNone(m.holding)
+
+    def test_patrol_overload(self):
+        w=World(stage=5)
+        w.z=1400
+        w.mission.queue=[row for row in w.mission.queue if row[0]>w.z]
+        w.mission.pass_gates(w.z-1,[])
+        guard=next(t for t in w.things if getattr(t,"device",None)=="warden")
+        sentry=next(t for t in w.things if getattr(t,"device",None)=="sentry")
+        w.x,w.y=guard.x,guard.y
+        w.level=4
+        for overloaded in (False,True):
+            if overloaded:
+                for snack in [t for t in w.things if t.kind=="biscuit"]:
+                    w.mission.snack(w,snack,[])
+                self.assertEqual(w.sugar,8)
+            shot=w.laser_path(0,None)
+            shot.z=guard.z-1
+            w.shots=[shot]
+            w.sugar=0  # The effect belongs to the shot even after expiry.
+            w.move_shots(.01,[])
+            self.assertEqual(guard.dead,overloaded)
+            self.assertEqual(sentry.stun>0,overloaded)
 
     def test_station_lab(self):
         w=World(stage=5)

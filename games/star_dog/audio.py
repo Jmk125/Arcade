@@ -152,7 +152,7 @@ class Audio:
             self.load_track(FLIGHT[world.stage])
             self.load_track(battle_track(world.stage))
             if world.stage==2:self.load_track("undertow")
-        if world.stage==4 and world.mission.silence:
+        if world.stage in (4,9) and world.mission.silence:
             self.stop_music()
             return
         self.start_music(score_for(world))
