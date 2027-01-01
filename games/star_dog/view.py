@@ -1,4 +1,6 @@
 """Flat-shaded 3D drawn with plain polygons."""
+from array import array
+import ctypes as ct
 from functools import lru_cache
 import math
 import random
@@ -276,6 +278,7 @@ class Camera:
 def begin_scene(cam):
     """One depth order per viewport, including separate parts of long models."""
     cam.faces=[]
+    cam.arena=array("f")
 
 
 def effect(cam,depth,paint):
@@ -285,14 +288,18 @@ def effect(cam,depth,paint):
         cam.faces.append((depth,None,paint))
 
 
-def paint_faces(surf,faces):
+def paint_faces(surf,faces,arena=None):
+    if arena is None:arena=array("f")
     faces.sort(key=lambda face:-face[0])
     if not faces:return
     if (zbuffer.raster and surf.get_bytesize()==4 and
             surf.get_masks()[:3]==(0xff0000,0xff00,0xff) and surf.get_clip()==surf.get_rect()):
-        return zbuffer.paint(surf,faces)
+        return zbuffer.paint(surf,faces,arena)
     for _,screen,colour in faces:
-        if screen is None:
+        if colour is zbuffer.BUILT:
+            points,shade=zbuffer.polygon(arena,screen)
+            pygame.draw.polygon(surf,shade,points)
+        elif screen is None:
             colour()
         else:
             pygame.draw.polygon(surf,colour,[p[:2] for p in screen])
@@ -300,7 +307,7 @@ def paint_faces(surf,faces):
 
 def end_scene(surf,cam):
     faces,cam.faces=cam.faces,None
-    paint_faces(surf,faces)
+    paint_faces(surf,faces,cam.arena)
 
 
 def split_depth(points,plane):
@@ -360,6 +367,27 @@ def radius(model):
     return r
 
 
+_packs={}
+def pack(faces):
+    """A model flattened for the native renderer, or None if it has a face too big for it."""
+    cached=_packs.get(id(faces))
+    if cached and cached[0] is faces and cached[1]==len(faces):return cached[2]
+    flat_data=array("d")
+    floats=0
+    for pts,colour,double,nx,ny,nz,vx,vy,vz in shape(faces):
+        if not 3<=len(pts)<=zbuffer.MOST_CORNERS:
+            out=None
+            break
+        flat_data.extend((len(pts),bool(double),nx,ny,nz,vx,vy,vz,colour[0],colour[1],colour[2]))
+        for point in pts:flat_data.extend(point)
+        floats+=4+6*len(pts)        # room to spare for a face the near plane cuts
+    else:
+        out=((ct.c_double*len(flat_data)).from_buffer(flat_data),len(faces),floats)
+    if len(_packs)>=4096:_packs.clear()
+    _packs[id(faces)]=(faces,len(faces),out)
+    return out
+
+
 _shapes={}
 def shape(faces):
     """Faces with their model-space normals, worked out once per model."""
@@ -402,6 +430,7 @@ def draw_model(surf, cam, model, x, y, z, yaw=0.0, roll=0.0, pitch=0.0, tint=Non
         fog=mix(HAZE,(226,242,253),storm)
         haze=max(haze,storm*min(.98,max(0,(d-65)/300)))
     polys = cam.faces if shared else []
+    arena = cam.arena if shared else array("f")
     # Where the model's own three axes point in the world.
     cr, sr = math.cos(roll), math.sin(roll)
     cy, sy = math.cos(yaw), math.sin(yaw)
@@ -420,6 +449,14 @@ def draw_model(surf, cam, model, x, y, z, yaw=0.0, roll=0.0, pitch=0.0, tint=Non
         axes=[[q-o for q,o in zip(local(x+i,y+j,z+k),origin)] for i,j,k in axes]
     (m0,m1,m2),(m3,m4,m5),(m6,m7,m8)=axes
     native=zbuffer.raster
+    packed=pack(model) if native and zbuffer.model_maker and model else None
+    if packed:
+        zbuffer.VIEW[:]=(o0,o1,o2,m0,m1,m2,m3,m4,m5,m6,m7,m8,ex,ey,ez,lx,ly,lz,scale,focal,half,
+                         left,right,haze,*(fog if haze>0 else HAZE),bool(tint),*(tint or (0,0,0))[:3])
+        polys.extend(zbuffer.build_model(*packed,arena))
+        if not shared:
+            paint_faces(surf,polys,arena)
+        return
     backing=() if native else getattr(model,"backing",())
     for behind,faces in ((True,backing),(False,model)):
         if not faces:continue
@@ -468,7 +505,7 @@ def draw_model(surf, cam, model, x, y, z, yaw=0.0, roll=0.0, pitch=0.0, tint=Non
                 continue
             submit(polys,points,shade,focal,half,shared)
     if not shared:
-        paint_faces(surf,polys)
+        paint_faces(surf,polys,arena)
 
 
 class Scenery:

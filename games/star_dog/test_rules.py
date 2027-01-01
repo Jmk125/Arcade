@@ -1320,6 +1320,37 @@ class Rules(unittest.TestCase):
             self.assertEqual(parent.get_at((220,67)).r,0)
             self.assertFalse(parent.get_locked())
 
+    def test_native_and_python_drawing_match(self):
+        import pygame, view
+        maker=view.zbuffer.model_maker
+        if not maker:
+            self.skipTest("native renderer unavailable")
+        def picture(native):
+            view.zbuffer.model_maker=maker if native else None
+            cam=view.Camera()
+            cam.x,cam.y,cam.z=0,8,0
+            s=pygame.Surface((480,270),0,32)
+            view.begin_scene(cam)
+            view.draw_model(s,cam,view.box(0,0,0,20,12,30,(200,120,60)),-4,8,16,yaw=.4,roll=.3)
+            view.draw_model(s,cam,view.boss_head(),14,10,90,pitch=.2,tint=(255,255,255))
+            view.draw_model(s,cam,view.tree(30),-40,0,300,scale=1.4)
+            view.draw_model(s,cam,view.ring((255,90,70)),0,10,60)
+            view.end_scene(s,cam)
+            view.draw_model(s,cam,view.acorn(4),6,4,40)
+            return pygame.image.tobytes(s,"RGB")
+        try:
+            self.assertEqual(picture(True),picture(False))
+        finally:
+            view.zbuffer.model_maker=maker
+
+    def test_ready_built_renderer_is_current(self):
+        import hashlib
+        from pathlib import Path
+        here=Path(__file__).resolve().parent
+        source=(here/"raster.c").read_bytes().replace(b"\r\n",b"\n")
+        name="raster-AMD64-%s.dll"%hashlib.sha256(source).hexdigest()[:16]
+        self.assertTrue((here/"native"/name).exists(),"raster.c changed: rebuild native/"+name)
+
     def test_crossing_panels(self):
         import pygame, view
         cam=view.Camera()
