@@ -948,6 +948,17 @@ class Rules(unittest.TestCase):
             controls.poll()
             self.assertTrue(controls.held["brake"])
 
+    def test_debug_jump_keeps_controls_usable(self):
+        from unittest.mock import Mock
+        import controls_menu as menu, flight_debug
+        changed={"1":{"fire":"b","bomb":"a"}}
+        for saved,expected in (({},menu.DEFAULTS),({"buttons":changed},{**menu.DEFAULTS,**changed["1"]})):
+            app=Mock()
+            app.save_data=saved
+            app.world.players=[]
+            flight_debug.Selector().launch(app)
+            self.assertEqual(menu.bindings(app.save_data,0),expected)
+
     def test_buttons_are_set_per_player(self):
         from unittest.mock import Mock, patch
         import controls_menu as menu, main, pygame

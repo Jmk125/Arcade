@@ -189,7 +189,8 @@ class Selector:
     def launch(self,app):
         if self.campaign is None:self.campaign=(app.save_data,app.pilots,app.stage)
         # No checkpoint, unlock, high score or gear is shared with a real run.
-        app.save_data={k:app.save_data.get(k,False) for k in ("flip","flip2","buttons","aim_assist")}
+        app.save_data={**{k:app.save_data.get(k,False) for k in ("flip","flip2","aim_assist")},
+                       "buttons":app.save_data.get("buttons",{})}
         app.save_data["best"]=0
         app.stage=self.stage
         app.pilots=["lucy","baxter"][:self.crew]
